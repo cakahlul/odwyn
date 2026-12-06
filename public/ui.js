@@ -42,11 +42,51 @@ export const date = value => new Intl.DateTimeFormat(undefined, { month:'short',
 export const activeStatuses = ['queued','running','waiting','takeover','stopping'];
 export const statusLabels = { queued:'In line', running:'Working', waiting:'Needs you', takeover:'You’re in control', completed:'Done', failed:'Blocked', interrupted:'Interrupted', cancelled:'Stopped', resumed:'Resumed', stopping:'Stopping' };
 export const badge = status => `<span class="badge badge-${esc(status)}"><span></span>${esc(statusLabels[status] || status)}</span>`;
-export async function api(path, body, method = 'POST') {
-  if(!['GET','HEAD'].includes(method))dismissToast();
-  const response = await fetch(workspaceUrl(path), { method, headers: body instanceof FormData ? {} : { 'content-type':'application/json' }, body: ['GET','HEAD'].includes(method) ? undefined : body instanceof FormData ? body : JSON.stringify(body || {}) });
-  const result = await response.json(); if (!response.ok) { const error=new Error(result.error || 'Request failed.');error.status=response.status;throw error; } return result;
+const pendingRequests = new Map();
+let requestNotice, requestTimer;
+export const isPendingRequest = path => [...pendingRequests.values()].some(request => request.path === workspaceUrl(path));
+function showPendingRequests(){
+  clearTimeout(requestTimer);
+  document.dispatchEvent(new Event('request-state-changed'));
+  const request=[...pendingRequests.values()].at(-1);
+  if(!request){if(requestNotice?.matches(':popover-open'))requestNotice.hidePopover();return;}
+  if(!requestNotice){
+    requestNotice=document.createElement('div');requestNotice.id='request-status';requestNotice.className='request-status';
+    requestNotice.setAttribute('popover','manual');requestNotice.setAttribute('role','status');requestNotice.setAttribute('aria-atomic','true');
+    requestNotice.innerHTML='<span></span><small></small>';document.body.append(requestNotice);
+  }
+  requestNotice.querySelector('span').textContent=request.label;
+  const elapsed=Date.now()-request.started;
+  requestNotice.querySelector('small').textContent=elapsed>=6000?'Still working. Please wait.':'';
+  if(!requestNotice.matches(':popover-open'))requestNotice.showPopover();
+  if(elapsed<6000)requestTimer=setTimeout(showPendingRequests,6000-elapsed);
 }
+export async function api(path, body, method = 'POST') {
+  const url=workspaceUrl(path),read=['GET','HEAD'].includes(method);
+  const payload=read?undefined:body instanceof FormData?body:JSON.stringify(body || {});
+  const send=async()=>{
+    const response=await fetch(url,{method,headers:body instanceof FormData?{}:{'content-type':'application/json'},body:payload});
+    const result=await response.json();if(!response.ok){const error=new Error(result.error||'Request failed.');error.status=response.status;throw error;}return result;
+  };
+  if(read&&!/\/deletion(?:\?|$)/.test(path))return send();
+  // Files can differ even when their names match; upload handlers prevent duplicate submissions.
+  const key=payload instanceof FormData?Symbol():JSON.stringify([method,url,payload]);
+  if(pendingRequests.has(key))return pendingRequests.get(key).promise;
+  if(!read)dismissToast();
+  const label=method==='DELETE'?'Deleting…':[
+    [/\/cancel(?:\?|$)/,'Stopping…'],[/\/deletion(?:\?|$)/,'Checking linked conversations…'],
+    [/\/account\/refresh/,'Checking provider connection…'],[/\/account\/login|\/authorize/,'Connecting to provider…'],
+    [/\/preferences|\/appearance/,'Saving settings…'],[/\/customization/,'Saving agent…'],
+    [/\/models/,'Loading models…'],[/\/files/,'Uploading files…'],[/\/report/,'Preparing report…'],
+    [/\/test(?:\?|$)/,'Testing connection…'],[/\/run(?:\?|$)/,'Starting workflow…'],
+    [/\/jobs|\/answer|\/respond/,'Sending request…'],
+  ].find(([pattern])=>pattern.test(path))?.[1]||(['PUT','PATCH'].includes(method)?'Saving changes…':'Working…');
+  const request={path:url,label,started:Date.now(),promise:null};
+  pendingRequests.set(key,request);showPendingRequests();
+  request.promise=send().finally(()=>{pendingRequests.delete(key);showPendingRequests();});
+  return request.promise;
+}
+
 let toastTimer,toastRemaining=0,toastStarted=0,toastPaused=false;
 export function dismissToast(){clearTimeout(toastTimer);const node=$('#toast');if(!node)return;if(node.matches(':popover-open'))node.hidePopover();node.hidden=true;node.querySelector('.toast-message')?.replaceChildren();}
 export function toast(message,tone='success'){

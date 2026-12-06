@@ -2136,3 +2136,12 @@ input[type=color]::-moz-color-swatch { border:0; border-radius:6px; }
 .diagram-preview::backdrop { background:#0008; }
 .diagram-preview-toolbar { position:sticky; top:0; left:0; z-index:1; display:flex; align-items:center; justify-content:space-between; gap:12px; padding-bottom:12px; background:var(--surface); }
 .diagram-preview-image { display:block; width:max(100%,1000px); max-width:none; height:auto; background:#fff; }
+
+.request-status { position:fixed; inset: max(12px,env(safe-area-inset-top)) auto auto 50%; translate:-50% 0; margin:0; width:max-content; max-width:calc(100vw - 24px); padding:12px 18px; border:1px solid var(--line); border-radius:var(--radius); background:var(--surface); color:var(--ink); box-shadow:0 4px 16px #0002; pointer-events:none; font-size:14px; overflow-wrap:anywhere; }
+.request-status span { font-weight:600; }
+.request-status small:not(:empty) { display:block; margin-top:4px; color:var(--muted); }
+.request-status::backdrop { pointer-events:none; background:transparent; }
+@media (max-width:480px) {
+  .account-box { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; }
+  .account-box>button { grid-column:1 / -1; width:100%; min-height:44px; white-space:nowrap; }
+}

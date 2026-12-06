@@ -58,7 +58,7 @@ test('messages appear before sending completes, failures keep drafts, and progre
     expect(await page.locator('#prompt').inputValue()).toBe('Hello immediately');
     expect(await page.locator('.message-user').count()).toBe(0);
     await page.unroute('**/api/jobs');await page.locator('#send-button').click();
-    await page.locator('.working-row strong').filter({hasText:'is working'}).waitFor();
+    await page.locator('.working-row strong').filter({hasText:'is waiting for a response'}).waitFor();
     expect(await page.locator('.typing-dots i').count()).toBe(3);
     expect(await page.locator('.message-user').count()).toBe(1);
     await page.getByRole('button',{name:'View progress'}).click();
@@ -125,8 +125,13 @@ test('SSE updates streamed text without idle workspace polling',async()=>{
     await events;
     await page.waitForTimeout(300);const idleReads=reads;
     await page.waitForTimeout(1300);expect(reads).toBe(idleReads);
+    await page.locator('.working-row strong').filter({hasText:'is waiting for a response'}).waitFor();
+    codex.emit('notification',{method:'item/started',params:{threadId:job.threadId,turnId:job.turnId,item:{id:'reason',type:'reasoning'}}});
+    await page.locator('.working-row strong').filter({hasText:'is thinking'}).waitFor({timeout:800});
+    expect(await page.locator('.working-row small').textContent()).toBe('Waiting for the next response…');
     codex.emit('notification',{method:'item/agentMessage/delta',params:{threadId:job.threadId,turnId:job.turnId,itemId:'stream-item',delta:'Live streamed text'}});
     await page.locator('.message-assistant').filter({hasText:'Live streamed text'}).waitFor({timeout:800});
+    expect(await page.locator('.working-row small').textContent()).toBe('Reply arriving live…');
     codex.emit('notification',{method:'item/agentMessage/delta',params:{threadId:job.threadId,turnId:job.turnId,itemId:'stream-item',delta:' continues'}});
     await page.locator('.message-assistant').filter({hasText:'Live streamed text continues'}).waitFor({timeout:800});
     await page.context().setOffline(true);

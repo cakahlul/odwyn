@@ -1,5 +1,5 @@
 import {setupChatComposer} from './chat-composer.js';
-import { $, esc, icon, richText, activeStatuses, statusLabels, workspaceId } from './ui.js';
+import { $, api, esc, icon, richText, activeStatuses, statusLabels, workspaceId } from './ui.js';
 
 export function setupOddy(getScreen=()=>({})) {
   const launcher=document.createElement('button');
@@ -24,10 +24,8 @@ export function setupOddy(getScreen=()=>({})) {
     const modal=[...document.querySelectorAll('dialog[open]')].filter(node=>node!==dialog).at(-1);
     return {...getScreen(),dialog:modal?.id||'',section:modal?.querySelector('[data-settings-section][aria-current]')?.dataset.settingsSection||''};
   }
-  async function request(path,body){
-    const response=await fetch(path,{method:body?'POST':'GET',headers:body instanceof FormData?{}:{'content-type':'application/json'},...(body?{body:body instanceof FormData?body:JSON.stringify(body)}:{})});
-    const value=await response.json();if(!response.ok)throw Error(value.error||'Oddy could not complete this request.');return value;
-  }
+  const request=(path,body)=>api(path,body,body?'POST':'GET');
+
   function draw(){
     const job=state.job,pending=job?.pending,busy=activeStatuses.includes(job?.status),feed=$('#oddy-messages');
     const current=screen(),modal=current.dialog?document.getElementById(current.dialog):null;

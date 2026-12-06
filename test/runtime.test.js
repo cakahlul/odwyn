@@ -706,7 +706,8 @@ test('activity follows provider output and actual browser work, then returns to 
   const runtime=new Runtime({store,codex,browser,workspace:dir});
   try{
     await runtime.refreshAccount();const job=runtime.submit({prompt:'Research',interactionMode:'allow'});await runtime.drain();
-    expect(job.activity).toBe('working');
+    expect(job.activity).toBe('waiting for a response');
+    expect(job.events.at(-1).label).toBe('Conversation ready');
     const notify=(method,extra={})=>codex.emit('notification',{method,params:{threadId:job.threadId,turnId:job.turnId,...extra}});
     notify('item/started',{item:{id:'reason',type:'reasoning'}});expect(job.activity).toBe('thinking');
     notify('item/completed',{item:{id:'reason',type:'reasoning'}});expect(job.activity).toBe('working');

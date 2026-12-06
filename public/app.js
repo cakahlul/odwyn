@@ -9,7 +9,7 @@ import {setupConversationReports} from './conversation-reports-ui.js';
 import {setupWorkspaceHomes} from './workspace-homes.js';
 import {setupWorkspaceSettings} from './workspace-settings.js';
 import { renderWorkflows, setupWorkflows } from './workflows-ui.js';
-import { $, esc, icon, hydrateIcons, api, toast, handleError, activeStatuses, date, workspaceUrl, workspaceId, storageKey, richText } from './ui.js';
+import { $, esc, icon, hydrateIcons, api, isPendingRequest, toast, handleError, activeStatuses, date, workspaceUrl, workspaceId, storageKey, richText } from './ui.js';
 import { renderHome, renderAgentRoster, renderChat, insertMessages, quoteMarkup, colorMentions, renderRuns, renderRoutines, renderFiles, renderActivity, conversationHistory } from './views.js';
 import { setupBrowser, updateBrowser, setBrowserVisible } from './browser-ui.js';
 import { setupCustomization, applyProfile, openCustomization, fillWorkspaceAppearance, readWorkspaceAppearance } from './customize.js';
@@ -518,10 +518,21 @@ function render() {
     $('#view').scrollTop = view !== 'home' && nearBottom ? $('#view').scrollHeight : previousScroll;
     signature = nextSignature;
   } else updateBrowser(state);
+  updatePendingStops();
   renderActivity(state,conversationId);
   updateComposerSend();
   if (providerGlobal ? $('#settings-dialog').open : $('#customize-dialog').open && providerAgentId === state.agentId) updateAccount();
 }
+
+function updatePendingStops(){
+  for(const button of document.querySelectorAll('[data-cancel],[data-stop-room]')){
+    const path=button.dataset.cancel?`/api/jobs/${button.dataset.cancel}/cancel`:`/api/rooms/${button.dataset.stopRoom}/cancel`;
+    const stopping=isPendingRequest(path)||state?.jobs.some(job=>job.status==='stopping'&&(button.dataset.cancel?job.id===button.dataset.cancel:job.conversationId===button.dataset.stopRoom));
+    button.disabled=!!stopping;button.textContent=stopping?'Stopping…':button.dataset.stopRoom?'Stop discussion':'Stop';
+    button.setAttribute('aria-busy',String(!!stopping));
+  }
+}
+document.addEventListener('request-state-changed',updatePendingStops);
 
 function updateComposerSend(){
   if(!state)return;
@@ -635,7 +646,7 @@ function updateAccount() {
   const type = selectedProvider().type;
   $('#account-title').textContent = providers[type][0];
   $('#account-description').textContent = connection.connectionError || (type === 'claude' ? (account ? `Signed in${account.email ? ` as ${account.email}` : ''}.` : 'Connect your Claude account to start working.') : type === 'antigravity' ? 'Uses your signed-in Antigravity subscription on this server. Run agy to sign in, set AI Credit Overages to Never, then Refresh.' : type === 'openai' ? 'Requests use your configured API URL and model. Provider API billing applies.' : account?.email || 'Connect your ChatGPT account to start working.');
-  $('#connect-account').textContent = account || ['openai','antigravity'].includes(type) ? 'Refresh' : 'Connect';
+  if($('#connect-account').getAttribute('aria-busy')!=='true')$('#connect-account').textContent = account || ['openai','antigravity'].includes(type) ? 'Refresh' : 'Connect';
   const usage=connection.usage, usagePanel=$('#provider-usage');
   usagePanel.hidden=type === 'openai';
   const limits=(usage?.limits || []).map(limit=>{
@@ -811,13 +822,15 @@ $('#rename-room').onclick = openRename;
 async function deleteConversation(id) {
   const conversation=workspace.conversations.find(c=>c.id===id);
   if (!conversation || busy) return;
-  busy=true; $('#delete-conversation').disabled=$('#delete-room').disabled=true;
+  const deleteButtons=[$('#delete-conversation'),$('#delete-room')],labels=deleteButtons.map(button=>button.innerHTML);
+  busy=true;for(const button of deleteButtons){button.disabled=true;button.childNodes[0].textContent='Checking…';button.setAttribute('aria-busy','true');}
   try {
     const plan=await api(`/api/conversations/${id}/deletion`,undefined,'GET');
     const linked=plan.conversations.filter(c=>c.id!==id);
     const dependencies=linked.length?`\n\nLinked rooms and stages will also be deleted:\n${linked.map(c=>`• ${c.title}`).join('\n')}`:'';
     const runs=plan.workflowRunIds.length?`\n${plan.workflowRunIds.length} associated workflow run(s) will also be deleted.`:'';
     if(!confirm(`Delete “${conversation.title}” permanently?${dependencies}${runs}\n\nMessages, task runs and attachments used only by these conversations will be removed. Agents, other files and workflow templates are kept.`))return;
+    for(const button of deleteButtons)button.childNodes[0].textContent='Deleting…';
     const deleted=await api(`/api/conversations/${id}`,{conversationIds:plan.conversationIds,workflowRunIds:plan.workflowRunIds},'DELETE');
     const ids=new Set(deleted.conversationIds);
     for (const [key,draft] of drafts) if (ids.has(draft.conversationId)) drafts.delete(key);
@@ -828,7 +841,7 @@ async function deleteConversation(id) {
     await refresh(); navigate(); toast('Conversation and linked stages deleted. Agents and other files kept.');
     $('#prompt').focus();
   } catch(error) { handleError(error); }
-  finally { busy=false; render(); }
+  finally { busy=false;deleteButtons.forEach((button,index)=>{button.innerHTML=labels[index];button.removeAttribute('aria-busy');});render(); }
 }
 $('#delete-conversation').onclick = () => deleteConversation(renamingConversationId);
 $('#delete-room').onclick = () => deleteConversation(currentRoom()?.id);
@@ -964,21 +977,27 @@ $('#room-mentions').onclick = event => {
 $('#preferences-form').onsubmit = async event => {
   event.preventDefault();
   const continueSetup = workspaceSetup, button = $('#preferences-form > .form-footer button.primary-button');
-  button.disabled = true; $('#settings-status').textContent = 'Saving…';
+  if(button.disabled)return;
+  const controls=[...$('#preferences-form').querySelectorAll('input,textarea,select,button')].map(control=>[control,control.disabled]);
+  const label=button.innerHTML;button.disabled = true;button.textContent='Saving…';$('#preferences-form').setAttribute('aria-busy','true'); $('#settings-status').textContent = 'Saving…';
   try {
-    if(providerOddy) await api('/api/oddy/provider',{inherit:$('#oddy-provider-inherit').checked,provider:providerInput()},'PUT');
-    await api('/api/preferences',{ ...Object.fromEntries(ownerPreferenceKeys.map(key=>[key,$(`#global-${key}`).value])), ...(providerOddy?{}:{provider:providerInput()}), text:$('#preferences').value, currency:$('#preferred-currency').value, timeZone:$('#workspace-timezone').value, appearance:readWorkspaceAppearance() },'PUT');
+    const input={ ...Object.fromEntries(ownerPreferenceKeys.map(key=>[key,$(`#global-${key}`).value])), ...(providerOddy?{}:{provider:providerInput()}), text:$('#preferences').value, currency:$('#preferred-currency').value, timeZone:$('#workspace-timezone').value, appearance:readWorkspaceAppearance() };
+    const oddyInput=providerOddy?{inherit:$('#oddy-provider-inherit').checked,provider:providerInput()}:null;
+    controls.forEach(([control])=>control.disabled=true);
+    if(oddyInput) await api('/api/oddy/provider',oddyInput,'PUT');
+    await api('/api/preferences',input,'PUT');
     await refresh(); $('#provider-api-key').value = ''; $('#settings-dialog').close();
     if (continueSetup) openCustomization(true);
     toast('Settings saved. Applies to your next task.');
   } catch (error) { $('#settings-status').textContent = '';handleError(error); }
-  finally { button.disabled = false; }
+  finally { controls.forEach(([control,disabled])=>control.disabled=disabled);button.innerHTML=label;$('#preferences-form').removeAttribute('aria-busy'); }
 };
 $('#connect-account').onclick = () => perform(async () => {
   const connection = selectedConnection(), config = selectedProvider();
-  $('#connect-account').disabled = true;
+  if($('#connect-account').disabled)return;
+  $('#connect-account').disabled = true;$('#connect-account').textContent=connection.account?'Checking…':'Connecting…';$('#connect-account').setAttribute('aria-busy','true');
   try { await providerApi(`${connection.account || ['openai','antigravity'].includes(config.type) ? '/api/account/refresh' : '/api/account/login'}?${providerGlobal ? 'scope=global' : `agentId=${providerAgentId}`}`,{}); }
-  finally { $('#connect-account').disabled = false; }
+  finally { $('#connect-account').disabled = false;$('#connect-account').removeAttribute('aria-busy');updateAccount(); }
 });
 $('#schedule-form').onsubmit = event => { event.preventDefault(); void perform(async () => {
   const selectedAgent=$('#schedule-agent').value || agentId, command=$('#schedule-call').value;
