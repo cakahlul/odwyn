@@ -1,10 +1,16 @@
+#import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
 #import <objc/runtime.h>
 
 typedef void (*OdwynSignInResult)(void *, const char *);
 
-@interface OdwynAuth : NSObject <WKNavigationDelegate>
+static NSInteger serverPort(NSURL *url) {
+    return url.port ? url.port.integerValue : [url.scheme isEqualToString:@"https"] ? 443 : 80;
+}
+
+@interface OdwynAuth : NSObject <WKNavigationDelegate, WKUIDelegate>
 @property(nonatomic, weak) id<WKNavigationDelegate> downstream;
+@property(nonatomic, weak) id<WKUIDelegate> downstreamUI;
 @property(nonatomic, strong) NSURL *server;
 @property(nonatomic, strong) NSURLCredential *credential;
 @property(nonatomic, strong) WKNavigation *signInNavigation;
@@ -29,12 +35,37 @@ typedef void (*OdwynSignInResult)(void *, const char *);
 }
 
 - (BOOL)respondsToSelector:(SEL)selector {
-    return [super respondsToSelector:selector] || [self.downstream respondsToSelector:selector];
+    return [super respondsToSelector:selector] || [self.downstream respondsToSelector:selector]
+        || [self.downstreamUI respondsToSelector:selector];
 }
 
 - (id)forwardingTargetForSelector:(SEL)selector {
     if ([self.downstream respondsToSelector:selector]) return self.downstream;
+    if ([self.downstreamUI respondsToSelector:selector]) return self.downstreamUI;
     return [super forwardingTargetForSelector:selector];
+}
+
+- (void)webView:(WKWebView *)webView
+    runJavaScriptConfirmPanelWithMessage:(NSString *)message
+    initiatedByFrame:(WKFrameInfo *)frame
+    completionHandler:(void (^)(BOOL))complete {
+    NSURL *url = frame.request.URL;
+    NSWindow *window = webView.window;
+    if (!frame.mainFrame || !window || window.attachedSheet
+        || ![url.scheme isEqualToString:self.server.scheme]
+        || !url.host.length || [url.host caseInsensitiveCompare:self.server.host] != NSOrderedSame
+        || serverPort(url) != serverPort(self.server)) {
+        complete(NO);
+        return;
+    }
+    NSAlert *alert = [NSAlert new];
+    alert.messageText = [NSString stringWithFormat:@"Confirm on %@",url.host];
+    alert.informativeText = message;
+    [alert addButtonWithTitle:@"Cancel"];
+    [alert addButtonWithTitle:@"Confirm"].keyEquivalent = @"";
+    [alert beginSheetModalForWindow:window completionHandler:^(NSModalResponse response) {
+        complete(response == NSAlertSecondButtonReturn);
+    }];
 }
 
 - (void)webView:(WKWebView *)webView
@@ -46,8 +77,7 @@ typedef void (*OdwynSignInResult)(void *, const char *);
         return;
     }
 
-    NSInteger port = self.server.port ? self.server.port.integerValue
-        : [self.server.scheme isEqualToString:@"https"] ? 443 : 80;
+    NSInteger port = serverPort(self.server);
     NSString *host = [self.server.host stringByTrimmingCharactersInSet:
         [NSCharacterSet characterSetWithCharactersInString:@"[]"]];
     if (space.isProxy || ![space.realm isEqualToString:@"Odwyn"]
@@ -110,6 +140,7 @@ void odwyn_install_auth(void *handle, const char *address, const char *username,
     WKWebView *webView = (__bridge WKWebView *)handle;
     OdwynAuth *auth = [OdwynAuth new];
     auth.downstream = webView.navigationDelegate;
+    auth.downstreamUI = webView.UIDelegate;
     auth.server = [NSURL URLWithString:[NSString stringWithUTF8String:address]];
     auth.credential = [NSURLCredential credentialWithUser:[NSString stringWithUTF8String:username]
         password:[NSString stringWithUTF8String:password] persistence:NSURLCredentialPersistenceForSession];
@@ -118,6 +149,7 @@ void odwyn_install_auth(void *handle, const char *address, const char *username,
     static char association;
     objc_setAssociatedObject(webView, &association, auth, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     webView.navigationDelegate = auth;
+    webView.UIDelegate = auth;
     auth.signInNavigation = [webView loadRequest:[NSURLRequest requestWithURL:auth.server
         cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20]];
     if (!auth.signInNavigation) [auth finish:@"Could not start the connection."];

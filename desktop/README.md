@@ -18,6 +18,7 @@ Enter `http://127.0.0.1:4317` for the local default or enter your remote serverâ
 Build a local app with `bun run build`. The bundle is written to `src-tauri/target/release/bundle/macos/`.
 
 Run the connection URL validation test with `cargo test --manifest-path src-tauri/Cargo.toml --locked`.
+From the repository root, run `bun test desktop/test` for the desktop sign-in and native confirmation checks.
 
 ## Computer Control
 
