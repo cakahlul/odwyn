@@ -86,12 +86,12 @@ try {
   await page.locator('[data-custom-step="2"]').click();
   await page.locator('#owner-name-input').fill('Alex');
   await page.locator('input[name=tone][value=crisp]').check();
-  assert.match(await page.locator('#preview-reply').textContent(),/Alex.*top three/s);
+  assert.match(await page.locator('#preview-reply').textContent(),/^Three options fit\./);
   assert.equal(await page.locator('#tone-choices label').count(),6);
   await page.locator('select[name=language]').selectOption('id');
   await page.locator('select[name=detail]').selectOption('detailed');
   await page.locator('#user-context-input').fill('Beginner traveler. Prefer examples.');
-  assert.match(await page.locator('#preview-reply').textContent(),/Siap, Alex.*kelebihan/s);
+  assert.match(await page.locator('#preview-reply').textContent(),/^Ada tiga pilihan.*dekat stasiun/s);
   await page.screenshot({path:join(artifacts,'customize-about.png'),fullPage:true});
   await audit('Communication editor');
   await page.locator('#customize-save').click();

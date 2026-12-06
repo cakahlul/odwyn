@@ -40,6 +40,7 @@ test('agent editor saves across sections, retains failed drafts, and preserves i
     expect(sections.find(section=>section.dataset.customStep==='2')['aria-current']).toBe('page');
     expect(fields.get('ownerName').disabled).toBe(true); expect(fields.get('ownerName').value).toBe('Alex');
     checkbox.checked=true;change(); fields.get('ownerName').value='Captain';change();
+    expect(nodes.get('#preview-reply').textContent).not.toContain('Captain');
     checkbox.checked=false;change(); expect(fields.get('ownerName').value).toBe('Alex');
     checkbox.checked=true;change(); expect(fields.get('ownerName').value).toBe('Captain');
     name.value='';await submit();expect(requests).toHaveLength(0);expect(document.activeElement).toBe(name);
