@@ -126,10 +126,11 @@ export function updateBrowser(state) {
   $('#control-state').textContent = controlled ? 'You’re in control' : state.runtime.activeJobId ? `${state.runtime.activeAgentName || state.customization?.name || 'Odwyn'} is working` : state.runtime.browserOpen ? 'Browser open' : 'Browser closed';
   $('#takeover-controls').hidden = !controlled; $('#browser-navigate').hidden = !controlled;
   $('#browser-viewport').classList.toggle('controlled', controlled);
-  $('#panel-footer-text').textContent = controlled ? 'Finish your step, then hand the browser back.' : 'Browser actions appear in the Activity tab.';
+  $('#panel-footer-text').textContent = controlled ? 'Finish your step, then hand the browser back.' : 'Agent actions appear in Activity.';
   if(controlled&&!takeoverActive)openTakeover();
   else if(!controlled&&takeoverActive){
     $('#browser-takeover-dialog').close();contentHome.after($('#browser-content'));
+    $('#browser-content').hidden = $('#browser-tab').getAttribute('aria-selected') !== 'true';
     $('#browser-toggle').setAttribute('aria-controls','browser-panel');setBrowserVisible(true);
   }
   takeoverActive=controlled;
@@ -164,16 +165,39 @@ export function setupBrowser(stateGetter) {
   $('#browser-refresh').onclick = refreshFrame;
   $('#takeover-button').onclick = () => control();
   $('#browser-viewport').addEventListener('click', event => { if (event.target.closest('#open-browser')) void control(true); });
-  $('#browser-tab').onclick = () => {
-    $('#browser-content').hidden = false; $('#activity-content').hidden = true;
-    $('#browser-tab').classList.add('selected'); $('#activity-tab').classList.remove('selected');
-    $('#browser-tab').setAttribute('aria-selected','true'); $('#activity-tab').setAttribute('aria-selected','false');
+  const tablist = $('#browser-tab').parentElement;
+  const tabs = [...tablist.querySelectorAll('[role="tab"]')];
+  for (const tab of tabs) tab.onclick = () => {
+    for (const item of tabs) {
+      const selected = item === tab;
+      item.classList.toggle('selected', selected);
+      item.setAttribute('aria-selected', String(selected));
+      item.tabIndex = selected ? 0 : -1;
+      document.getElementById(item.getAttribute('aria-controls')).hidden = !selected;
+    }
   };
-  $('#activity-tab').onclick = () => {
-    $('#browser-content').hidden = true; $('#activity-content').hidden = false;
-    $('#activity-tab').classList.add('selected'); $('#browser-tab').classList.remove('selected');
-    $('#browser-tab').setAttribute('aria-selected','false'); $('#activity-tab').setAttribute('aria-selected','true');
+  tablist.addEventListener('keydown', event => {
+    if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+    const visible = tabs.filter(tab => !tab.hidden);
+    const index = visible.indexOf(event.target);
+    if (index < 0) return;
+    const target = event.key === 'Home' ? visible[0] : event.key === 'End' ? visible.at(-1)
+      : visible[(index + (event.key === 'ArrowRight' ? 1 : -1) + visible.length) % visible.length];
+    event.preventDefault();
+    target.focus();
+    target.click();
+  });
+  const root = document.documentElement;
+  const showMacControl = () => {
+    const mode = root.dataset.odwynComputer;
+    const ready = mode === 'ready';
+    $('#mac-control-tab').hidden = mode !== 'off' && !ready;
+    $('#mac-control-status').textContent = ready ? 'Mac control connected' : 'Mac control is off';
+    $('#mac-control-setup').hidden = ready;
+    $('#mac-control-ready').hidden = !ready;
   };
+  new MutationObserver(showMacControl).observe(root,{attributeFilter:['data-odwyn-computer']});
+  showMacControl();
   $('#browser-navigate').onsubmit = event => { event.preventDefault(); void action({ action:'navigate', url:$('#navigate-url').value }); };
   $('#browser-type').onsubmit = event => { event.preventDefault(); const text = $('#browser-text').value; $('#browser-text').value = ''; void action({ action:'type', text }); };
   $('#browser-back').onclick = () => action({ action:'back' });

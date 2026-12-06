@@ -182,6 +182,9 @@ async fn connect(
     )
     .auto_resize()
     .focused(false)
+    .initialization_script(
+        "document.addEventListener('DOMContentLoaded', () => { document.documentElement.dataset.odwynComputer ??= 'off'; }, { once: true });",
+    )
     .disable_drag_drop_handler()
     .incognito(true)
     .on_navigation(move |target| target.as_str() == "about:blank" || target.origin() == origin)

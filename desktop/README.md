@@ -21,7 +21,7 @@ Run the connection URL validation test with `cargo test --manifest-path src-taur
 
 ## Computer Control
 
-On macOS 14 or later, sign in to an updated Odwyn server and choose **Server → Toggle Computer Control → Enable**. This works with a local server or a remote HTTPS server. Start a new chat task and explicitly ask the agent to use your Mac. For example, “Open example.com in my Mac browser and tell me what the window says.”
+On macOS 14 or later, sign in to an updated Odwyn server. **Computer → This Mac** shows your Mac connection status. To enable it, choose **Server → Toggle Computer Control → Enable** in the macOS menu bar. This works with a local server or a remote HTTPS server. Start a new chat task and explicitly ask the agent to use your Mac. For example, “Open example.com in my Mac browser and tell me what the window says.”
 
 Approve each action in the native Mac dialog. macOS may ask for **Screen & System Audio Recording** to capture a window and **Accessibility** to send input. Grant the permissions in System Settings and reopen Odwyn Desktop if macOS asks. The agent can list apps, open an app or an address in your default browser, capture the foreground app window, click, scroll, type, and press keys. Leave the target window in front while the agent works.
 

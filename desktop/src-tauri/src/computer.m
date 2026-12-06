@@ -21,6 +21,14 @@ static BOOL stringWithin(id value, NSUInteger limit) {
 
 @implementation OdwynComputer
 
+- (void)showConnected:(BOOL)connected {
+    [self.view evaluateJavaScript:connected
+        ? @"if (document.documentElement.dataset.odwynComputer !== 'ready') document.documentElement.dataset.odwynComputer = 'ready'"
+        : @"if (document.documentElement.dataset.odwynComputer !== 'off') document.documentElement.dataset.odwynComputer = 'off'"
+        inFrame:nil inContentWorld:[WKContentWorld worldWithName:@"OdwynComputer"]
+        completionHandler:nil];
+}
+
 - (void)send:(NSDictionary *)payload then:(DesktopReply)reply {
     NSMutableDictionary *request = [payload mutableCopy];
     request[@"session"] = self.session;
@@ -46,6 +54,7 @@ static BOOL stringWithin(id value, NSUInteger limit) {
     [self send:@{@"phase":@"disconnect"} then:^(__unused NSDictionary *value) {}];
     self.session = nil;
     self.snapshot = nil;
+    [self showConnected:NO];
 }
 
 - (void)again:(NSString *)session {
@@ -74,6 +83,7 @@ static BOOL stringWithin(id value, NSUInteger limit) {
             [alert runModal];
             return;
         }
+        [self showConnected:YES];
         if (!response[@"action"]) { [self again:session]; return; }
         if (stringWithin(response[@"id"],36) && stringWithin(response[@"jobId"],36)
             && [response[@"action"] isKindOfClass:NSDictionary.class]) {
