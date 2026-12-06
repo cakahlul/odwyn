@@ -75,7 +75,7 @@ export function setupConnections(getState,refresh){
   const connection=getState()?.connections?.find(row=>row.id===id);if(!connection)return;
   if(button.dataset.connectionEdit){
    busy=true;button.disabled=true;
-   try{open({...connection,headers:await api('/api/connections/'+id+'/headers',undefined,'GET')});}
+   try{open({...await api('/api/connections/'+id,undefined,'GET'),headers:await api('/api/connections/'+id+'/headers',undefined,'GET')});}
    catch(error){handleError(error);}finally{busy=false;button.disabled=false;}
    return;
   }

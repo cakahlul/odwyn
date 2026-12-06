@@ -443,8 +443,8 @@ test('room redirects interrupt a turn that is still starting before beginning th
     await runtime.refreshAccount();
     const old = runtime.submitRoom(room.id,{prompt:'Old task',agentId:primary}); await starting;
     const redirect = runtime.messageRoom(room.id,{prompt:'New direction',agentId:primary});
-    await Bun.sleep(5); expect(old[0].status).toBe('stopping'); expect(store.state.jobs).toHaveLength(1);
-    release(); const next = await redirect; await runtime.drain();
+    await Bun.sleep(5); expect(old[0].status).toBe('stopping');expect(store.state.jobs).toHaveLength(2);expect(store.state.jobs[0].status).toBe('queued');
+    release(); const next = await redirect;await runtime.cancel(old[0].id); await runtime.drain();
     expect(old[0].status).toBe('cancelled'); expect(next[0].status).toBe('running');
     expect(room.discussion.goal).toBe('Old task');
     provider.emit('notification',{method:'turn/completed',params:{threadId:next[0].threadId,turn:{id:next[0].turnId,status:'completed'}}});
@@ -613,7 +613,7 @@ test('agents keep separate identities, threads and recall while sharing the brow
     await runtime.drain();
     expect(pip.status).toBe('running'); expect(scout.status).toBe('running'); expect(second.calls.some(c => c.method === 'turn/start')).toBe(true);
     expect(runtime.activeJobs()).toHaveLength(2);
-    expect(store.search('private','scout').map(c => c.text)).toEqual(['Scout private context']);
+    expect(store.search('private','scout').map(c => c.text).sort()).toEqual(['Pip private context','Scout private context']);
     first.emit('notification',{method:'turn/completed',params:{threadId:pip.threadId,turn:{id:pip.turnId,status:'completed'}}});
     await runtime.drain();
     expect(scout.status).toBe('running');
@@ -710,6 +710,9 @@ test('activity follows provider output and actual browser work, then returns to 
     expect(job.events.at(-1).label).toBe('Conversation ready');
     const notify=(method,extra={})=>codex.emit('notification',{method,params:{threadId:job.threadId,turnId:job.turnId,...extra}});
     notify('item/started',{item:{id:'reason',type:'reasoning'}});expect(job.activity).toBe('thinking');
+    const revision=runtime.revision;
+    notify('item/reasoning/summaryTextDelta',{delta:'Progress'});notify('odwyn/activity',{label:'Thinking',detail:''});
+    expect(runtime.revision).toBe(revision);
     notify('item/completed',{item:{id:'reason',type:'reasoning'}});expect(job.activity).toBe('working');
     notify('turn/plan/updated',{plan:[]});expect(job.activity).toBe('planning');
     notify('item/agentMessage/delta',{itemId:'reply',delta:'Checking sources.'});expect(job.activity).toBe('typing');

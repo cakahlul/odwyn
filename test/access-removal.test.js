@@ -29,7 +29,7 @@ test('existing access data is purged atomically while history, handoffs and encr
   store.save();store.close();store=null;
   const saved=new Database(file,{readonly:true});
   expect(saved.query("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('grants','spaces','security_meta','connectors','data_exports','isolated_workspaces')").all()).toEqual([]);
-  expect(saved.query('PRAGMA integrity_check').get().integrity_check).toBe('ok');expect(saved.query('SELECT value FROM state').get().value).not.toContain(secret);saved.close();
+  expect(saved.query('PRAGMA integrity_check').get().integrity_check).toBe('ok');expect(saved.query("SELECT name FROM sqlite_master WHERE name='state'").get()).toBeNull();expect(JSON.stringify(saved.query('SELECT data FROM agents').all())).not.toContain(secret);saved.close();
   expect(readFileSync(file).includes(Buffer.from('removed-connector-secret'))).toBe(false);
   store=openStore(directory);expect(store.state.provider.apiKey).toBe(secret);expect(store.search('Preserved')).toHaveLength(1);
  }finally{store?.close();rmSync(directory,{recursive:true,force:true});}

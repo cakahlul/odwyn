@@ -51,7 +51,9 @@ test('messages appear before sending completes, failures keep drafts, and progre
     await page.route('**/api/jobs',async route=>{await gate;await route.fulfill({status:400,json:{error:'Try again.'}});});
     await page.locator('#prompt').fill('Hello immediately');await page.locator('#send-button').click();
     await page.locator('.message-user').filter({hasText:'Hello immediately'}).waitFor();
-    expect(await page.locator('.working-row').textContent()).toContain('Sending…');
+    expect(await page.locator('.working-row').count()).toBe(0);
+    expect(await page.locator('#composer-status').textContent()).toBe('Sending…');
+    expect(await page.locator('#request-status:popover-open').count()).toBe(0);
     expect(app.runtime.state.jobs).toHaveLength(0);
     expect(await page.evaluate(()=>{window.dispatchEvent(new Event('pagehide'));return JSON.parse(sessionStorage.getItem('odwyn-drafts'))[0][1].prompt;})).toBe('Hello immediately');
     release();await page.waitForFunction(()=>!document.querySelector('#prompt').readOnly);
@@ -88,7 +90,9 @@ test('question answers appear immediately, prevent duplicate submits, and restor
     await page.locator('.answer-form button').click();
     await page.locator('.message-user').filter({hasText:'Use the existing project.'}).waitFor();
     expect(await page.locator('.answer-form').count()).toBe(0);
-    expect(await page.locator('.working-row').textContent()).toContain('Sending…');
+    expect(await page.locator('.working-row').count()).toBe(0);
+    expect(await page.locator('#composer-status').textContent()).toBe('Sending…');
+    expect(await page.locator('#request-status:popover-open').count()).toBe(0);
     expect(job.pending.id).toBe(requestId);
     release();await page.locator('.answer-form').waitFor();
     expect(await page.locator('#owner-answer').inputValue()).toBe('Use the existing project.');
@@ -129,14 +133,51 @@ test('SSE updates streamed text without idle workspace polling',async()=>{
     codex.emit('notification',{method:'item/started',params:{threadId:job.threadId,turnId:job.turnId,item:{id:'reason',type:'reasoning'}}});
     await page.locator('.working-row strong').filter({hasText:'is thinking'}).waitFor({timeout:800});
     expect(await page.locator('.working-row small').textContent()).toBe('Waiting for the next response…');
+    await page.waitForTimeout(300);const streamingReads=reads;
     codex.emit('notification',{method:'item/agentMessage/delta',params:{threadId:job.threadId,turnId:job.turnId,itemId:'stream-item',delta:'Live streamed text'}});
     await page.locator('.message-assistant').filter({hasText:'Live streamed text'}).waitFor({timeout:800});
     expect(await page.locator('.working-row small').textContent()).toBe('Reply arriving live…');
     codex.emit('notification',{method:'item/agentMessage/delta',params:{threadId:job.threadId,turnId:job.turnId,itemId:'stream-item',delta:' continues'}});
     await page.locator('.message-assistant').filter({hasText:'Live streamed text continues'}).waitFor({timeout:800});
+    await page.waitForTimeout(300);expect(reads).toBe(streamingReads);
+    const snapshot=await (await app.fetch(new Request(new URL('/api/state?view=chat&conversationId='+job.conversationId,server.url),{headers:{authorization:'Basic '+Buffer.from('owner:test-password-long-enough').toString('base64')}}))).json();
+    let releaseSnapshot;const snapshotGate=new Promise(resolve=>{releaseSnapshot=resolve;});
+    await page.route('**/api/state?*',async route=>{await snapshotGate;await route.fulfill({json:snapshot});});
+    try{
+      const fetching=page.waitForRequest(request=>new URL(request.url()).pathname==='/api/state');
+      app.runtime.changed();await fetching;
+      codex.emit('notification',{method:'item/agentMessage/delta',params:{threadId:job.threadId,turnId:job.turnId,itemId:'stream-item',delta:' newer'}});
+      await page.locator('.message-assistant').filter({hasText:'Live streamed text continues newer'}).waitFor({timeout:800});
+      releaseSnapshot();await page.waitForTimeout(200);
+      expect(await page.locator('.message-assistant').textContent()).toContain('Live streamed text continues newer');
+    }finally{releaseSnapshot();await page.unroute('**/api/state?*');}
+
     await page.context().setOffline(true);
     codex.emit('notification',{method:'item/agentMessage/delta',params:{threadId:job.threadId,turnId:job.turnId,itemId:'stream-item',delta:' after reconnect'}});
     await page.waitForTimeout(100);await page.context().setOffline(false);
-    await page.locator('.message-assistant').filter({hasText:'Live streamed text continues after reconnect'}).waitFor({timeout:5000});
+    await page.locator('.message-assistant').filter({hasText:'Live streamed text continues newer after reconnect'}).waitFor({timeout:5000});
+  }finally{await browser.close();await app.close();await server.stop(true);rmSync(directory,{recursive:true,force:true});}
+},10000);
+
+test('Oddy streams replies directly without refreshing its conversation or workspace',async()=>{
+  const directory=mkdtempSync(join(tmpdir(),'odwyn-oddy-stream-'));let app;
+  const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:(req,srv)=>app.fetch(req,srv)});
+  const codex=Object.assign(new EventEmitter(),{stop(){},request:async method=>method==='account/read'?{account:{type:'chatgpt'}}:method.startsWith('thread/')?{thread:{id:'oddy-thread'}}:{turn:{id:'oddy-turn'}}});
+  app=createApp({directory,user:'owner',password:'test-password-long-enough',origin:server.url.origin,codex,providerOptions:{codex},browser:{close:async()=>{}}});
+  app.runtime.state.customization={...defaults};app.runtime.state.globalProvider.configured=true;await app.runtime.refreshAccount();
+  const browser=await chromium.launch(),page=await newPageWithoutTutorials(browser,{httpCredentials:{username:'owner',password:'test-password-long-enough'}});
+  let reads=0;page.on('request',request=>{if(request.method()==='GET'&&['/api/state','/api/oddy'].includes(new URL(request.url()).pathname))reads++;});
+  try{
+    await page.goto(server.url.href);
+    if(!await page.locator('#oddy-open').isVisible())await page.locator('#conversation-menu-open').click();
+    await page.locator('#oddy-open').click();await page.locator('#oddy-prompt').fill('Stream this reply');
+    await page.waitForFunction(()=>!document.querySelector('#oddy-send').disabled);await page.locator('#oddy-send').click();
+    await page.waitForFunction(()=>document.querySelector('#oddy-prompt').value==='');
+    await page.waitForTimeout(300);const baseline=reads;
+    codex.emit('notification',{method:'item/agentMessage/delta',params:{threadId:'oddy-thread',turnId:'oddy-turn',itemId:'oddy-reply',delta:'An immediate reply'}});
+    await page.locator('#oddy-messages').filter({hasText:'An immediate reply'}).waitFor({timeout:800});
+    codex.emit('notification',{method:'item/agentMessage/delta',params:{threadId:'oddy-thread',turnId:'oddy-turn',itemId:'oddy-reply',delta:' keeps streaming'}});
+    await page.locator('#oddy-messages').filter({hasText:'An immediate reply keeps streaming'}).waitFor({timeout:800});
+    await page.waitForTimeout(300);expect(reads).toBe(baseline);
   }finally{await browser.close();await app.close();await server.stop(true);rmSync(directory,{recursive:true,force:true});}
 },10000);

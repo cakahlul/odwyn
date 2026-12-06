@@ -48,7 +48,7 @@ test('browser takeover explains queued work, Open browser preserves control, Han
     await page.keyboard.press('Escape');await page.locator('#browser-takeover-dialog').waitFor({state:'hidden'});expect(app.runtime.takeover).toBe(true);
     await page.locator('#browser-toggle').click();await page.locator('#browser-takeover-dialog[open]').waitFor();
     await page.locator('#takeover-button').click();
-    await page.locator('.working-row small').filter({ hasText: 'Opening your Codex conversation' }).waitFor();
+    await page.locator('.working-row small').filter({ hasText: 'Waiting for your agent' }).waitFor();
     expect(app.runtime.takeover).toBe(false);
     expect(job.status).toBe('running');
     expect(job.turnId).toBe('turn-test');

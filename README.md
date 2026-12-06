@@ -25,7 +25,7 @@ Give each agent a name, a role, a personality, and a provider. Add skills for re
 ![Six parts of Odwyn: customizable agents, browser takeover, collaborative rooms, skills and knowledge, workflows and routines, and activity logs.](docs/images/odwyn-features.svg)
 
 - **Browse together.** Agents use a persistent Chromium session. Take over in a centered browser preview when you need to sign in or handle a page yourself, then hand control back.
-- **Keep useful work.** Search skills, knowledge, and workflow history. Reuse instructions, references, and processes across future tasks.
+- **Remember useful context.** Agents can recall conversations from their workspace across AI providers. Keyword search works out of the box; optional local semantic memory finds related history even when the wording differs.
 - **See what happened.** The audit log shows task activity, elapsed time, and available token usage. Provider-reported charges and supported API-equivalent estimates are labelled separately.
 - **Ask Oddy.** The platform assistant helps manage agents, rooms, workflows, and workspaces in plain language. It asks for approval before making changes.
 
@@ -55,6 +55,48 @@ bun start
 Open **http://127.0.0.1:4317**, sign in with the credentials saved in `.env`, connect your provider, and create your first agent.
 
 Terminal commands run on the host with the server user’s permissions. Use a dedicated ordinary user for deployment. [Full setup, authentication, and VPS guide →](docs/SETUP.md)
+
+## Optional local conversation memory
+
+Odwyn works without an embedding model. **SQLite keyword search is the default fallback**; installing a model is optional and never required to save, open, or continue a conversation.
+
+To enable semantic recall, install Node.js 24 LTS (the tested worker runtime), then run:
+
+```sh
+bun run setup:memory
+```
+
+This explicitly downloads the pinned multilingual embedding model into `data/models/` and verifies it locally. The model cache is about 130 MB; allow at least 768 MiB of additional RAM for its single background worker. GPU access is not required. Add this to `.env`, then restart Odwyn:
+
+```dotenv
+ODWYN_MEMORY_ENABLED=1
+```
+
+Existing conversation history is indexed in the background. Agents may recall relevant conversations from **any agent in the same workspace**; different workspaces remain isolated. Settings → Preferences shows whether semantic memory is ready, warming up, unavailable, or disabled. Missing model files, a stopped worker, or an unavailable vector extension fall back to keyword search instead of blocking chat. Remove or disable `ODWYN_MEMORY_ENABLED` to run without the model.
+
+Embeddings are generated locally. Only selected relevant excerpts are added to the prompt sent to your chosen AI provider. This is retrieval-based memory, **not training or fine-tuning** that provider. Original messages and configuration live in SQLite tables; the local vector index can be rebuilt from those records. Chat updates use SSE and history is loaded in pages.
+
+See [memory setup and platform notes](docs/SETUP.md#local-conversation-memory) and the [storage architecture](docs/STORAGE_AND_MEMORY_ARCHITECTURE.md).
+
+## Upgrading an existing installation
+
+Check `bun --version` and upgrade to Bun 1.4.2 or newer with `bun upgrade` before upgrading Odwyn. Older Bun versions can hang browser automation after restarting Chromium.
+
+Stop Odwyn before changing the storage schema. Back up the database files and their matching `broker.key` files together. The migration command first checks a migrated copy and verifies original record contents before applying the migration:
+
+```sh
+bun run migrate:storage ./data ../odwyn-storage-backup --apply
+```
+
+Use a **new backup directory**. It retains consistent copies of every workspace database, credential keys, and a migration report. Do not delete that recovery backup during cleanup. The obsolete workspace JSON row and old search index are removed after conversion; message text, IDs, attachments, rooms, and provider sessions are preserved.
+
+With a local model installed, you can finish historical indexing while the service is stopped:
+
+```sh
+bun run memory:index ./data
+```
+
+Without a model, skip indexing and start Odwyn normally with keyword search. See [migration and backups](docs/SETUP.md#storage-migration-and-backups) for recovery details.
 
 ## Go a little deeper
 

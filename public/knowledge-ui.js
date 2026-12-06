@@ -41,7 +41,7 @@ export function setupKnowledge(getState,refresh){
   if(button.id==='knowledge-new')openEditor();
   if(button.id==='knowledge-import')$('#knowledge-import-file').click();
   const id=button.dataset.knowledgeEdit||button.dataset.knowledgeDelete,doc=getState()?.knowledge?.find(row=>row.id===id);if(!doc)return;
-  if(button.dataset.knowledgeEdit)openEditor(doc);
+  if(button.dataset.knowledgeEdit){try{openEditor(await api('/api/knowledge/'+doc.id,undefined,'GET'));}catch(error){handleError(error);}}
   if(button.dataset.knowledgeDelete&&confirm(`Delete “${doc.name}”? Its agent assignments will be removed. Future tasks will no longer load it.`)){
    busy=true;button.disabled=true;
    try{await api('/api/knowledge/'+doc.id,{version:doc.version},'DELETE');await refresh();toast('Knowledge deleted.');}catch(error){handleError(error);}finally{busy=false;button.disabled=false;}

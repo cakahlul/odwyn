@@ -1,3 +1,4 @@
+import {openRecords} from './records.js';
 import {openCredentials} from './credentials.js';
 import {openAudit} from './audit.js';
 import {openKnowledge} from './knowledge.js';
@@ -14,23 +15,27 @@ export function openStore(directory) {
   const filename = join(directory, existsSync(join(directory, 'sidekick.db')) ? 'sidekick.db' : 'odwyn.db');
   const db = new Database(filename);
   chmodSync(filename, 0o600);
-  db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)');
-  const row = db.query('SELECT value FROM state WHERE id=1').get();
-  const state = { conversations: [], jobs: [], schedules: [], files: [], workflows: [], skills: [], connections: [], knowledge: [], workflowRuns: [], preferences: '', timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone, currency:'source', customization: null, ...JSON.parse(row?.value || '{}') };
-  state.agents ||= [{ id: randomUUID(), customization: state.customization }];
+  db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
+  const legacy=!!db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='state'").get();
+  let credentials,audit;
+  const records=openRecords(db,{protect:(...args)=>credentials.protect(...args),redact:value=>credentials.redact(value)});
+  const row = legacy?db.query('SELECT value FROM state WHERE id=1').get():null;
+  const stored=records.load();
+  const state = { conversations: [], jobs: [], schedules: [], files: [], workflows: [], skills: [], connections: [], knowledge: [], workflowRuns: [], preferences: '', timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone, currency:'source', customization: null, ...(row?JSON.parse(row.value):stored) };
+  Object.defineProperty(state,'readMessage',{value:(id,conversationId)=>records.message(id,conversationId)});
+  if(!state.agents?.length)state.agents=[{ id: randomUUID(), customization: state.customization }];
   state.owner ||= Object.fromEntries(ownerPreferenceKeys.map(key=>[key,state.customization?.[key] ?? state.agents[0].customization?.[key] ?? defaults[key]]));
   state.appearance ||= {palette:state.customization?.palette || 'paper',motion:state.customization?.motion || 'system'};
   for (const profile of [state.customization, ...state.agents.map(agent => agent.customization)]) {
     if (profile?.name === 'Sidekick') profile.name = 'Odwyn';
   }
   for (const item of [...state.conversations, ...state.jobs, ...state.schedules]) item.agentId ||= state.agents[0].id;
-  for (const conversation of state.conversations) for (const message of conversation.messages) message.agentId ||= state.jobs.find(j => j.id === message.jobId)?.agentId || conversation.agentId;
-  db.exec('CREATE VIRTUAL TABLE IF NOT EXISTS chat_chunks USING fts5(messageId UNINDEXED, conversationId UNINDEXED, text)');
+  for (const conversation of legacy?state.conversations:[]) for (const message of conversation.messages) message.agentId ||= state.jobs.find(j => j.id === message.jobId)?.agentId || conversation.agentId;
+
   const removedTables=['approval_keys','owner_reauth','approval_requests','security_pauses','agent_security_settings','security_presets','task_exports','workflow_output_sources','room_proposal_sources','task_tokens','data_exports','space_memory','classified_files','data_sources','classified_messages','classified_conversations','task_security_contexts','grants','memberships','security_events','resources','spaces','security_meta','security_migration','isolated_workspaces','git_merge_reviews','git_merge_requests','git_work_branches','connectors'];
   const hasTable=name=>!!db.query("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(name);
   const migrating=removedTables.some(hasTable);
   const plaintextProviderKeys=[state.provider,state.globalProvider,...state.agents.map(agent=>agent.provider)].some(config=>config?.apiKey);
-  let credentials;
   try { db.transaction(()=>{
     credentials=openCredentials(db,directory);credentials.hydrateProviders(state);
     if(migrating){
@@ -81,37 +86,23 @@ export function openStore(directory) {
       for(const workflow of [...state.workflows,...state.workflowRuns.map(run=>run.workflow)])for(const step of workflow?.steps||[])stepClean(step);
       for(const name of removedTables)db.exec('DROP TABLE IF EXISTS "'+name+'"');
     }
-    if(migrating||plaintextProviderKeys)db.query('INSERT INTO state VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET value=excluded.value').run(credentials.serialize(state));
+    audit=openAudit(db,state,credentials);
+    if(legacy){state.agents[0].customization=state.customization;records.save(state,audit);db.exec('DROP TABLE state; DROP TABLE IF EXISTS chat_chunks;');db.query('INSERT OR REPLACE INTO schema_migrations VALUES(1,?)').run(new Date().toISOString());}
   })(); } catch(error) { db.close();throw error; }
   if(migrating||plaintextProviderKeys)db.exec('PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE)');
   for(const name of readdirSync(directory))if(['checkpoints','sources'].includes(name)||/^pre-(?:security|data-security|approval-security|isolated-workspaces|git-work|grants)-/.test(name))rmSync(join(directory,name),{recursive:true,force:true});
-  const audit=openAudit(db,state,credentials);
-  const indexed = new Map();
-  const removeChunks = db.query('DELETE FROM chat_chunks WHERE messageId = ?');
-  const insertChunk = db.query('INSERT INTO chat_chunks(messageId, conversationId, text) VALUES (?, ?, ?)');
-  const query = db.query('INSERT INTO state VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET value=excluded.value');
-  const save = db.transaction(() => {
+  const persist = db.transaction(() => {
     state.agents[0].customization = state.customization;
-    query.run(credentials.serialize(state));
-    audit.sync();
-    for (const conversation of state.conversations) for (const message of conversation.messages) {
-      if (indexed.get(message.id) === message.text) continue;
-      removeChunks.run(message.id);
-      for (const chunk of message.text.match(/[\s\S]{1,1500}/g) || []) insertChunk.run(message.id, conversation.id, chunk);
-      indexed.set(message.id, message.text);
-    }
+    records.save(state,audit);
   });
-  const search = (text, agentId) => {
-    // ponytail: lexical search; add semantic retrieval only if keyword recall proves insufficient.
-    const terms = text.match(/[\p{L}\p{N}_]+/gu)?.slice(0, 12).map(word => `"${word}"`).join(' OR ');
-    if (!terms) return [];
-    const conversations = state.conversations.filter(c => (!agentId || (c.kind === 'room' ? c.memberIds.includes(agentId) : c.agentId === agentId)));
-    const authorized=conversations.flatMap(c=>c.messages).map(m=>m.id);
-    return db.query("SELECT messageId, conversationId, text FROM chat_chunks WHERE chat_chunks MATCH ? AND messageId IN (SELECT value FROM json_each(?)) ORDER BY rank LIMIT 5").all(terms, JSON.stringify(authorized)).map(chunk => {
-      const conversation = state.conversations.find(c => c.id === chunk.conversationId);
-      const message = conversation?.messages.find(m => m.id === chunk.messageId);
-      return { ...chunk, title: conversation?.title, role: message?.role, at: message?.at };
-    });
+  const save=()=>{try{return persist();}catch(error){records.invalidate();throw error;}};
+  if(legacy){
+    const restored=records.load();for(const key of Object.keys(state))delete state[key];Object.assign(state,restored);credentials.hydrateProviders(state);
+  }
+  const search = text => {
+    const terms = text.match(/[\p{L}\p{N}_]+/gu)?.slice(0,12).map(word=>`"${word}"`).join(' OR ');
+    if(!terms)return [];
+    return db.query(`SELECT m.id AS messageId,m.conversationId,m.agentId,snippet(messages_fts,2,'','',' … ',64) AS text,c.title,m.role,m.at FROM messages_fts f JOIN messages m ON m.id=f.messageId JOIN conversations c ON c.id=m.conversationId WHERE messages_fts MATCH ? AND m.complete=1 ORDER BY rank LIMIT 6`).all(terms).map(row=>({...row,text:credentials.redact(row.text).slice(0,1500)}));
   };
   const conversationDeletion = id => {
     if (!state.conversations.some(c=>c.id===id)) throw new Error('Conversation not found.');
@@ -146,26 +137,33 @@ export function openStore(directory) {
       state.jobs = jobs.filter(j=>!ids.has(j.conversationId)&&!runIds.has(j.workflowRunId));
       state.workflowRuns = workflowRuns.filter(r=>!runIds.has(r.id));
       const deletedJobs=new Set(jobs.filter(job=>ids.has(job.conversationId)||runIds.has(job.workflowRunId)).map(job=>job.id));
-      const deleted=JSON.stringify([conversations.filter(c=>ids.has(c.id)),jobs.filter(j=>deletedJobs.has(j.id)),workflowRuns.filter(r=>runIds.has(r.id))]);
-      const {files:ignored,...remaining}=state, references=JSON.stringify(remaining);
-      const removedFiles=files.filter(file=>(deletedJobs.has(file.jobId)||deleted.includes(file.id))&&!references.includes(file.id)&&!state.jobs.some(job=>job.id===file.jobId));
-      state.files=files.filter(file=>!removedFiles.includes(file));
-      for (const conversation of conversations.filter(c=>ids.has(c.id))) {
-        for (const message of conversation.messages) indexed.delete(message.id);
-        db.query('DELETE FROM chat_chunks WHERE conversationId = ?').run(conversation.id);
+      const candidates=new Set(files.filter(file=>deletedJobs.has(file.jobId)).map(file=>file.id));
+      for(const conversationId of ids){
+        for(const row of db.query('SELECT DISTINCT a.fileId FROM message_attachments a JOIN messages m ON m.id=a.messageId WHERE m.conversationId=?').all(conversationId))candidates.add(row.fileId);
+        for(const row of db.query("SELECT json_extract(data,'$.fileId') AS fileId FROM artifact_versions WHERE conversationId=?").all(conversationId))if(row.fileId)candidates.add(row.fileId);
       }
+      for(const job of jobs.filter(job=>deletedJobs.has(job.id)))for(const fileId of job.files||[])candidates.add(fileId);
+      // Flush deletions before checking references so older, unloaded messages still protect shared files.
       save();
+      const referenced=fileId=>{
+        if(db.query('SELECT 1 FROM message_attachments WHERE fileId=? LIMIT 1').get(fileId))return true;
+        for(const table of ['conversations','jobs','workflow_runs','workflows','skills','knowledge_documents','room_artifacts','artifact_versions','artifact_reviews','room_handoffs'])if(db.query(`SELECT 1 FROM ${table} WHERE instr(data,?)>0 LIMIT 1`).get(fileId))return true;
+        return !!db.query('SELECT 1 FROM settings WHERE instr(value,?)>0 LIMIT 1').get(fileId);
+      };
+      const removedFiles=files.filter(file=>candidates.has(file.id)&&!referenced(file.id));
+      state.files=files.filter(file=>!removedFiles.includes(file));save();
       return {plan,removedFiles};
     } catch(error) { state.conversations = conversations; state.jobs = jobs; state.workflowRuns = workflowRuns; state.files = files; throw error; }
   });
   const deleteConversation=(...args)=>{
-    const {plan,removedFiles}=deleteConversationState(...args);
+    let result;try{result=deleteConversationState(...args);}catch(error){records.invalidate();throw error;}
+    const {plan,removedFiles}=result;
     // Remove bytes only after SQLite commits; failed persistence must preserve attachments.
     for(const file of removedFiles)if(/^[a-f0-9-]{36}$/.test(file.id))rmSync(join(directory,'files',file.id),{force:true});
     return plan;
   };
-  const store={directory,state,credentials,audit,save,search,conversationDeletion,deleteConversation,close:()=>db.close()};
-  store.knowledge=openKnowledge(db,store);save();return store;
+  const store={directory,state,credentials,audit,db,records,save,saveMessages:db.transaction(()=>records.saveMessages(state)),search,conversationDeletion,deleteConversation,close:()=>db.close()};
+  store.knowledge=openKnowledge(db,store);save();db.query('INSERT OR IGNORE INTO schema_migrations VALUES(1,?)').run(new Date().toISOString());return store;
 }
 
 export function findAgent(state, id = state.agents[0].id) {
@@ -271,7 +269,7 @@ export function validateAttachments(state, ids = []) {
 export function messageQuote(state, conversationId, messageId, selectedText) {
   if(messageId===undefined || messageId===null)return null;
   const conversation=state.conversations.find(c=>c.id===conversationId);
-  const message=typeof messageId==='string' && conversation?.messages.find(m=>m.id===messageId);
+  const message=typeof messageId==='string' && (conversation?.messages.find(m=>m.id===messageId)||state.readMessage?.(messageId,conversationId));
   if(!message || !['user','assistant'].includes(message.role))throw new Error('Choose a message from this conversation to quote.');
   if(selectedText!==undefined)selectedText=textInput(selectedText);
   const agent=state.agents.find(a=>a.id===(message.agentId || state.jobs.find(j=>j.id===message.jobId)?.agentId || conversation.agentId));
@@ -298,6 +296,7 @@ export function createJob(state, input, recordMessage = true) {
   }
   const job = { id: randomUUID(), agentId: agent.id, conversationId: conversation.id, prompt, attachments, interactionMode, status: 'queued', createdAt: now, events: [], toolCount: 0, files: [], scheduleId: input.scheduleId || null };
   if(replyTo)job.replyTo=replyTo;
+  if(input.clientCommand)job.command={...input.clientCommand,ordinal:input.commandOrdinal||0};
   conversation.lastAgentId = agent.id;
   if (recordMessage) conversation.messages.push({ id: randomUUID(), agentId:agent.id, role: 'user', text: prompt, attachments, ...(replyTo?{replyTo}:{}), at: now, jobId: job.id });
   state.jobs.unshift(job);

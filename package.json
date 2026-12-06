@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "bun": ">=1.4.2" },
+  "engines": {
+    "bun": ">=1.4.2"
+  },
   "scripts": {
     "setup": "bun scripts/setup.js",
     "start": "bun server.js",
@@ -13,16 +15,21 @@
     "check:settings": "bun scripts/check-settings.js",
     "check:antigravity": "bun scripts/check-antigravity.js",
     "check:codex": "bun scripts/check-codex.js",
-    "browser:install": "playwright install chromium"
+    "browser:install": "playwright install chromium",
+    "setup:memory": "node scripts/setup-memory.js",
+    "migrate:storage": "bun scripts/migrate-storage.js",
+    "memory:index": "bun scripts/index-memory.js"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.2.110",
     "@grpc/grpc-js": "1.14.6",
     "@grpc/proto-loader": "0.8.1",
+    "@huggingface/transformers": "4.3.2",
     "@modelcontextprotocol/sdk": "1.32.1",
     "marked": "18.0.14",
     "mermaid": "12.3.0",
     "playwright": "1.59.1",
+    "sqlite-vec": "0.1.9",
     "zod": "^4.0.0"
   }
 }

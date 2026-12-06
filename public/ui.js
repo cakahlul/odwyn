@@ -48,7 +48,7 @@ export const isPendingRequest = path => [...pendingRequests.values()].some(reque
 function showPendingRequests(){
   clearTimeout(requestTimer);
   document.dispatchEvent(new Event('request-state-changed'));
-  const request=[...pendingRequests.values()].at(-1);
+  const request=[...pendingRequests.values()].filter(request=>!request.quiet).at(-1);
   if(!request){if(requestNotice?.matches(':popover-open'))requestNotice.hidePopover();return;}
   if(!requestNotice){
     requestNotice=document.createElement('div');requestNotice.id='request-status';requestNotice.className='request-status';
@@ -79,16 +79,17 @@ export async function api(path, body, method = 'POST') {
     [/\/preferences|\/appearance/,'Saving settings…'],[/\/customization/,'Saving agent…'],
     [/\/models/,'Loading models…'],[/\/files/,'Uploading files…'],[/\/report/,'Preparing report…'],
     [/\/test(?:\?|$)/,'Testing connection…'],[/\/run(?:\?|$)/,'Starting workflow…'],
-    [/\/jobs|\/answer|\/respond/,'Sending request…'],
+    [/\/jobs|\/answer|\/respond|^\/api\/oddy$/,'Sending request…'],
   ].find(([pattern])=>pattern.test(path))?.[1]||(['PUT','PATCH'].includes(method)?'Saving changes…':'Working…');
-  const request={path:url,label,started:Date.now(),promise:null};
+  const quiet=/^\/api\/(?:jobs$|rooms\/[^/]+\/messages$|jobs\/[^/]+\/answer$)/.test(path);
+  const request={path:url,label,quiet,started:Date.now(),promise:null};
   pendingRequests.set(key,request);showPendingRequests();
   request.promise=send().finally(()=>{pendingRequests.delete(key);showPendingRequests();});
   return request.promise;
 }
 
-let toastTimer,toastRemaining=0,toastStarted=0,toastPaused=false;
-export function dismissToast(){clearTimeout(toastTimer);const node=$('#toast');if(!node)return;if(node.matches(':popover-open'))node.hidePopover();node.hidden=true;node.querySelector('.toast-message')?.replaceChildren();}
+let toastTimer,toastRemaining=0,toastStarted=0,toastPaused=false,validationField=null;
+export function dismissToast(){validationField=null;clearTimeout(toastTimer);const node=$('#toast');if(!node)return;if(node.matches(':popover-open'))node.hidePopover();node.hidden=true;node.querySelector('.toast-message')?.replaceChildren();}
 export function toast(message,tone='success'){
   const node=$('#toast');if(!node||!message)return;
   dismissToast();
@@ -120,7 +121,8 @@ if(typeof document!=='undefined')document.addEventListener('toggle',event=>{
   const modal=event.newState==='open'?event.target:document.activeElement?.closest('dialog:modal')||[...document.querySelectorAll('dialog:modal')].at(-1);
   (modal||document.body).append(node);node.showPopover();
 },true);
-if(typeof document!=='undefined')document.addEventListener('invalid',event=>{const field=event.target,form=field.closest('form');if(!form||form.querySelector('input:invalid,textarea:invalid,select:invalid')===field)toast(field.validationMessage||'Check the required fields.','warning');},true);
+if(typeof document!=='undefined')document.addEventListener('invalid',event=>{const field=event.target,form=field.closest('form');if(!form||form.querySelector('input:invalid,textarea:invalid,select:invalid')===field){toast(field.validationMessage||'Check the required fields.','warning');validationField=field;}},true);
+if(typeof document!=='undefined')document.addEventListener('input',event=>{if(event.target===validationField&&validationField.validity.valid)dismissToast();},true);
 
 function answerLink(href, label, title = '', protocols = ['http:','https:','mailto:']) {
   try { if (!protocols.includes(new URL(href).protocol)) return label; }

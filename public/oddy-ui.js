@@ -72,22 +72,39 @@ export function setupOddy(getScreen=()=>({})) {
   const contextObserver=new MutationObserver(()=>{if(state&&dialog.open)draw();});
   contextObserver.observe($('#workspace-current-name'),{childList:true,subtree:true,characterData:true});
   contextObserver.observe($('#settings-dialog'),{attributes:true,subtree:true,attributeFilter:['aria-current']});
-  let updates=null,refreshPending=false;
+  const streamedMessages=new Map();
+  function applyStreamedMessage(next,change){
+    if(next?.conversationId!==change.conversationId)return;
+    const index=next.messages.findIndex(message=>message.id===change.message.id);
+    if(index<0)next.messages.push(change.message);else next.messages[index]=change.message;
+  }
+  function mergeStreamedMessages(next){
+    for(const [id,change] of streamedMessages){
+      if(change.revision<=next.revision)streamedMessages.delete(id);else applyStreamedMessage(next,change);
+    }
+    return next;
+  }
+  let updates=null,refreshPending=false,eventEpoch=null,eventSequence=-1;
+  function acceptEvent(event){const value=JSON.parse(event.data);if(value.epoch!==eventEpoch){eventEpoch=value.epoch;eventSequence=-1;streamedMessages.clear();}if(value.sequence<=eventSequence)return null;eventSequence=value.sequence;return value;}
   function connect(){
     updates?.close();updates=new EventSource('/api/oddy/events');
-    updates.onmessage=()=>{if(document.hidden)return;if(loading)refreshPending=true;else void refresh();};
+    updates.addEventListener('chat',event=>{
+      const change=acceptEvent(event);if(!change)return;streamedMessages.set(change.message.id,change);applyStreamedMessage(state,change);
+      if(state&&!document.hidden)draw();
+    });
+    updates.onmessage=event=>{if(!acceptEvent(event))return;if(document.hidden)return;if(loading)refreshPending=true;else void refresh();};
     updates.onerror=()=>{$('#oddy-status').textContent='Reconnecting…';};
   }
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&dialog.open)void refresh();});
   async function refresh(){
     if(loading)return;loading=true;clearTimeout(retry);const version=stateVersion;
-    try{const next=await request('/api/oddy');if(version!==stateVersion)return;if(next.job?.id!==state?.job?.id||next.job?.pending?.id!==state?.job?.pending?.id)errorMessage='';state=next;draw();}
+    try{const next=await request('/api/oddy');if(version!==stateVersion)return;if(next.job?.id!==state?.job?.id||next.job?.pending?.id!==state?.job?.pending?.id)errorMessage='';state=mergeStreamedMessages(next);draw();}
     catch(error){$('#oddy-status').textContent=error.message;if(dialog.open)retry=setTimeout(refresh,1000);}
     finally{loading=false;if(refreshPending&&dialog.open){refreshPending=false;void refresh();}}
   }
   async function act(path,body){
     if(sending)return;stateVersion++;errorMessage='';sending=true;if(state)draw();
-    try{state=await request(path,body);return true;}
+    try{state=mergeStreamedMessages(await request(path,body));return true;}
     catch(error){errorMessage=error.message;$('#oddy-status').textContent=errorMessage;return false;}
     finally{stateVersion++;sending=false;if(state)draw();}
   }

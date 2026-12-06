@@ -36,8 +36,8 @@ test('workflow stages without handoff links delete together and failed persisten
   const first=createJob(store.state,{prompt:'Rollbackphrase'}),second=createJob(store.state,{prompt:'Other stage'});first.status=second.status='completed';
   store.state.workflowRuns.push({id:'workflow',conversationId:second.conversationId,roomIds:[first.conversationId,second.conversationId]});store.save();
   const plan=store.conversationDeletion(first.conversationId);expect(plan.conversationIds).toHaveLength(2);
-  const serialize=store.credentials.serialize;store.credentials.serialize=()=>{throw Error('Cannot save');};
-  try{expect(()=>store.deleteConversation(first.conversationId,plan)).toThrow('Cannot save');}finally{store.credentials.serialize=serialize;}
+  const serialize=store.records.save;store.records.save=()=>{throw Error('Cannot save');};
+  try{expect(()=>store.deleteConversation(first.conversationId,plan)).toThrow('Cannot save');}finally{store.records.save=serialize;}
   expect(store.state.conversations).toHaveLength(2);expect(store.state.jobs).toHaveLength(2);expect(store.state.workflowRuns).toHaveLength(1);
   expect(store.search('Rollbackphrase')).toHaveLength(1);
   store.deleteConversation(first.conversationId,plan);expect(store.state.conversations).toHaveLength(0);
@@ -55,8 +55,8 @@ test.each(['chat','room'])('deleting a %s removes its files but preserves shared
   mkdirSync(join(directory,'files'));for(const file of files)writeFileSync(join(directory,'files',file.id),file.name);
   chat.messages[0].attachments=[files[0].id,files[2].id];removed.files=[files[1].id];other.messages[0].attachments=[files[2].id];
   store.state.files.push(...files);store.save();
-  const serialize=store.credentials.serialize;store.credentials.serialize=()=>{throw Error('Cannot save');};
-  try{expect(()=>store.deleteConversation(chat.id)).toThrow('Cannot save');}finally{store.credentials.serialize=serialize;}
+  const serialize=store.records.save;store.records.save=()=>{throw Error('Cannot save');};
+  try{expect(()=>store.deleteConversation(chat.id)).toThrow('Cannot save');}finally{store.records.save=serialize;}
   expect(store.state.files).toHaveLength(4);for(const file of files)expect(existsSync(join(directory,'files',file.id))).toBe(true);
   store.deleteConversation(chat.id);
   expect(store.state.files.map(f=>f.name)).toEqual(['shared','unrelated']);

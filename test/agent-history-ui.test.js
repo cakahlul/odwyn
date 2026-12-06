@@ -40,13 +40,17 @@ test('agent history searches only that agent and opens current or latest activit
     }
     expect(await page.locator('#history [data-conversation]').count()).toBe(2);
     expect(await page.locator('#agent-history-latest').getAttribute('data-conversation')).toBe(ids.latest);
-    await page.locator('#search-input').fill('needle');
+    await page.locator('#search-input').fill('needle');await page.locator('#search-results [data-conversation]').waitFor();
     expect(await page.locator('#search-results [data-conversation]').count()).toBe(1);
     expect(await page.locator('#search-results [data-conversation]').getAttribute('data-conversation')).toBe(ids.older);
     await page.locator('#search-results [data-conversation]').click();
     await page.waitForURL('**/#chat/'+ids.older);
-    await page.locator('#agent-roster [data-agent]').first().click();
-    expect(await page.locator('#agent-history-latest').getAttribute('data-conversation')).toBe(ids.older);
+    let releaseHistory;const delayedHistory=new Promise(resolve=>{releaseHistory=resolve;});
+    await page.route('**/api/conversations?**',async route=>{await delayedHistory;await route.continue();});
+    try{
+      await page.locator('#agent-roster [data-agent]').first().click();
+      expect(await page.locator('#agent-history-latest').getAttribute('data-conversation')).toBe(ids.older);
+    }finally{releaseHistory();await page.unrouteAll({behavior:'wait'});}
     await page.locator('#agent-history-latest').click();
     expect(await page.locator('#search-dialog').evaluate(n=>n.open)).toBe(false);
     await page.setViewportSize({width:375,height:812});

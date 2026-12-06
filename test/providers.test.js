@@ -107,7 +107,7 @@ test('provider settings validate, persist, protect keys, and preserve chats and 
     expect((await request('/api/provider', 'PUT', { type: 'claude', model: 'sonnet' })).status).toBe(400);
     app.runtime.active = null;
     expect((await request('/api/provider', 'PUT', { type: 'claude', model: 'sonnet', effort:'high' })).status).toBe(200);
-    expect(app.runtime.account.type).toBe('claude');
+    await request('/api/account/refresh','POST',{});expect(app.runtime.account.type).toBe('claude');
     expect((await request('/api/account/login/complete', 'POST', {code:'expired'})).status).toBe(400);
     expect(app.runtime.state.conversations).toHaveLength(1); expect(app.runtime.state.preferences).toBe('Use Jakarta time.');
     await app.close(); app = createApp({ ...options, codex: fakeCodex() });

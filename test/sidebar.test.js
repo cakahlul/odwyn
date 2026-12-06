@@ -86,6 +86,7 @@ test('workspace dock separates conversations, agents, and tools while keeping ch
     expect(await page.locator('#search-dialog').evaluate(node=>node.matches(':modal'))).toBe(true);
     expect(await page.locator('#history [data-conversation^="chat-"]').count()).toBe(30);
     await page.locator('#search-input').fill('Conversation 30');
+    await page.locator('#search-results .search-result').filter({hasText:'Conversation 30'}).waitFor();
     expect(await page.locator('.library-browse').isVisible()).toBe(false);
     expect(await page.locator('#search-results .search-result').count()).toBe(1);
     await page.locator('#search-input').fill('');

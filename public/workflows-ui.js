@@ -20,7 +20,7 @@ export function renderWorkflows(state, view='workflows') {
   if (skills) {
     const messages = new Map(state.conversations.flatMap(c=>c.messages.filter(m=>m.role==='user' && m.jobId).map(m=>[m.jobId,m.text])));
     history = state.jobs.filter(j=>!j.workflowRunId).flatMap(job=>{
-      const command = messages.get(job.id)?.match(/^[/$]([a-z][a-z0-9_-]*)(?:\s|$)/)?.[1];
+      const command = (messages.get(job.id)||job.prompt)?.match(/^[/$]([a-z][a-z0-9_-]*)(?:\s|$)/)?.[1];
       const skill = job.skill || state.skills.find(s=>s.command===command);
       return skill ? [{...job,name:skill.name,command:skill.command}] : [];
     });
@@ -101,16 +101,16 @@ export function setupWorkflows(getState,getAgent,onRun,refresh,redraw) {
       if(target.hasAttribute('data-workflow-import'))$('#workflow-import-file').click();
       if(target.hasAttribute('data-skill-import-folder'))$('#skill-import-folder').click();
       if(target.hasAttribute('data-skill-import'))$('#skill-import-file').click();
-      if(workflowEdit)editor.open(state.workflows.find(w=>w.id===workflowEdit));
+      if(workflowEdit)editor.open(await api('/api/workflows/'+workflowEdit,undefined,'GET'));
       if(target.dataset.workflowDelete && confirm('Delete this workflow? Existing run history stays saved.')){await api(`/api/workflows/${target.dataset.workflowDelete}`,{},'DELETE');await refresh();}
-      if(target.dataset.workflowExport){const workflow=structuredClone(state.workflows.find(w=>w.id===target.dataset.workflowExport));delete workflow.id;const link=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(workflow,null,2)],{type:'application/json'}));link.href=url;link.download=`${workflow.command}.json`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+      if(target.dataset.workflowExport){const workflow=await api('/api/workflows/'+target.dataset.workflowExport,undefined,'GET');delete workflow.id;const link=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(workflow,null,2)],{type:'application/json'}));link.href=url;link.download=`${workflow.command}.json`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
       if(target.hasAttribute('data-skill-close'))$('#skill-editor').close();
       if(target.hasAttribute('data-run-close')&&!uploading)$('#workflow-run-dialog').close();
       if(target.hasAttribute('data-history-close'))$('#workflow-history').close();
-      if(target.hasAttribute('data-skill-new') || skillEdit)openSkill(state.skills.find(s=>s.id===skillEdit),skillEdit || null);
+      if(target.hasAttribute('data-skill-new') || skillEdit)openSkill(skillEdit?await api('/api/skills/'+skillEdit,undefined,'GET'):{},skillEdit || null);
       if(target.dataset.skillDelete && confirm('Delete this skill?')){await api(`/api/skills/${target.dataset.skillDelete}`,{},'DELETE');await refresh();}
       if(target.dataset.workflowRun)openRun(state.workflows.find(w=>w.id===target.dataset.workflowRun));
-      if(target.dataset.workflowHistory){const run=state.workflowRuns.find(r=>r.id===target.dataset.workflowHistory);$('#workflow-history-title').textContent=run.workflow.name;$('#workflow-history-content').innerHTML=`<p>${esc(run.status)} · ${esc(run.currentStep)} · ${run.visits} completed steps</p>${run.error ? `<p class="run-error">${esc(run.error)}</p>`:''}<h3>Inputs</h3><pre>${esc(JSON.stringify(run.inputs,null,2))}</pre>${Object.entries(run.outputs).map(([id,value])=>`<details open><summary>${esc(id)}</summary><pre>${esc(text(value))}</pre></details>`).join('')}<h3>Step history</h3>${state.jobs.filter(j=>j.workflowRunId===run.id).reverse().map(j=>`<p>${esc(j.workflowStepId)} · ${esc(j.status)} ${j.error ? `· ${esc(j.error)}`:''}</p>${j.workflowOutput!==undefined ? `<details><summary>Saved step result</summary><pre>${esc(text(j.workflowOutput))}</pre></details>`:''}`).join('')}`;$('#workflow-history').showModal();}
+      if(target.dataset.workflowHistory){const run=await api('/api/workflow-runs/'+target.dataset.workflowHistory,undefined,'GET');$('#workflow-history-title').textContent=run.workflow.name;$('#workflow-history-content').innerHTML=`<p>${esc(run.status)} · ${esc(run.currentStep)} · ${run.visits} completed steps</p>${run.error ? `<p class="run-error">${esc(run.error)}</p>`:''}<h3>Inputs</h3><pre>${esc(JSON.stringify(run.inputs,null,2))}</pre>${Object.entries(run.outputs).map(([id,value])=>`<details open><summary>${esc(id)}</summary><pre>${esc(text(value))}</pre></details>`).join('')}<h3>Step history</h3>${(run.jobs||state.jobs.filter(j=>j.workflowRunId===run.id)).slice().reverse().map(j=>`<p>${esc(j.workflowStepId)} · ${esc(j.status)} ${j.error ? `· ${esc(j.error)}`:''}</p>${j.workflowOutput!==undefined ? `<details><summary>Saved step result</summary><pre>${esc(text(j.workflowOutput))}</pre></details>`:''}`).join('')}`;$('#workflow-history').showModal();}
     }catch(error){handleError(error);}
   });
 }

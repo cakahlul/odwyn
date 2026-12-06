@@ -1,0 +1,56 @@
+import {publicConnection} from './connections.js';
+import {publicProvider} from './providers.js';
+
+export const summaryFields=(value,fields)=>Object.fromEntries(fields.filter(key=>value[key]!==undefined).map(key=>[key,value[key]]));
+export function workspaceView(store,runtime,logins,globalId,{conversationId=null,before=null,limit=50,view='home',query='',agentId=null}={}){
+ const state=store.state;
+ if(!Number.isInteger(limit)||limit<1||limit>100)throw Error('Page size must be between 1 and 100.');
+ const terms=query.match(/[\p{L}\p{N}_]+/gu)?.slice(0,12).map(word=>`"${word}"`).join(' OR ');
+ const found=new Set(terms?store.db.query('SELECT DISTINCT conversationId FROM messages_fts WHERE messages_fts MATCH ? LIMIT 1000').all(terms).map(row=>row.conversationId):[]);
+ const sorted=state.conversations.filter(row=>(!agentId||row.kind!=='room'&&row.agentId===agentId)&&(!query||row.title?.toLowerCase().includes(query.toLowerCase())||found.has(row.id))).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||'')||b.id.localeCompare(a.id));
+ let start=0;if(before){start=sorted.findIndex(row=>row.id===before)+1;if(!start)throw Error('Conversation cursor not found.');}
+ const page=sorted.slice(start,start+limit),selected=state.conversations.find(row=>row.id===conversationId);
+ if(selected&&!page.includes(selected))page.push(selected);
+ const conversations=page.map(conversation=>{
+  const summary=store.records.summary(conversation.id);
+  const value=summaryFields(conversation,['id','agentId','lastAgentId','title','createdAt','kind','memberIds','governance','roomWorkflowRunId','roomWorkflowStepId','workflowStageId']);
+  if(conversation.discussion)value.discussion=summaryFields(conversation.discussion,['id','status','round','nextAgentId','outcome']);
+  if(value.discussion?.outcome)value.discussion.outcome=summaryFields(value.discussion.outcome,['id','proposerId','ownerDecision','requiredOutputs','reviews','reviewers']);
+  Object.assign(value,summary,{messages:[],messagesLoaded:false,...(query?{searchMatch:query.toLowerCase()}:{})});
+  if(conversation===selected){
+   for(const key of ['artifacts','archivedArtifacts','handoff','handoffs','discussion','stagePrompt'])if(conversation[key])value[key]=conversation[key];
+   const messages=store.records.readMessages(conversation.id,{limit:50});value.messages=messages.messages;value.messagesCursor=messages.nextCursor;value.messagesLoaded=true;
+  }
+  return value;
+ });
+ const active=['queued','running','waiting','takeover','stopping'];
+ const historyView=['runs','skills','routines'].includes(view);
+ const jobs=state.jobs.filter((job,index)=>historyView||active.includes(job.status)||job.conversationId===conversationId||index<50).slice(0,historyView?state.jobs.length:150).map(job=>{
+  const row=summaryFields(job,['id','agentId','conversationId','status','activity','activeTool','createdAt','startedAt','endedAt','error','pending','files','attachments','interactionMode','providerSnapshot','usage','roomRoundId','roomCycle','roomReply','workflowRunId','workflowStepId','replyTo','memory','scheduleId','toolCount','browserUsed']);
+  if(view==='skills'||job.skill){
+   const command=store.db.query("SELECT text FROM messages WHERE jobId=? AND role='user' ORDER BY position LIMIT 1").get(job.id)?.text.match(/^[/$]([a-z][a-z0-9_-]*)(?:\s|$)/)?.[1];
+   const skill=job.skill||state.skills.find(item=>item.command===command);if(skill)row.skill=summaryFields(skill,['id','name','command']);
+  }
+  if(job.conversationId===conversationId&&job.workflowStep)row.workflowStep=job.workflowStep;
+  row.prompt=job.prompt?.slice(0,job.conversationId===conversationId?20000:180);row.events=job.conversationId===conversationId||active.includes(job.status)?job.events.slice(-20):[];
+  if(job.conversationId!==conversationId&&row.memory)row.memory={mode:row.memory.mode,count:row.memory.references?.length||0};
+  return row;
+ });
+ const fileIds=new Set([...conversations.flatMap(row=>row.messages.flatMap(message=>message.attachments||[])),...jobs.flatMap(job=>job.files||[])]);
+ return {
+  revision:runtime.revision,scope:`${view}:${conversationId||''}`,conversations,conversationCursor:start+limit<sorted.length?sorted[start+limit-1]?.id:null,jobs,
+  agents:state.agents.map(agent=>({...agent,provider:publicProvider(agent.provider),runtime:{...runtime.accounts.get(agent.id),login:logins.get(agent.id)||null}})),
+  owner:state.owner,customization:state.customization,appearance:state.appearance,timeZone:state.timeZone,currency:state.currency,preferences:'',
+  workspaces:state.workspaces,workspaceSharing:state.workspaceSharing,
+  files:state.files.filter((file,index)=>index<50||view==='files'||fileIds.has(file.id)),
+  schedules:state.schedules,
+  workflows:state.workflows.map(row=>({...summaryFields(row,['id','name','command','description','inputs','start','maxSteps']),steps:row.steps.map(step=>summaryFields(step,['id','name','type','agentId']))})),
+  workflowRuns:state.workflowRuns.filter((row,index)=>view==='workflows'||index<50||row.roomIds?.includes(conversationId)).map(row=>summaryFields(row,['id','workflow','agentId','status','currentStep','createdAt','endedAt','error','roomIds','conversationId','visits','autoAdvanceBlocked'])).map(row=>({...row,workflow:row.roomIds?.includes(conversationId)?row.workflow:row.workflow?{...summaryFields(row.workflow,['id','name','command']),steps:row.workflow.steps?.map(step=>summaryFields(step,['id','name','type','next']))}:undefined})),
+  skills:state.skills.map(row=>summaryFields(row,['id','name','command','description'])),
+  knowledge:state.knowledge.map(row=>({...summaryFields(row,['id','name','summary','version']),characters:row.content?.length||0})),
+  connections:state.connections.map(row=>summaryFields(publicConnection(row),['id','name','type','enabled','transport','oauth','connected','auth','hasCredentials','inputs','url'])),
+  globalProvider:publicProvider(state.globalProvider),globalRuntime:{...runtime.accounts.get(globalId),login:logins.get(globalId)||null},provider:publicProvider(state.provider),
+  runtime:{account:runtime.account,connectionError:runtime.connectionError,model:state.provider.model,activeJobId:runtime.browser.owner||runtime.activeJobs()[0]?.id||null,activeJobIds:runtime.activeJobs().map(job=>job.id),takeover:runtime.takeover,browserOpen:!!runtime.browser.context,rateLimits:runtime.rateLimits||null,login:logins.get(state.agents[0].id)||null},
+  memory:store.memory?.status()||{mode:'keyword',ready:0,pending:0},
+ };
+}

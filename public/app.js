@@ -437,7 +437,7 @@ function navigate(next = 'chat', id = null) {
   if (next === 'home') id = conversationId;
   const chat = workspace.conversations.find(c => c.id === id), owner = chat?.lastAgentId || chat?.agentId;
   if (!['home','audit'].includes(next) && (owner && id !== conversationId && owner !== agentId || !agentId)) { void switchAgent(owner || workspace.agents[0].id,{sharedChat:id}).then(() => { if (agentId) navigate(next,id); }); return; }
-  view = next; if (next === 'chat') conversationId = id; signature = ''; render();
+  view = next; if (next === 'chat') conversationId = id; signature = ''; render();if(refreshing)refreshPending=true;else void refresh();
   $('#agent-workspace').scrollTop = 0;
   setNavigation(false);
   if (view === 'chat') $('#prompt').focus();
@@ -507,6 +507,7 @@ function render() {
     const libraryFocus = document.activeElement?.dataset.librarySearch ? {key:document.activeElement.dataset.librarySearch,start:document.activeElement.selectionStart,end:document.activeElement.selectionEnd} : null;
     const homeFocus = view === 'home' && $('#view').contains(document.activeElement) ? document.activeElement.closest('[data-conversation],[data-agent]') : null;
     const disclosures=[...$('#view').querySelectorAll('[data-room-disclosure]')].map(node=>({key:node.dataset.roomDisclosure,open:node.open,focused:node.querySelector('summary')===document.activeElement}));
+    const focusedMessage=document.activeElement?.closest('[data-message-id]'),focusedLink=focusedMessage?.contains(document.activeElement)&&document.activeElement.closest('a[href]')?.getAttribute('href');
     const pendingCards=[...document.querySelectorAll('#view .approval-card[data-request],#view form[data-room-owner]')].map(node=>({node,focus:node.contains(document.activeElement)?document.activeElement:null}));
     $('#view').innerHTML = view === 'connections' ? renderConnections(state) : view === 'knowledge' ? renderKnowledge(state) : view === 'audit' ? renderAudit() : view === 'home' ? renderHome(workspace,{conversationId,hasDraft:!!$('#prompt').value.trim() || attachments.length > 0}) : view === 'chat' ? renderChat(state, conversationId) : view === 'runs' ? renderRuns(state,filter) : view === 'routines' ? renderRoutines(state,filter) : ['workflows','skills'].includes(view) ? renderWorkflows(state,view) : renderFiles(state);
     for(const saved of disclosures){const node=$('#view').querySelector(`[data-room-disclosure="${CSS.escape(saved.key)}"]`);if(node){node.open=saved.open;if(saved.focused)node.querySelector('summary').focus({preventScroll:true});}}
@@ -514,14 +515,21 @@ function render() {
     if (homeFocus) { const key = homeFocus.dataset.conversation ? 'conversation' : 'agent'; $('#view').querySelector(`[data-${key}="${CSS.escape(homeFocus.dataset[key])}"]`)?.focus({preventScroll:true}); }
     for(const {node,focus} of pendingCards){const selector=node.dataset.request?`[data-request="${CSS.escape(node.dataset.request)}"]`:`form[data-room-owner="${CSS.escape(node.dataset.roomOwner)}"][data-proposal="${CSS.escape(node.dataset.proposal)}"]`;const next=$('#view').querySelector(selector);if(next){next.replaceWith(node);focus?.focus({preventScroll:true});}}
     if (view === 'chat') insertMessages(state,conversationId);
+    if(focusedMessage&&focusedLink)$('#messages')?.querySelector(`[data-message-id="${CSS.escape(focusedMessage.dataset.messageId)}"] a[href="${CSS.escape(focusedLink)}"]`)?.focus({preventScroll:true});
     updateBrowser(state);
     $('#view').scrollTop = view !== 'home' && nearBottom ? $('#view').scrollHeight : previousScroll;
     signature = nextSignature;
   } else updateBrowser(state);
+  updateMemoryStatus();
   updatePendingStops();
   renderActivity(state,conversationId);
   updateComposerSend();
   if (providerGlobal ? $('#settings-dialog').open : $('#customize-dialog').open && providerAgentId === state.agentId) updateAccount();
+}
+
+function updateMemoryStatus(){
+  const memory=workspace?.memory,node=$('#memory-status');if(!node||!memory)return;
+  node.textContent=memory.state==='ready'?`Semantic memory ready · ${memory.ready} messages indexed${memory.pending?` · ${memory.pending} pending`:''}. Only relevant history from this workspace is recalled.`:memory.state==='warming'?'Local memory is warming up. Keyword search remains available.':memory.state==='degraded'?'Semantic memory is temporarily unavailable. Keyword search remains available.':'Keyword search is active. Optional local semantic memory is not enabled on this server.';
 }
 
 function updatePendingStops(){
@@ -541,16 +549,46 @@ function updateComposerSend(){
   $('#send-button').title=disabled?room?'Stop current discussion and send this direction':'Finish or stop the active run before a follow-up.':'Send message (Enter)';
 }
 
-let refreshing = null, refreshPending = false, refreshRetry;
+let eventEpoch=null,eventSequence=-1;
+const streamedMessages=new Map();
+function acceptStreamEvent(event){
+  const value=JSON.parse(event.data);
+  if(value.epoch!==eventEpoch){eventEpoch=value.epoch;eventSequence=-1;streamedMessages.clear();loadedScope='';}
+  if(value.sequence<=eventSequence)return null;eventSequence=value.sequence;return value;
+}
+function applyStreamedMessage(snapshot,change){
+  const conversation=snapshot?.conversations.find(row=>row.id===change.conversationId);
+  if(!conversation)return false;
+  const index=conversation.messages.findIndex(message=>message.id===change.message.id);
+  if(index<0)conversation.messages.push(change.message);else conversation.messages[index]=change.message;
+  const job=snapshot.jobs.find(row=>row.id===change.jobId);
+  if(job?.status==='running')job.activity='typing';
+  return true;
+}
+let refreshing = null, refreshPending = false, refreshRetry, loadedScope='';
 function refresh() {
   if (refreshing) return refreshing;
   clearTimeout(refreshRetry);
   refreshing = (async () => {
     try {
-      const response = await fetch(workspaceUrl(`/api/state${state ? `?revision=${state.revision}` : ''}`), {signal:AbortSignal.timeout(10_000)});
+      const requestedEpoch=eventEpoch,scope=`${view}:${conversationId||''}`,query=new URLSearchParams({view,...(conversationId?{conversationId}:{}),...(state&&loadedScope===scope?{revision:String(state.revision)}:{})});
+      const response = await fetch(workspaceUrl(`/api/state?${query}`), {signal:AbortSignal.timeout(10_000)});
       if (response.status === 204) return;
       if (!response.ok) throw new Error('Connection lost. Reload to sign in.');
-      workspace = await response.json();
+      const next=await response.json();if(requestedEpoch&&requestedEpoch!==eventEpoch){refreshPending=true;return;}loadedScope=scope;
+      if(scope!==`${view}:${conversationId||''}`)refreshPending=true;
+      for(const conversation of next.conversations){
+        const previous=workspace?.conversations.find(row=>row.id===conversation.id);
+        if(conversation.messagesLoaded&&previous?.id===conversationId&&previous.messagesLoaded){
+          const current=new Map(conversation.messages.map(message=>[message.id,message]));
+          const older=previous.messages.filter(message=>!current.has(message.id)&&Date.parse(message.at)<=Date.parse(conversation.messages[0]?.at||''));
+          conversation.messages=[...older,...conversation.messages];if(older.length)conversation.messagesCursor=previous.messagesCursor;
+        }
+      }
+      for(const [id,change] of streamedMessages){
+        if(change.revision>next.revision)applyStreamedMessage(next,change);else streamedMessages.delete(id);
+      }
+      workspace = next;
       if (agentId === 'minimized') agentId = null;
       else if (agentId !== null && !workspace.agents.some(a => a.id === agentId) || !state && agentId === null && localStorage.getItem(storageKey('odwyn-agent')) !== 'minimized') agentId = workspace.agents[0].id;
       selectState(); render();
@@ -696,8 +734,11 @@ function providerFields() {
   $('#provider-hint').textContent = type === 'antigravity' ? 'Uses your Antigravity subscription via agy. Set AI Credit Overages to Never. Use default, or a model slug from agy models.' : type === 'claude' ? 'Uses Claude Code on this server with your Claude account. Connect below after saving.' : isAPI ? 'Use a base URL such as https://api.openai.com/v1. Model must support tool calling; screenshots need vision.' : 'Uses Codex App Server with your ChatGPT subscription. Connect below after saving.';
 }
 let workspaceSetup = false;
-function openSettings(onboarding = false) {
+async function openSettings(onboarding = false) {
   workspaceSetup = onboarding === true;
+  $('#settings-dialog').showModal();$('#settings-dialog').dispatchEvent(new CustomEvent('settings-open'));$('#settings-status').textContent='Loading settings…';$('#preferences-form > .form-footer button.primary-button').disabled=true;
+  try{Object.assign(workspace,await api('/api/settings',undefined,'GET'));}catch(error){$('#settings-status').textContent='Could not load settings. Close and reopen to retry.';handleError(error);return;}
+  updateMemoryStatus();
   $('#settings-title').textContent = workspaceSetup ? 'Set up your workspace' : 'Odwyn settings';
   $('#preferences-form > .form-footer button.primary-button').innerHTML = workspaceSetup ? `Continue to first agent${icon('arrow-up-right')}` : `Save${icon('check')}`;
   providerGlobal = true; providerAdding = false; providerOddy=false; providerSelection++; watchOddyProvider(); $('#preferences-form > .form-footer button.primary-button').disabled=false; $('#settings-provider-target').value='workspace'; $('#oddy-provider-inherit-row').hidden=true;
@@ -712,7 +753,6 @@ function openSettings(onboarding = false) {
   $('#workspace-timezone').value = timeZone;
   $('#preferred-currency').value = workspace.currency || 'source';
   $('#preferences').value = workspace.preferences || ''; $('#settings-status').textContent = '';
-  $('#settings-dialog').dispatchEvent(new CustomEvent('settings-open'));
   $('#settings-dialog').showModal();
 }
 function openAgentProvider() {
@@ -784,14 +824,23 @@ function openAgentHistory(id) {
   setNavigation(true,{focusSearch:false});
   search();
 }
-function search() {
+let historyRequest=0;
+async function search() {
   const query = $('#search-input').value.trim().toLowerCase();
+  $('.library-browse').hidden=!!query;$('#search-results').hidden=!query;if(query)$('#search-results').innerHTML='<p role="status">Searching conversations…</p>';
   const agent = workspace.agents.find(a=>a.id === historyAgentId);
   $('#library-title').textContent = agent ? `${agent.customization?.name || defaults.name} conversations` : 'Conversations';
-  const conversations = conversationHistory(workspace,historyAgentId,query);
-  const currentId = historyAgentId === agentId ? conversationId : drafts.get(historyAgentId)?.conversationId;
+  const currentId=historyAgentId===agentId?conversationId:drafts.get(historyAgentId)?.conversationId;
+  const current=workspace.conversations.find(c=>c.id===currentId&&c.kind!=='room'&&c.agentId===historyAgentId);
+  $('#agent-history-latest').hidden=!agent||!current;$('#agent-history-latest').dataset.conversation=current?.id||'';
+  const request=++historyRequest,parameters=new URLSearchParams({...query?{q:query}:{},...historyAgentId?{agentId:historyAgentId}:{}});
+  let page;
+  try{page=await api('/api/conversations?'+parameters,undefined,'GET');}catch(error){if(request===historyRequest)handleError(error);return;}
+  if(request!==historyRequest)return;
+  for(const conversation of page.conversations){const previous=workspace.conversations.find(row=>row.id===conversation.id);if(previous)Object.assign(previous,{...conversation,messages:previous.messages,messagesLoaded:previous.messagesLoaded});else workspace.conversations.push(conversation);}
+  const conversations=conversationHistory({...workspace,conversations:page.conversations},historyAgentId,query);
   const history = query ? conversationHistory(workspace,historyAgentId) : conversations;
-  const latest = history.find(c=>c.id === currentId) || history[0];
+  const latest = current || history[0];
   $('#agent-history-latest').hidden = !agent || !latest;
   $('#agent-history-latest').dataset.conversation = latest?.id || '';
   $('#rooms-group').hidden = !!agent;
@@ -800,7 +849,7 @@ function search() {
   const rows = conversations.map(c => `<button class="search-result" data-conversation="${esc(c.id)}">${icon('chat')}<span><strong>${esc(c.title)}</strong><small>${esc(date(c.activityAt))}${c.id === currentId ? ' · Current conversation' : ''}</small></span>${icon('arrow-up-right')}</button>`).join('');
   const content = rows || '<p class="search-empty">No conversations found.</p>';
   if (query) $('#search-results').innerHTML = content;
-  else $('#history').innerHTML = content;
+  else $('#history').innerHTML = content+(page.nextCursor?`<button type="button" class="secondary-button" data-load-conversations="${esc(page.nextCursor)}">Load more conversations</button>`:'');
 }
 
 $('#new-chat').onclick = () => navigate();
@@ -940,7 +989,7 @@ $('#composer').onsubmit = async event => {
   conversationId = pendingSend.conversationId; selectState(); signature = ''; render();
   $('#view').scrollTo({top:$('#view').scrollHeight,behavior:'instant'});
   try {
-    const result = await api(room ? `/api/rooms/${room.id}/messages` : '/api/jobs', { prompt, replyToMessageId:replyTo?.messageId, replyToSelectedText:replyTo?.selectedText, attachments:pendingSend.attachments, agentId:recipient, conversationId:previousConversationId, interactionMode });
+    const result = await api(room ? `/api/rooms/${room.id}/messages` : '/api/jobs', { requestId:pendingSend.id,prompt, replyToMessageId:replyTo?.messageId, replyToSelectedText:replyTo?.selectedText, attachments:pendingSend.attachments, agentId:recipient, conversationId:previousConversationId, interactionMode });
     const job = room ? result.jobs[0] : result;
     pendingSend.job = job; pendingSend.jobId = job.id; pendingSend.conversationId = room?.id || job.conversationId; conversationId = pendingSend.conversationId;
     quoteDrafts.delete(previousConversationId);
@@ -1094,6 +1143,21 @@ document.addEventListener('click', event => {
     } else void switchAgent(id).then(() => { setNavigation(false); if (action === 'customize') openCustomization(); else openAgentProvider(); });
     return;
   }
+  if(target.dataset.loadConversations){
+    target.disabled=true;target.textContent='Loading conversations…';
+    void api('/api/conversations?'+new URLSearchParams({before:target.dataset.loadConversations,...historyAgentId?{agentId:historyAgentId}:{}}),undefined,'GET').then(page=>{
+      for(const row of page.conversations)if(!workspace.conversations.some(existing=>existing.id===row.id))workspace.conversations.push(row);
+      target.insertAdjacentHTML('beforebegin',page.conversations.map(row=>`<button class="search-result" data-conversation="${esc(row.id)}">${icon('chat')}<span><strong>${esc(row.title)}</strong><small>${esc(date(row.activityAt||row.createdAt))}</small></span>${icon('arrow-up-right')}</button>`).join(''));
+      if(page.nextCursor){target.dataset.loadConversations=page.nextCursor;target.disabled=false;target.textContent='Load more conversations';}else target.remove();
+    }).catch(error=>{target.disabled=false;target.textContent='Load more conversations';handleError(error);});return;
+  }
+  if(target.hasAttribute('data-load-messages')){
+    if(target.disabled)return;target.disabled=true;target.textContent='Loading earlier messages…';
+    const conversation=workspace.conversations.find(row=>row.id===conversationId);
+    void api(`/api/conversations/${encodeURIComponent(conversation.id)}/messages?before=${encodeURIComponent(conversation.messagesCursor)}`,undefined,'GET').then(page=>{
+      const known=new Set(conversation.messages.map(message=>message.id));conversation.messages=[...page.messages.filter(message=>!known.has(message.id)),...conversation.messages];conversation.messagesCursor=page.nextCursor;for(const collection of ['jobs','files']){const known=new Set(workspace[collection].map(row=>row.id));workspace[collection].push(...(page[collection]||[]).filter(row=>!known.has(row.id)));}selectState();signature='';render();
+    }).catch(error=>{target.disabled=false;target.textContent='Load earlier messages';handleError(error);});return;
+  }
   if (target.hasAttribute('data-show-activity')) { setBrowserVisible(true,{activity:true}); $('#activity-tab').click(); $('#activity-tab').focus(); return; }
   if (target.dataset.roomAgent) { $('#room-header').close(); const room = currentRoom(); void switchAgent(target.dataset.roomAgent,{sharedChat:room.id,keepDraft:true}).then(()=>openAgentProvider()); return; }
   if (target.dataset.selectAgent) { openAgentHistory(target.dataset.selectAgent); return; }
@@ -1184,19 +1248,28 @@ $('#view').innerHTML = '<div class="loading-state" role="status"><img src="/mark
 setupRoomWork(()=>workspace,currentRoom,refresh,id=>navigate('chat',id));
 setupWorkspaceHomes();
 setupOddy(()=>({view,conversationId:conversationId||'',agentId:agentId||''}));
+const initial=location.hash.slice(1).split('/');
+if(['home','chat','audit','runs','routines','files','workflows','skills','connections','knowledge'].includes(initial[0])){view=initial[0];if(view==='chat')conversationId=initial[1]||null;}
 await refresh();
 if (state && agentId) { restoreDraft(); signature = ''; render(); }
-const initial = location.hash.slice(1).split('/');
+
 if (['home','chat','audit','runs','routines','files','workflows','skills','connections','knowledge'].includes(initial[0]) && (agentId || ['home','audit'].includes(initial[0]))) { view = initial[0]; conversationId = initial[0] === 'home' ? conversationId : initial[1] || null; signature = ''; render(); }
 if (!initial[0] && state) { view = 'home'; signature = ''; render(); }
-if (state && agentId && !state.customization) openSettings(true);
-else if (state && agentId && !workspace.globalProvider.configured) openSettings();
+if (state && agentId && !state.customization) await openSettings(true);
+else if (state && agentId && !workspace.globalProvider.configured) await openSettings();
 if(state && new URLSearchParams(location.search).get('settings')==='provider'){
-  openSettings();document.querySelector('[data-settings-section="provider"]').click();
+  await openSettings();document.querySelector('[data-settings-section="provider"]').click();
   if(new URLSearchParams(location.search).get('provider')==='oddy'){$('#settings-provider-target').value='oddy';void $('#settings-provider-target').onchange();}
 }
 const updates = new EventSource(workspaceUrl('/api/events'));
-updates.onmessage = () => {
+updates.addEventListener('chat',event=>{
+  const change=acceptStreamEvent(event);if(!change)return;streamedMessages.set(change.message.id,change);
+  if(!applyStreamedMessage(workspace,change)){
+    if(refreshing)refreshPending=true;else void refresh();
+  }else if(!document.hidden){selectState();render();}
+});
+updates.onmessage = event => {
+  const value=acceptStreamEvent(event);if(!value)return;if(value.reset)loadedScope='';
   if (document.hidden) return;
   if (refreshing) refreshPending = true;
   else void refresh();

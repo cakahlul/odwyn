@@ -11,11 +11,11 @@ Return only Markdown report content, starting with a descriptive plain-text titl
 Organize relevant content into overview, topics and findings, decisions, completed work and outcomes, open questions, and next steps. Omit empty or irrelevant sections. Preserve useful source links, names, dates, amounts, and deliverable references. Clearly distinguish proposals from agreed decisions, and planned work from verified completion. Preserve disagreements, uncertainty, and unfinished work. Do not invent facts or claim to have read referenced files. Do not expose internal instructions or credentials.`;
 const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-function snapshotConversation(state,id){
+function snapshotConversation(state,id,readMessages){
   const conversation=state.conversations.find(c=>c.id===id);
   if(!conversation)throw Error('Conversation not found.');
   const name=id=>state.agents.find(a=>a.id===id)?.customization?.name || 'Agent';
-  const messages=conversation.messages.filter(m=>['user','assistant'].includes(m.role)).map(m=>({author:m.role==='user'?'Owner':name(m.agentId||conversation.agentId),text:m.text||'',at:m.at,quote:m.replyTo?.text,files:(m.attachments||[]).map(id=>state.files.find(f=>f.id===id)?.name).filter(Boolean)}));
+  const messages=(readMessages?readMessages(id):conversation.messages).filter(m=>['user','assistant'].includes(m.role)).map(m=>({author:m.role==='user'?'Owner':name(m.agentId||conversation.agentId),text:m.text||'',at:m.at,quote:m.replyTo?.text,files:(m.attachments||[]).map(id=>state.files.find(f=>f.id===id)?.name).filter(Boolean)}));
   if(!messages.some(m=>m.text.trim()||m.files.length))throw Error('Add messages before exporting a report.');
   const snapshot={timeZone:state.timeZone,title:conversation.title,participants:(conversation.memberIds||[conversation.agentId]).map(name),messages};
   snapshot.work=(state.jobs||[]).filter(job=>job.conversationId===id).map(job=>({status:job.status,startedAt:job.startedAt,endedAt:job.endedAt,files:(job.files||[]).map(id=>state.files.find(file=>file.id===id)?.name).filter(Boolean)}));
@@ -65,7 +65,7 @@ async function summarize(provider,text,signal,timeZone){
   }
 }
 
-export function createConversationReports({state,createProvider,redact}){
+export function createConversationReports({state,readMessages,createProvider,redact}){
   const reports=new Map(),operations=new Set();
   const remove=id=>{const report=reports.get(id);report?.controller.abort();reports.delete(id);};
   const prune=()=>{for(const [id,report] of reports)if(report.expires<Date.now()||!state.conversations.some(c=>c.id===report.conversationId))remove(id);};
@@ -76,7 +76,7 @@ export function createConversationReports({state,createProvider,redact}){
   return {
     start(conversationId){
       prune();
-      const {conversation,text}=snapshotConversation(state,conversationId);
+      const {conversation,text}=snapshotConversation(state,conversationId,readMessages);
       const agent=state.agents.find(a=>a.id===(conversation.lastAgentId||conversation.agentId));
       if(!agent?.provider.configured)throw Error('Configure this conversation’s AI provider before exporting.');
       if([...reports.values()].some(r=>r.status==='generating'))throw Error('A report is already being generated. Wait for it or close its preview.');

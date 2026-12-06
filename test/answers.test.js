@@ -12,7 +12,7 @@ test('assistant cards cover shopping outcomes, preserve fallback content, and fi
   const directory = mkdtempSync(join(tmpdir(), 'odwyn-answers-'));
   const codex = new EventEmitter(); codex.request = async () => ({ account: null }); codex.stop = () => {};
   const app = createApp({ directory, user: 'owner', password: 'test-password-long-enough', codex, browser: { close: async () => {} } });
-  app.runtime.state.customization = defaults; app.runtime.state.provider.configured = true; app.runtime.state.globalProvider.configured = true;
+  app.runtime.state.customization = defaults; app.runtime.state.agents[0].customization = defaults; app.runtime.state.provider.configured = true; app.runtime.state.globalProvider.configured = true;
   const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch });
   const browser = await chromium.launch();
   const context = await browser.newContext({ httpCredentials: { username: 'owner', password: 'test-password-long-enough' } });

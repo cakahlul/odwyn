@@ -152,7 +152,7 @@ test('API protects files and browser control, persists uploads and validates sch
     expect(app.runtime.state.owner.ownerName).toBe('Global Alex');
     expect(app.runtime.state.currency).toBe('IDR');
     expect(app.runtime.state.appearance).toEqual({palette:'harbor',motion:'reduced'});
-    expect((await (await request('/api/state')).json()).preferences).toBe('Based in Jakarta');
+    expect((await (await request('/api/settings')).json()).preferences).toBe('Based in Jakarta');
     await request(`/api/jobs/${job.id}/cancel`,'POST',{});
     expect(app.runtime.state.jobs[0].status).toBe('cancelled');
     expect((await request(`/api/conversations/${job.conversationId}`,'DELETE',null,{origin:'https://evil.test'})).status).toBe(403);

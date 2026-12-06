@@ -93,7 +93,11 @@ test('private and group bubbles identify senders, color safe mentions, and fit m
     for(const width of [320,768,1024,1440]){
       await page.setViewportSize({width,height:900});
       expect(await page.locator('#view').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
-      expect(await page.locator('.table-scroll').evaluate(node=>node.scrollWidth>node.clientWidth)).toBe(true);
+      if(width<=700){
+        expect(await page.locator('.table-scroll').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+        expect(await page.locator('.table-scroll td').last().getAttribute('data-label')).toBe('Detail');
+        expect(await page.locator('.table-scroll tr').last().evaluate(node=>getComputedStyle(node).display)).toBe('block');
+      }else expect(await page.locator('.table-scroll').evaluate(node=>node.scrollWidth>node.clientWidth)).toBe(true);
       expect(await page.locator('.message-text p').first().evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
       expect(await page.locator('.message-bubble').evaluate(node=>node.getBoundingClientRect().right<=innerWidth)).toBe(true);
     }

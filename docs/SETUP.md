@@ -4,7 +4,7 @@
 
 ## Run locally
 
-Install Bun 1.4.2 or newer and the CLI for your chosen provider, or use an OpenAI-compatible API. Older Bun releases can close Chromium's control pipes during garbage collection; run `bun upgrade` before setup. Install Chromium with the command below for browser work.
+Install Bun 1.4.2 or newer (tested on stable 1.4.5) and the CLI for your chosen provider, or use an OpenAI-compatible API. Older Bun releases can close Chromium's control pipes during garbage collection; run `bun upgrade` before setup. Install Chromium with the command below for browser work.
 
 From the project directory:
 
@@ -98,3 +98,25 @@ Setup preserves an existing `.env`. Older `SIDEKICK_*` variables remain compatib
 Stop Odwyn before backing up `.env`, the entire data directory, and any separate Codex home. Include each `broker.key` with the SQLite database: provider keys remain encrypted and require that key.
 
 Upgrading from Access & Autonomy removes its SQLite tables and task metadata automatically, while preserving ordinary history, files, knowledge and encrypted provider credentials. Stop the previous server before upgrading. Saved workflow instructions that name the removed Git/checkpoint tools are converted to terminal Git and test instructions. Old task-bound tokens and access-management endpoints no longer work. Isolation snapshots and Docker worker configuration are no longer used.
+
+## Local conversation memory
+
+Semantic memory is optional. Without it, conversation storage, chat, assigned knowledge and SQLite FTS5 keyword recall continue to work. Odwyn never sends history to an external embedding API.
+
+The tested local setup uses Node.js 24 LTS, a pinned quantized multilingual E5-small model, and one CPU embedding worker shared by all workspaces. Model files occupy about 130 MB; allow at least 768 MiB additional RAM. The server remains Bun. Install explicitly with `bun run setup:memory`, add `ODWYN_MEMORY_ENABLED=1` to `.env`, and restart. With a custom data location, run `bun run setup:memory /absolute/data/path/models`.
+
+Model setup needs network access to download public model files. Normal inference uses local files with remote model loading disabled. If files are absent or incompatible, the worker cannot start, or vector search is unavailable, retrieval falls back to keyword search. The app remains usable. Check Settings → Preferences for memory availability. Historical indexing is asynchronous and retries interrupted work.
+
+Each workspace has its own message records, lexical index and vector index. All its agents may recall its conversations, including after switching providers. Existing assigned knowledge documents keep their assignment rules. Retrieved historical statements are attributed reference material, not new instructions or permission. Deleting a source removes it from eligible recall immediately; an interrupted indexer cannot restore it.
+
+The desktop app uses the server's memory service. It does not download a model to the Mac. A separately self-hosted macOS Bun server needs a SQLite build supporting extensions; [Bun documents the custom SQLite setup](https://bun.sh/docs/runtime/sqlite#loadextension). Without that extension, keyword fallback remains available.
+
+## Storage migration and backups
+
+Stop the service and drain active tasks first. Run `bun run migrate:storage ./data /absolute/new/backup-directory` for a dry run. It uses SQLite `VACUUM INTO` to create consistent database copies, copies each credential key, migrates disposable copies and compares original record fields and SQLite integrity. Add `--apply` to migrate the stopped installation after those checks pass. The tool refuses a reused backup destination or active persisted tasks.
+
+Keep the resulting database-and-key backup outside the live data directory. The report records counts and message hashes. A backup does not include attachment bytes, browser sessions, or repositories: preserve those directories separately before deleting or moving them. No cleanup command should infer that user files are disposable from their age alone.
+
+To roll back before accepting new writes, stop Odwyn, restore each original database together with its matching key, and use the previous application version. Remove stale live `-wal`/`-shm` files only with every database connection closed. After new writes, do not overwrite the current database with an older backup: preserve the current files and reconcile those messages first.
+
+To rebuild vector memory, reinstall the matching model and run `bun run memory:index ./data` while the service is stopped. In normal operation the durable queue indexes new and changed messages automatically. Embedding model changes require an index rebuild; the application does not mix incompatible vector generations.

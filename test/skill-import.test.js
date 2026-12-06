@@ -59,6 +59,7 @@ test('Import skill previews SKILL.md, handles command collisions, saves a new sk
     expect(app.runtime.state.skills.find(skill=>skill.command==='folder-review').files).toEqual([{path:'references/check.md',content:Buffer.from('Check permissions.').toString('base64')}]);
     await page.reload();await page.locator('#tools-open').click();await page.locator('[data-view=skills]').click();
     await page.locator('[data-skill-edit="'+app.runtime.state.skills.find(skill=>skill.command==='folder-review').id+'"]').click();
+    await page.locator('#skill-editor[open]').waitFor();
     expect(await page.locator('#skill-resources').textContent()).toContain('references/check.md');
     await page.getByRole('button',{name:'Save skill',exact:true}).click();await page.locator('#skill-editor').waitFor({state:'hidden'});
     await page.locator('#skill-import-file').setInputFiles({name:'SKILL.md',mimeType:'text/markdown',buffer:Buffer.from('No frontmatter')});

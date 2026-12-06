@@ -1,7 +1,10 @@
+import {workspaceView} from './state-view.js';
+import {LocalEmbeddings} from './embeddings.js';
+import {openMemory} from './memory.js';
 import {validateTimezone} from './timezone.js';
 import { resolve, join } from 'node:path';
 import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual, createHash } from 'node:crypto';
 import { authorize, allowedOrigin, textInput, validateLocation } from './security.js';
 import { openStore, findAgent, deleteAgent, createRoom, updateRoom, createJob } from './store.js';
 import { oddyAction, oddyScreen, oddyHistory, historyCollections } from './oddy.js';
@@ -36,6 +39,9 @@ export function createApp(options = {}) {
   const mcpOAuthOrigin = new URL(callbackOrigin || origin);
   if (callbackOrigin && (mcpOAuthOrigin.username || mcpOAuthOrigin.password || mcpOAuthOrigin.pathname !== '/' || mcpOAuthOrigin.search || mcpOAuthOrigin.hash || !(mcpOAuthOrigin.protocol === 'https:' || mcpOAuthOrigin.protocol === 'http:' && ['localhost','127.0.0.1','[::1]'].includes(mcpOAuthOrigin.hostname)))) throw new Error('ODWYN_MCP_OAUTH_ORIGIN must be an HTTPS origin or HTTP localhost origin, without a path.');
   const store = openStore(directory);
+  const embedder=options.embedder||(!options.workspaceId&&(options.memoryEnabled??process.env.ODWYN_MEMORY_ENABLED==='1')?new LocalEmbeddings(join(directory,'models')):null);
+  if(!options.workspaceId)embedder?.start();
+  store.memory=openMemory(store,embedder);
   const workspace = join(directory, 'workspace');
   mkdirSync(workspace, { recursive: true, mode: 0o700 });
   const type = options.workspaceId ? 'codex' : (process.env.ODWYN_PROVIDER ?? process.env.SIDEKICK_PROVIDER) || 'codex';
@@ -63,40 +69,42 @@ export function createApp(options = {}) {
     },
   });
   runtime = new Runtime({store,codex,browser,desktop,workspace,workspaceId:options.workspaceId,model:store.state.provider.model});
-  // shortcut: reuse full state snapshots; push deltas when large histories make refreshes costly.
-  const eventClients = new Set();
-  runtime.onChange = () => { for (const client of eventClients) client.update(); };
-  function events(req, server) {
-    if (req.headers.get('sec-fetch-site') === 'cross-site' || req.headers.has('origin') && !allowedOrigin(req.headers.get('origin'), origin)) return response({error:'Request origin rejected.'},403);
-    server?.timeout?.(req, 0);
-    let cleanup;
-    const body = new ReadableStream({
-      start(controller) {
-        let timer, heartbeat, closed = false;
-        const encoder = new TextEncoder();
-        const send = text => {
-          if (closed) return;
-          if (controller.desiredSize <= 0) { cleanup(); return; }
-          controller.enqueue(encoder.encode(text));
-        };
-        const client = {update() {
-          if (!timer && !closed) timer = setTimeout(() => { timer = null; send(`data: ${runtime.revision}\n\n`); }, 50);
-        }, close: () => cleanup()};
-        cleanup = (closeController = true) => {
-          if (closed) return;
-          closed = true; clearTimeout(timer); clearInterval(heartbeat);
-          eventClients.delete(client); req.signal.removeEventListener('abort', cleanup); if (closeController) controller.close();
-        };
-        eventClients.add(client); req.signal.addEventListener('abort', cleanup, {once:true});
-        heartbeat = setInterval(() => send(': heartbeat\n\n'), 15000);
-        send(`retry: 1000\ndata: ${runtime.revision}\n\n`);
-        if (req.signal.aborted) cleanup();
-      },
-      cancel() { cleanup(false); },
-    });
-    return new Response(body, {headers:{...headers,'content-type':'text/event-stream','x-accel-buffering':'no'}});
+  // Text updates travel directly; other state changes still invalidate the saved snapshot.
+  const eventClients=new Set(),eventEpoch=randomUUID(),eventHistory=[],pendingMessages=new Map();
+  let eventSequence=0,eventBytes=0,eventTimer=null,invalidated=false;
+  function eventFrame(type,payload){
+    const value={...payload,epoch:eventEpoch,sequence:++eventSequence};
+    const frame=`id: ${eventEpoch}:${eventSequence}\n${type?`event: ${type}\n`:''}data: ${JSON.stringify(value)}\n\n`;
+    const record={sequence:eventSequence,frame,bytes:Buffer.byteLength(frame)};eventHistory.push(record);eventBytes+=record.bytes;
+    while(eventHistory.length>128||eventBytes>262144){const removed=eventHistory.shift();eventBytes-=removed.bytes;}
+    return frame;
   }
-  const reports=createConversationReports({state:store.state,redact:text=>store.credentials.redact(text),createProvider:(agent,reportWorkspace)=>new AIProvider({config:{...agent.provider},home,workspace:reportWorkspace,isolated:!!options.workspaceId&&!options.oddyHome,...options.providerOptions})});
+  runtime.onChange=change=>{
+    if(change)pendingMessages.set(change.message.id,change);else invalidated=true;
+    if(!eventTimer)eventTimer=setTimeout(()=>{
+      eventTimer=null;let frames=invalidated?eventFrame('',{revision:runtime.revision}):'';
+      for(const message of pendingMessages.values())frames+=eventFrame('chat',message);
+      pendingMessages.clear();invalidated=false;
+      for(const client of eventClients)client.send(frames);
+    },50);
+  };
+  function events(req,server){
+    if(req.headers.get('sec-fetch-site')==='cross-site'||req.headers.has('origin')&&!allowedOrigin(req.headers.get('origin'),origin))return response({error:'Request origin rejected.'},403);
+    server?.timeout?.(req,0);let cleanup;
+    const body=new ReadableStream({start(controller){
+      let closed=false;const encoder=new TextEncoder();
+      const client={send(text){if(closed)return;if(controller.desiredSize<=0){cleanup();return;}controller.enqueue(encoder.encode(text));},close:()=>cleanup()};
+      const heartbeat=setInterval(()=>client.send(': heartbeat\n\n'),15000);
+      cleanup=(closeController=true)=>{if(closed)return;closed=true;clearInterval(heartbeat);eventClients.delete(client);req.signal.removeEventListener('abort',cleanup);if(closeController)controller.close();};
+      eventClients.add(client);req.signal.addEventListener('abort',cleanup,{once:true});
+      const last=req.headers.get('last-event-id')?.split(':'),sequence=Number(last?.[1]);
+      const replay=last?.[0]===eventEpoch&&Number.isSafeInteger(sequence)&&sequence<=eventSequence&&sequence>=(eventHistory[0]?.sequence??eventSequence+1)-1;
+      const initial=replay?eventHistory.filter(record=>record.sequence>sequence).map(record=>record.frame).join(''):`id: ${eventEpoch}:${eventSequence}\ndata: ${JSON.stringify({epoch:eventEpoch,sequence:eventSequence,revision:runtime.revision,reset:true})}\n\n`;
+      client.send('retry: 1000\n'+(initial||': connected\n\n'));if(req.signal.aborted)cleanup();
+    },cancel(){cleanup(false);}});
+    return new Response(body,{headers:{...headers,'content-type':'text/event-stream','x-accel-buffering':'no'}});
+  }
+  const reports=createConversationReports({state:store.state,readMessages:id=>store.records.allMessages(id),redact:text=>store.credentials.redact(text),createProvider:(agent,reportWorkspace)=>new AIProvider({config:{...agent.provider},home,workspace:reportWorkspace,isolated:!!options.workspaceId&&!options.oddyHome,...options.providerOptions})});
   const connectionLogins=new Map();
   const connectionRedirect=mcpOAuthOrigin.origin+'/api/connections/oauth/callback'+(options.workspaceId?'?workspace='+encodeURIComponent(options.workspaceId):'');
   runtime.connectionOptions=connection=>connection.oauth?{authProvider:mcpOAuthProvider(connection,connectionRedirect,()=>runtime.changed(),{state:randomUUID()})}:{};
@@ -163,6 +171,25 @@ export function createApp(options = {}) {
     store.state.globalProvider = config;
     return changed;
   }
+  const pendingCommands=new Map();
+  async function acceptMessage(input,path,operation){
+    const {requestId,clientCommand:ignored,commandOrdinal:ordinal,...body}=input;
+    if(!requestId)return operation(body);
+    if(typeof requestId!=='string'||!/^[a-f0-9-]{36}$/i.test(requestId))throw Error('Invalid message request identifier.');
+    const hash=createHash('sha256').update(JSON.stringify(body)).digest('hex');
+    const receipt=store.db.query('SELECT * FROM command_receipts WHERE requestId=?').get(requestId);
+    if(receipt){
+      if(receipt.path!==path||receipt.hash!==hash)throw Error('Message request identifier was reused with different content.');
+      const jobs=JSON.parse(receipt.jobIds).map(id=>store.state.jobs.find(job=>job.id===id));
+      if(jobs.some(job=>!job))throw Error('This message was already accepted and its conversation was later deleted.');
+      return jobs;
+    }
+    if(pendingCommands.has(requestId)){
+      const pending=pendingCommands.get(requestId);if(pending.hash!==hash||pending.path!==path)throw Error('Message request identifier was reused with different content.');return pending.promise;
+    }
+    const promise=Promise.resolve().then(()=>operation({...body,clientCommand:{requestId,path,hash}})).finally(()=>pendingCommands.delete(requestId));
+    pendingCommands.set(requestId,{promise,hash,path});return promise;
+  }
   const limits = new Map();
   const response = (body, status = 200, extra = {}) => Response.json(body, { status, headers: { ...headers, ...extra } });
 
@@ -188,7 +215,7 @@ export function createApp(options = {}) {
   let oddyApp=null;
   async function openOddy() {
     if(!oddyApp){
-      oddyApp=createApp({...options,codex:undefined,browser:undefined,directory:join(directory,'oddy'),workspaceId:'oddy',oddyHome:home,});
+      oddyApp=createApp({...options,embedder,codex:undefined,browser:undefined,directory:join(directory,'oddy'),workspaceId:'oddy',oddyHome:home,});
       oddyApp.runtime.oddy=async(job,input)=>{
         const action=oddyAction({workspaceId:job.oddyWorkspaceId||'default',...input}), target=homes.get(action.workspaceId);
         if(action.action==='list_workspaces')return {workspaces:store.state.workspaces};
@@ -211,9 +238,10 @@ export function createApp(options = {}) {
             {id:'sharing',sharing:store.state.workspaceSharing},
           ];
           else if(action.body.collection==='connections')records=state.connections.map(publicConnection);
-          else if(action.body.collection==='oddyChats')records=oddyApp.runtime.state.conversations;
+          else if(action.body.collection==='oddyChats')records=oddyApp.runtime.state.conversations.map(conversation=>({...conversation,messages:oddyApp.runtime.store.records.allMessages(conversation.id)}));
           else if(action.body.collection==='oddyJobs')records=oddyApp.runtime.state.jobs;
-          else if(action.body.collection==='messages')records=state.conversations.flatMap(conversation=>conversation.messages.map(message=>({...message,conversationId:conversation.id,conversationTitle:conversation.title})));
+          else if(action.body.collection==='conversations')records=state.conversations.map(conversation=>({...conversation,messages:targetStore.records.allMessages(conversation.id)}));
+          else if(action.body.collection==='messages')records=state.conversations.flatMap(conversation=>targetStore.records.allMessages(conversation.id).map(message=>({...message,conversationId:conversation.id,conversationTitle:conversation.title})));
           else records=state[action.body.collection];
           const result=oddyHistory(records,action,sanitize);
           oddyApp.runtime.event(job,'History inspected',`${action.action}: ${action.body.collection} in ${action.workspaceId}`);
@@ -266,7 +294,7 @@ export function createApp(options = {}) {
   }
   let workspaceWrites = Promise.resolve();
   if (!options.workspaceId) {
-    store.state.workspaces ||= [{id:'default',name:'Default'}];
+    if(!store.state.workspaces?.length)store.state.workspaces=[{id:'default',name:'Default'}];
     if (!store.state.workspaceDefaultNameMigrated) {
       const first=store.state.workspaces.find(row=>row.id==='default');
       if (first?.name==='Home') first.name='Default';
@@ -288,7 +316,7 @@ export function createApp(options = {}) {
     }
   }
   function openHome(row) {
-    const child = createApp({...options,desktop,browser:undefined,codex:undefined,directory:join(directory,'workspaces',row.id),workspaceId:row.id,
+    const child = createApp({...options,embedder,desktop,browser:undefined,codex:undefined,directory:join(directory,'workspaces',row.id),workspaceId:row.id,
       checkSettings,settingsChanged:(source,kinds)=>settingsChanged(kinds,source)});
     homes.set(row.id,child); return child;
   }
@@ -393,7 +421,7 @@ export function createApp(options = {}) {
             }
           }
           const conversation=assistant.state.conversations.find(row=>row.id===assistant.state.oddyConversationId),job=assistant.state.jobs.find(job=>job.conversationId===conversation?.id);
-          return response(assistant.store.credentials.sanitize({conversationId:conversation?.id||null,conversations:assistant.state.conversations.map(({id,title})=>({id,title})),messages:conversation?.messages||[],files:assistant.state.files.map(({id,name,mimeType,size})=>({id,name,mimeType,size})),job:job?{id:job.id,status:job.status,error:job.error,pending:job.pending}:null,connected:!!assistant.account,connectionError:assistant.connectionError}));
+          return response(assistant.store.credentials.sanitize({revision:assistant.revision,conversationId:conversation?.id||null,conversations:assistant.state.conversations.map(({id,title})=>({id,title})),messages:conversation?.messages||[],files:assistant.state.files.map(({id,name,mimeType,size})=>({id,name,mimeType,size})),job:job?{id:job.id,status:job.status,error:job.error,pending:job.pending}:null,connected:!!assistant.account,connectionError:assistant.connectionError}));
         }
         if (!options.workspaceId && workspaceId !== 'default' && !pathname.startsWith('/api/workspaces')) {
           const child=homes.get(workspaceId);
@@ -494,20 +522,35 @@ export function createApp(options = {}) {
           if(req.method==='POST'){const result=store.knowledge.create(await json(req,90000));runtime.changed();return response(result,201);}
           return response({error:'Method not allowed.'},405);
         }
-        const knowledgeMatch=pathname.match(/^\/api\/knowledge\/([a-f0-9-]{36})$/);
+        const knowledgeMatch=pathname.match(/^\/api\/knowledge\/([A-Za-z0-9_-]{1,128})$/);
+        if(knowledgeMatch&&req.method==='GET'){const doc=store.state.knowledge.find(row=>row.id===knowledgeMatch[1]);return doc?response(doc):response({error:'Knowledge not found.'},404);}
         if(knowledgeMatch&&['PUT','DELETE'].includes(req.method)){const input=await json(req,90000),result=req.method==='PUT'?store.knowledge.update(knowledgeMatch[1],input):store.knowledge.delete(knowledgeMatch[1],input);runtime.changed();return response(result);}
         if(pathname==='/api/audit'&&req.method==='GET')return response(store.audit.list(url.searchParams));
         const auditMatch=pathname.match(/^\/api\/audit\/([a-f0-9-]{36})$/);
         if(auditMatch&&req.method==='GET')return response(store.audit.detail(auditMatch[1],url.searchParams));
         if (pathname === '/api/events' && req.method === 'GET') return events(req,server);
+        if(pathname==='/api/settings'&&req.method==='GET')return response({preferences:store.state.preferences,currency:store.state.currency,timeZone:store.state.timeZone,appearance:store.state.appearance,owner:store.state.owner,memory:store.memory.status()});
+        if(pathname==='/api/conversations'&&req.method==='GET'){
+          const result=workspaceView(store,runtime,logins,globalConnection().id,{before:url.searchParams.get('before'),limit:Number(url.searchParams.get('limit')||50),query:url.searchParams.get('q')||'',agentId:url.searchParams.get('agentId')});
+          return response({conversations:result.conversations,nextCursor:result.conversationCursor});
+        }
+        const messagePage=pathname.match(/^\/api\/conversations\/([^/]+)\/messages$/);
+        if(messagePage&&req.method==='GET'){
+          if(!store.state.conversations.some(row=>row.id===messagePage[1]))return response({error:'Conversation not found.'},404);
+          const page=store.records.readMessages(messagePage[1],{before:url.searchParams.get('before'),limit:Number(url.searchParams.get('limit')||50)}),ids=new Set(page.messages.map(message=>message.jobId));
+          const jobs=store.state.jobs.filter(job=>ids.has(job.id)).map(job=>Object.fromEntries(['id','agentId','conversationId','status','createdAt','endedAt','files','workflowStep','workflowRunId','memory'].filter(key=>job[key]!==undefined).map(key=>[key,job[key]])));
+          const files=new Set([...page.messages.flatMap(message=>message.attachments||[]),...jobs.flatMap(job=>job.files||[])]);
+          return response({revision:runtime.revision,...page,jobs,files:store.state.files.filter(file=>files.has(file.id))});
+        }
         if (pathname === '/api/state' && req.method === 'GET') {
           if (url.searchParams.get('revision') === String(runtime.revision)) return new Response(null, { status: 204, headers });
-          // ponytail: a JSON state row suits one owner; use indexed tables when history gets large.
-          return response({ revision: runtime.revision, ...store.state, connections:store.state.connections.map(publicConnection), agents:store.state.agents.map(agent => ({ ...agent, provider:publicProvider(agent.provider), runtime:{ ...runtime.accounts.get(agent.id), login:logins.get(agent.id) || null } })), globalProvider:publicProvider(store.state.globalProvider), globalRuntime:{...runtime.accounts.get(globalConnection().id),login:logins.get(globalConnection().id) || null}, provider: publicProvider(store.state.provider), runtime: { account: runtime.account, connectionError: runtime.connectionError, model: store.state.provider.model, activeJobId: browser.owner || runtime.activeJobs()[0]?.id || null, activeJobIds:runtime.activeJobs().map(job=>job.id), takeover: runtime.takeover, browserOpen: !!browser.context, rateLimits: runtime.rateLimits || null, login:logins.get(store.state.agents[0].id) || null } });
+          return response(store.credentials.sanitize(workspaceView(store,runtime,logins,globalConnection().id,{view:url.searchParams.get('view')||'home',conversationId:url.searchParams.get('conversationId')})));
         }
         // Allow base64 resources; importSkill enforces source and decoded resource limits.
         if (pathname === '/api/skills/import' && req.method === 'POST') { const input=await json(req,7_200_000); return response(importSkill(input.source,input.files)); }
-        const definitionMatch = pathname.match(/^\/api\/(workflows|skills)(?:\/([a-f0-9-]{36}))?(?:\/(run))?$/);
+        const runDetail=pathname.match(/^\/api\/workflow-runs\/([^/]+)$/);
+        if(runDetail&&req.method==='GET'){const run=store.state.workflowRuns.find(row=>row.id===runDetail[1]);return run?response({...run,jobs:store.state.jobs.filter(job=>job.workflowRunId===run.id)}):response({error:'Workflow run not found.'},404);}
+        const definitionMatch = pathname.match(/^\/api\/(workflows|skills)(?:\/([A-Za-z0-9_-]{1,128}))?(?:\/(run))?$/);
         if (definitionMatch) {
           const [,collection,id,action]=definitionMatch, items=store.state[collection], existing=items.find(item=>item.id===id);
           if (id && !existing) return response({error:'Definition not found.'},404);
@@ -579,13 +622,13 @@ export function createApp(options = {}) {
           const room = updateRoom(store.state,roomAction[1],await json(req)); runtime.changed(); return response(room);
         }
         if (roomAction && req.method === 'POST' && roomAction[2]) {
-          if (roomAction[2] === 'messages') return response({jobs:await runtime.messageRoom(roomAction[1],await json(req))},201);
+          if (roomAction[2] === 'messages') return response({jobs:await acceptMessage(await json(req),pathname,body=>runtime.messageRoom(roomAction[1],body))},201);
           await runtime.cancelRoom(roomAction[1]); return response({ok:true});
         }
         if (pathname === '/api/jobs' && req.method === 'POST') {
           const input = await json(req);
           const room = store.state.conversations.find(c=>c.id===input.conversationId && c.kind==='room');
-          return response(room ? (await runtime.messageRoom(room.id,input))[0] : runtime.submit(input),201);
+          const jobs=await acceptMessage(input,pathname,body=>room?runtime.messageRoom(room.id,body):[runtime.submit(body)]);return response(jobs[0],201);
         }
         const jobAction = pathname.match(/^\/api\/jobs\/([a-f0-9-]{36})\/(answer|respond|cancel|retry|permissions)$/);
         if (jobAction && req.method === 'POST') {
@@ -593,7 +636,13 @@ export function createApp(options = {}) {
           if (action === 'respond') return response(runtime.respondToResult(id,await json(req)),201);
           if (action === 'permissions') { runtime.setInteractionMode(id,(await json(req)).interactionMode); return response({ ok:true }); }
           if (action === 'answer') { runtime.answer(id, await json(req)); return response({ ok: true }); }
-          if (action === 'cancel') { await runtime.cancel(id); return response({ ok: true }); }
+          if (action === 'cancel') {
+            const job=store.state.jobs.find(row=>row.id===id);if(!job)throw Error('Task not found.');
+            if(job.status==='stopping')return response({accepted:true,jobId:id,status:job.status},202);
+            if(!['queued','running','waiting','takeover'].includes(job.status))throw Error('Task is no longer active.');
+            void runtime.cancel(id).catch(()=>{job.error='Could not finish stopping this task. Check its current status before retrying.';runtime.changed();});
+            return response({accepted:true,jobId:id,status:job.status},202);
+          }
           return response(runtime.retry(id), 201);
         }
         if (pathname === '/api/schedules' && req.method === 'POST') return response(runtime.schedule(await json(req)), 201);
@@ -642,7 +691,7 @@ export function createApp(options = {}) {
           }
           agent.customization = customization;
           if (agent === store.state.agents[0]) store.state.customization = agent.customization;
-          runtime.changed(); await Promise.all(changedAgents.map(agent => runtime.refreshAccount(agent.id))); return response(agent.customization);
+          runtime.changed(); void Promise.all(changedAgents.map(agent => runtime.refreshAccount(agent.id))); return response(agent.customization);
         }
         if (pathname === '/api/appearance' && req.method === 'PUT') {
           const input = await json(req);
@@ -662,7 +711,7 @@ export function createApp(options = {}) {
           store.state.timeZone = timeZone;
           if (input.currency !== undefined) store.state.currency = input.currency;
           if (appearance !== undefined) store.state.appearance = appearance;
-          runtime.changed(); await settingsChanged(['preferences',...(appearance ? ['appearance'] : []),...(config ? ['provider'] : [])]); await Promise.all(changedAgents.map(agent => runtime.refreshAccount(agent.id))); return response({ ok: true });
+          runtime.changed(); await settingsChanged(['preferences',...(appearance ? ['appearance'] : []),...(config ? ['provider'] : [])]); void Promise.all(changedAgents.map(agent => runtime.refreshAccount(agent.id))); return response({ ok: true });
         }
         if (pathname === '/api/provider/models' && req.method === 'POST') {
           const input = await json(req), global = url.searchParams.get('scope') === 'global';
@@ -681,7 +730,7 @@ export function createApp(options = {}) {
           if (agent) agent.providerOverride = !input.inherit;
           runtime.changed();
           if (global) await settingsChanged(['provider']);
-          await Promise.all(changedAgents.map(agent => runtime.refreshAccount(agent.id)));
+          void Promise.all(changedAgents.map(agent => runtime.refreshAccount(agent.id)));
           return response(publicProvider(config));
         }
         if (pathname === '/api/account/refresh' && req.method === 'POST') { const agent = url.searchParams.get('scope') === 'global' ? globalConnection(true) : findAgent(store.state, url.searchParams.get('agentId') ?? undefined); await runtime.refreshAccount(agent.id); return response({ ok: true }); }
@@ -756,7 +805,7 @@ export function createApp(options = {}) {
         return new Response(Bun.file(join(root, 'public', files[pathname])), { headers });
       } catch (error) { let message='Something went wrong. Try again.';try{message=store.credentials.redact(error.message||message);}catch{}return response({error:message},400); }
     },
-    async close() { for (const client of eventClients) client.close(); if(oddyApp)await oddyApp.close(); await workspaceWrites; for (const child of homes.values()) if (child !== app) await child.close(); clearInterval(accountTimer); await reports.close(); await runtime.close(); for (const provider of runtime.providers.values()) provider.stop(); await browser.close(); store.close(); },
+    async close() { clearTimeout(eventTimer);store.memory.close();if(!options.workspaceId)embedder?.close();for (const client of eventClients) client.close(); if(oddyApp)await oddyApp.close(); await workspaceWrites; for (const child of homes.values()) if (child !== app) await child.close(); clearInterval(accountTimer); await reports.close(); await runtime.close(); for (const provider of runtime.providers.values()) provider.stop(); await browser.close(); store.close(); },
   };
   const accountTimer = setInterval(() => { for (const agent of store.state.agents) if (agent.provider.configured || agent === store.state.agents[0]) void runtime.refreshAccount(agent.id); }, 30_000); accountTimer.unref();
   void runtime.refreshAccount();

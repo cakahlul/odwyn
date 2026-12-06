@@ -9,8 +9,8 @@ export function openAudit(db,state,credentials){
   const hasEvent=db.query('SELECT 1 FROM audit_events WHERE id=?');
   const event=db.query('INSERT OR IGNORE INTO audit_events VALUES (?,?,?,?)');
   // shortcut: scan current jobs on save; track dirty summaries if large history slows saves.
-  function sync(){
-    for(const job of state.jobs){
+  function sync(jobs=state.jobs){
+    for(const job of jobs){
       const {id,agentId,conversationId,status,createdAt,startedAt,endedAt,usage,providerSnapshot,error}=job;
       const previous=db.query('SELECT payload FROM audit_jobs WHERE id=?').get(id);
       const agentName=previous?JSON.parse(previous.payload).agentName:state.agents.find(a=>a.id===agentId)?.customization?.name||'Agent';

@@ -10,6 +10,7 @@ test('workspace SSE authenticates, reports changes and reconnects with current r
   const codex=Object.assign(new EventEmitter(),{request:async()=>({account:null}),stop(){}});
   const app=createApp({directory,user:'owner',password:'test-password-long-enough',origin:'https://assistant.test',codex,browser:{close:async()=>{}}});
   const headers={authorization:'Basic '+Buffer.from('owner:test-password-long-enough').toString('base64')};
+  const revision=bytes=>JSON.parse(new TextDecoder().decode(bytes).split('\n').find(line=>line.startsWith('data: ')).slice(6)).revision;
   const request=extra=>app.fetch(new Request('https://assistant.test/api/events',{headers:{...headers,...extra}}));
   let reader,closed=false;
   try{
@@ -19,9 +20,9 @@ test('workspace SSE authenticates, reports changes and reconnects with current r
     reader=response.body.getReader();
     expect(new TextDecoder().decode((await reader.read()).value)).toContain('data:');
     app.runtime.changed();
-    const next=await reader.read();expect(new TextDecoder().decode(next.value)).toContain(`data: ${app.runtime.revision}`);
+    const next=await reader.read();expect(revision(next.value)).toBe(app.runtime.revision);
     await reader.cancel();reader=(await request()).body.getReader();
-    expect(new TextDecoder().decode((await reader.read()).value)).toContain(`data: ${app.runtime.revision}`);
+    expect(revision((await reader.read()).value)).toBe(app.runtime.revision);
     await app.close();closed=true;expect((await reader.read()).done).toBe(true);
   }finally{await reader?.cancel();if(!closed)await app.close();rmSync(directory,{recursive:true,force:true});}
 },5000);
@@ -44,4 +45,19 @@ test('SSE routes workspace and Oddy streams over HTTP and closes on abort',async
       controller.abort();await reader.cancel().catch(()=>{});
     }
   }finally{for(const controller of controllers)controller.abort();await app.close();await server.stop(true);rmSync(directory,{recursive:true,force:true});}
+},5000);
+
+test('SSE replays retained events and resets an unknown server epoch',async()=>{
+ const directory=mkdtempSync(join(tmpdir(),'odwyn-replay-'));
+ const codex=Object.assign(new EventEmitter(),{request:async()=>({account:null}),stop(){}});
+ const app=createApp({directory,user:'owner',password:'test-password-long-enough',origin:'https://assistant.test',codex,browser:{close:async()=>{}}});
+ const headers={authorization:'Basic '+Buffer.from('owner:test-password-long-enough').toString('base64')};
+ let reader;
+ const connect=async last=>{const response=await app.fetch(new Request('https://assistant.test/api/events',{headers:{...headers,...(last?{'last-event-id':last}:{})}}));return response.body.getReader();};
+ try{
+  reader=await connect();const first=new TextDecoder().decode((await reader.read()).value),id=first.split('\n').find(line=>line.startsWith('id: ')).slice(4);
+  await reader.cancel();app.runtime.changed();await Bun.sleep(80);
+  reader=await connect(id);const replay=new TextDecoder().decode((await reader.read()).value);expect(replay).toContain('id: ');expect(replay).not.toContain('"reset":true');await reader.cancel();
+  reader=await connect('old-server:0');expect(new TextDecoder().decode((await reader.read()).value)).toContain('"reset":true');
+ }finally{await reader?.cancel();await app.close();rmSync(directory,{recursive:true,force:true});}
 },5000);

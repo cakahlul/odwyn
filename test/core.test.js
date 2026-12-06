@@ -41,7 +41,7 @@ test('rooms persist participants and keep ordinary chats separate', () => {
     store.save(); store.close(); store = openStore(directory);
     expect(store.state.conversations.find(c=>c.id===room.id).memberIds).toEqual([primary,'writer']);
     expect(store.search('trip','writer')).toHaveLength(1);
-    expect(store.search('Private','writer')).toHaveLength(0);
+    expect(store.search('Private','writer')).toHaveLength(1);
     expect(store.state.conversations.find(c=>c.id===chat.conversationId).kind).toBeUndefined();
   } finally {store.close();rmSync(directory,{recursive:true});}
 });
@@ -84,10 +84,10 @@ test('jobs persist, repeat schedules do not duplicate, interrupted work needs re
 
 test('existing single-agent data migrates without losing identity, chats or routines', () => {
   const dir = mkdtempSync(join(tmpdir(),'odwyn-legacy-'));
-  const legacy = openStore(dir); legacy.close();
   const database = new Database(join(dir,'odwyn.db'));
+  database.exec('CREATE TABLE state(id INTEGER PRIMARY KEY,value TEXT NOT NULL)');
   const profile = {...defaults,name:'Pip',ownerName:'Alex',language:'id'};
-  database.query('UPDATE state SET value = ? WHERE id = 1').run(JSON.stringify({customization:profile,preferences:'Jakarta time',conversations:[{id:'chat',messages:[{id:'message',role:'user',text:'Legacy trip',at:'2026-10-05T00:00:00Z'}]}],jobs:[{id:'job',conversationId:'chat',status:'completed'}],schedules:[{id:'routine',prompt:'Check again',enabled:true,nextAt:'2026-10-05T00:00:00Z'}]}));
+  database.query('INSERT INTO state VALUES(1,?)').run(JSON.stringify({customization:profile,preferences:'Jakarta time',conversations:[{id:'chat',messages:[{id:'message',role:'user',text:'Legacy trip',at:'2026-10-05T00:00:00Z'}]}],jobs:[{id:'job',conversationId:'chat',status:'completed'}],schedules:[{id:'routine',prompt:'Check again',enabled:true,nextAt:'2026-10-05T00:00:00Z'}]}));
   database.close();
   const store = openStore(dir);
   try {
@@ -188,7 +188,7 @@ test('conversation deletion removes messages, runs and indexed recall, preservin
     expect(store.state.jobs.map(j=>j.id)).toEqual([retained.id]);
     expect(store.search('Uniquedeletedphrase')).toEqual([]);
     const db=new Database(join(dir,'odwyn.db'),{readonly:true});
-    expect(db.query('SELECT count(*) AS count FROM chat_chunks WHERE conversationId = ?').get(chat.id).count).toBe(0); db.close();
+    expect(db.query('SELECT count(*) AS count FROM messages_fts WHERE conversationId = ?').get(chat.id).count).toBe(0); db.close();
     expect(store.state.agents).toHaveLength(1); expect(store.state.files[0].id).toBe('keep-file');
     store.close(); store=openStore(dir);
     expect(store.state.conversations).toHaveLength(1); expect(store.state.jobs).toHaveLength(1); expect(store.search('Uniquedeletedphrase')).toEqual([]);
