@@ -685,6 +685,9 @@ function openSettings(onboarding = false) {
   fillProvider(workspace.globalProvider);
   fillWorkspaceAppearance(workspace.appearance);
   for (const key of ownerPreferenceKeys) $(`#global-${key}`).value = workspace.owner?.[key] ?? defaults[key];
+  const timeZone = workspace.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  $('#workspace-timezone').innerHTML = [...new Set(['UTC',timeZone,...Intl.supportedValuesOf('timeZone')])].sort().map(zone=>`<option value="${esc(zone)}">${esc(zone.replaceAll('_',' '))}</option>`).join('');
+  $('#workspace-timezone').value = timeZone;
   $('#preferred-currency').value = workspace.currency || 'source';
   $('#preferences').value = workspace.preferences || ''; $('#settings-status').textContent = '';
   $('#settings-dialog').dispatchEvent(new CustomEvent('settings-open'));
@@ -953,7 +956,7 @@ $('#preferences-form').onsubmit = async event => {
   button.disabled = true; $('#settings-status').textContent = 'Saving…';
   try {
     if(providerOddy) await api('/api/oddy/provider',{inherit:$('#oddy-provider-inherit').checked,provider:providerInput()},'PUT');
-    await api('/api/preferences',{ ...Object.fromEntries(ownerPreferenceKeys.map(key=>[key,$(`#global-${key}`).value])), ...(providerOddy?{}:{provider:providerInput()}), text:$('#preferences').value, currency:$('#preferred-currency').value, appearance:readWorkspaceAppearance() },'PUT');
+    await api('/api/preferences',{ ...Object.fromEntries(ownerPreferenceKeys.map(key=>[key,$(`#global-${key}`).value])), ...(providerOddy?{}:{provider:providerInput()}), text:$('#preferences').value, currency:$('#preferred-currency').value, timeZone:$('#workspace-timezone').value, appearance:readWorkspaceAppearance() },'PUT');
     await refresh(); $('#provider-api-key').value = ''; $('#settings-dialog').close();
     if (continueSetup) openCustomization(true);
     toast('Settings saved. Applies to your next task.');

@@ -1360,3 +1360,29 @@ button.attachment-preview:hover { background:var(--paper); }
 .browser-location-coordinates input { display:block; width:100%; margin-top:4px; }
 .browser-location-remember { display:flex; align-items:center; gap:6px; font-size:11px; }
 .browser-location-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+
+/* Reports keep metrics readable without widening the conversation. */
+.message-text .answer-report { margin:20px 0; padding:20px; border-radius:12px; background:var(--surface); overflow-wrap:anywhere; min-width:0; }
+.answer-report .answer-summary-title { display:block; font-size:18px; line-height:1.4; }
+.answer-report .answer-facts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin:16px 0 0; }
+.answer-report .answer-facts>div { display:flex; flex-direction:column; align-items:flex-start; gap:6px; padding:12px; border:0; border-radius:8px; background:var(--wash); min-width:0; }
+.answer-report .answer-facts dt { font-size:12px; color:var(--muted); }
+.answer-report .answer-facts dd { margin:0; text-align:left; font-size:18px; font-weight:650; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.answer-report .answer-facts>div:last-child:nth-child(odd) { grid-column:1/-1; }
+.answer-report .receipt-actions { margin-top:16px; }
+.table-cell-value { min-width:0; }
+.message-text td code { white-space:normal; overflow-wrap:anywhere; }
+@media(max-width:700px) {
+  .message-text .table-scroll { overflow:visible; border:0; margin:16px 0; }
+  .message-text .table-scroll table { display:block; min-width:0; width:100%; }
+  .message-text .table-scroll thead { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); }
+  .message-text .table-scroll tbody { display:grid; gap:12px; }
+  .message-text .table-scroll tr { display:block; border:1px solid var(--line); border-radius:10px; overflow:hidden; background:var(--surface); }
+  .message-text .table-scroll td { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.6fr); gap:12px; padding:12px; min-width:0; font-size:14px; overflow-wrap:anywhere; white-space:normal; }
+  .message-text .table-scroll td:first-child { border-top:0; background:var(--wash); }
+  .message-text .table-scroll td::before { content:attr(data-label); color:var(--muted); font-size:12px; font-weight:600; text-align:left; }
+  .message-text .answer-report { padding:16px; }
+  .answer-report .answer-facts { gap:8px; }
+  .answer-report .answer-facts>div { padding:10px; }
+  .answer-report .answer-facts dd { font-size:16px; }
+}

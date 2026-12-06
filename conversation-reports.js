@@ -1,3 +1,4 @@
+import {timeContext} from './timezone.js';
 import {randomUUID} from 'node:crypto';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -16,7 +17,7 @@ function snapshotConversation(state,id){
   const name=id=>state.agents.find(a=>a.id===id)?.customization?.name || 'Agent';
   const messages=conversation.messages.filter(m=>['user','assistant'].includes(m.role)).map(m=>({author:m.role==='user'?'Owner':name(m.agentId||conversation.agentId),text:m.text||'',at:m.at,quote:m.replyTo?.text,files:(m.attachments||[]).map(id=>state.files.find(f=>f.id===id)?.name).filter(Boolean)}));
   if(!messages.some(m=>m.text.trim()||m.files.length))throw Error('Add messages before exporting a report.');
-  const snapshot={title:conversation.title,participants:(conversation.memberIds||[conversation.agentId]).map(name),messages};
+  const snapshot={timeZone:state.timeZone,title:conversation.title,participants:(conversation.memberIds||[conversation.agentId]).map(name),messages};
   snapshot.work=(state.jobs||[]).filter(job=>job.conversationId===id).map(job=>({status:job.status,startedAt:job.startedAt,endedAt:job.endedAt,files:(job.files||[]).map(id=>state.files.find(file=>file.id===id)?.name).filter(Boolean)}));
   if(conversation.kind==='room'){
     snapshot.outcome={status:conversation.discussion?.status,result:conversation.discussion?.outcome?.result,nextSteps:conversation.discussion?.outcome?.nextPlan,ownerDecision:conversation.discussion?.outcome?.ownerDecision};
@@ -28,7 +29,7 @@ function snapshotConversation(state,id){
   return {conversation,text};
 }
 
-async function summarize(provider,text,signal){
+async function summarize(provider,text,signal,timeZone){
   let threadId;
   const messages=new Map();
   let complete,fail;
@@ -50,7 +51,7 @@ async function summarize(provider,text,signal){
   signal.addEventListener('abort',abort,{once:true});
   if(signal.aborted)abort();
   void (async()=>{
-    const result=await provider.request('thread/start',{developerInstructions:instructions,dynamicTools:[],history:[],sandbox:'read-only',approvalPolicy:'never',mcpEnabled:false,ephemeral:true});
+    const result=await provider.request('thread/start',{developerInstructions:instructions+timeContext(timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone),dynamicTools:[],history:[],sandbox:'read-only',approvalPolicy:'never',mcpEnabled:false,ephemeral:true});
     threadId=result.thread.id;
     if(!signal.aborted)await provider.request('turn/start',{threadId,input:[{type:'text',text}],approvalPolicy:'never',sandboxPolicy:{type:'readOnly',networkAccess:false}});
   })().catch(fail);
@@ -88,7 +89,7 @@ export function createConversationReports({state,createProvider,redact}){
         try{
           directory=mkdtempSync(join(tmpdir(),'odwyn-report-'));
           provider=createProvider(agent,directory);
-          report.markdown=redact(await summarize(provider,source,AbortSignal.any([report.controller.signal,AbortSignal.timeout(180_000)])));
+          report.markdown=redact(await summarize(provider,source,AbortSignal.any([report.controller.signal,AbortSignal.timeout(180_000)]),state.timeZone));
           const heading=report.markdown.match(/^#\s+([^\n]+)(?:\n+|$)/);
           if(heading){report.title=heading[1].trim().slice(0,160);report.markdown=report.markdown.slice(heading[0].length).trim();}
           if(!report.markdown)throw Error('The AI provider returned an empty report. Try again.');

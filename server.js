@@ -1,3 +1,4 @@
+import {validateTimezone} from './timezone.js';
 import { resolve, join } from 'node:path';
 import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
@@ -170,7 +171,7 @@ export function createApp(options = {}) {
           const sanitize=value=>[...homes.values(),oddyApp].reduce((value,home)=>home.runtime.store.credentials.sanitize(value),clean(value));
           let records;
           if(action.body.collection==='configuration')records=[
-            {id:'preferences',owner:state.owner,preferences:state.preferences,currency:state.currency},
+            {id:'preferences',owner:state.owner,preferences:state.preferences,timeZone:state.timeZone,currency:state.currency},
             {id:'appearance',...state.appearance},
             {id:'providers',default:publicProvider(state.globalProvider),agents:state.agents.map(agent=>({id:agent.id,override:agent.providerOverride,provider:publicProvider(agent.provider),connected:!!target.runtime.accounts.get(agent.id)?.account,connectionError:target.runtime.accounts.get(agent.id)?.connectionError}))},
             {id:'agents',agents:state.agents.map(agent=>({id:agent.id,profile:agent===state.agents[0]?state.customization:agent.customization}))},
@@ -241,7 +242,7 @@ export function createApp(options = {}) {
     store.state.workspaceSharing ||= {};
     store.save();
   }
-  const settings = kind => kind === 'provider' ? store.state.globalProvider : kind === 'preferences' ? {owner:store.state.owner,text:store.state.preferences,currency:store.state.currency} : store.state.appearance;
+  const settings = kind => kind === 'provider' ? store.state.globalProvider : kind === 'preferences' ? {owner:store.state.owner,text:store.state.preferences,timeZone:store.state.timeZone,currency:store.state.currency} : store.state.appearance;
   function checkSettings(kinds) {
     if (options.checkSettings) return options.checkSettings(kinds);
     if (kinds.includes('provider') && store.state.workspaceSharing.provider && [...homes.values()].some(home => home.providerBusy())) throw new Error('Stop tasks and finish sign-ins in all workspaces before changing the shared provider.');
@@ -270,7 +271,7 @@ export function createApp(options = {}) {
         runtime.changed();
         for (const agent of changed) void runtime.refreshAccount(agent.id);
         return;
-      } else if (kind === 'preferences') { store.state.owner=value.owner; store.state.preferences=value.text; store.state.currency=value.currency; }
+      } else if (kind === 'preferences') { store.state.owner=value.owner; store.state.preferences=value.text; store.state.timeZone=value.timeZone || store.state.timeZone; store.state.currency=value.currency; }
       else store.state.appearance=value;
       runtime.changed();
     },
@@ -611,6 +612,7 @@ export function createApp(options = {}) {
         }
         if (pathname === '/api/preferences' && req.method === 'PUT') {
           const input = await json(req, 1_300_000); if (typeof input.text !== 'string' || input.text.length > profileTextLimit) throw new Error(`Memory must be at most ${profileTextLimit.toLocaleString('en-US')} characters.`);
+          const timeZone = input.timeZone === undefined ? store.state.timeZone : validateTimezone(input.timeZone);
           if (input.currency !== undefined && !currencies.includes(input.currency)) throw new Error('Choose a supported currency.');
           const appearance = input.appearance === undefined ? undefined : validateAppearance(input.appearance);
           const owner = validateProfile({...defaults,...store.state.owner,...Object.fromEntries(ownerPreferenceKeys.filter(key=>Object.hasOwn(input,key)).map(key=>[key,input[key]]))});
@@ -619,6 +621,7 @@ export function createApp(options = {}) {
           const changedAgents = config ? await changeGlobalProvider(config) : [];
           store.state.owner = Object.fromEntries(ownerPreferenceKeys.map(key=>[key,owner[key]]));
           store.state.preferences = input.text.trim();
+          store.state.timeZone = timeZone;
           if (input.currency !== undefined) store.state.currency = input.currency;
           if (appearance !== undefined) store.state.appearance = appearance;
           runtime.changed(); await settingsChanged(['preferences',...(appearance ? ['appearance'] : []),...(config ? ['provider'] : [])]); await Promise.all(changedAgents.map(agent => runtime.refreshAccount(agent.id))); return response({ ok: true });

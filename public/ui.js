@@ -143,14 +143,14 @@ function answerBlock(data) {
     }).join('');
     return `${data.title ? `<p class="answer-section-title">${esc(data.title)}</p>` : ''}${data.detail ? `<p>${esc(data.detail)}</p>` : ''}<div class="product-grid">${cards}</div>`;
   }
-  if (data.type === 'summary' || data.type === 'receipt') {
+  if (data.type === 'summary' || data.type === 'receipt' || data.type === 'report') {
     if (typeof data.title !== 'string' || !data.title.trim() || (data.facts !== undefined && (!Array.isArray(data.facts) || !data.facts.every(fact => fact && typeof fact.label === 'string' && scalar(fact.value))))) return false;
     const tone = ['success','info','warning','error'].includes(data.tone) ? data.tone : 'info';
     const facts = (data.facts || []).map(fact => `<div><dt>${esc(fact.label)}</dt><dd>${esc(fact.value)}</dd></div>`).join('');
     const source = data.receiptUrl || data.url;
     const link = source ? answerLink(source, data.receiptUrl ? 'Original receipt ↗' : 'View source ↗', '', ['http:','https:']) : '';
     const actions = `${data.type === 'receipt' ? `<button type="button" class="secondary-button" data-save-receipt>${icon('download')}Download receipt</button>` : ''}${link.startsWith('<a ') ? link : ''}`;
-    return `<section class="answer-summary answer-summary-${tone}${data.type === 'receipt' ? ' receipt-card' : ''}">${cardImage(data.image,data.imageAlt || data.title,data.category)}${cardCategory(data.category,tone)}<strong class="answer-summary-title">${esc(data.title)}</strong>${data.detail ? `<p>${esc(data.detail)}</p>` : ''}${facts ? `<dl class="answer-facts">${facts}</dl>` : ''}${actions ? `<div class="receipt-actions">${actions}</div>` : ''}</section>`;
+    return `<section class="answer-summary answer-summary-${tone}${data.type === 'receipt' ? ' receipt-card' : data.type === 'report' ? ' answer-report' : ''}">${cardImage(data.image,data.imageAlt || data.title,data.category)}${cardCategory(data.category,tone)}<strong class="answer-summary-title">${esc(data.title)}</strong>${data.detail ? `<p>${esc(data.detail)}</p>` : ''}${facts ? `<dl class="answer-facts">${facts}</dl>` : ''}${actions ? `<div class="receipt-actions">${actions}</div>` : ''}</section>`;
   }
   return false;
 }
@@ -208,6 +208,18 @@ export function richText(text, { cards = true, response = null } = {}) {
     } catch {}
   }
   container.innerHTML = structured || (cards ? markdown : plainMarkdown).parse(String(text || ''));
+  container.querySelectorAll('.table-scroll table').forEach(table=>{
+    table.setAttribute('role','table');
+    const headers=[...table.querySelectorAll('thead th')];
+    headers.forEach(header=>header.setAttribute('scope','col'));
+    table.querySelectorAll('tbody tr').forEach(row=>{
+      row.setAttribute('role','row');
+      [...row.cells].forEach((cell,index)=>{
+        cell.dataset.label=headers[index]?.textContent || `Column ${index+1}`;cell.setAttribute('role','cell');
+        const value=document.createElement('div');value.className='table-cell-value';value.append(...cell.childNodes);cell.append(value);
+      });
+    });
+  });
   container.querySelectorAll('pre, blockquote').forEach(block=>{
     if (block.parentElement.closest('pre, blockquote')) return;
     const text = block.matches('pre') ? block.querySelector('code').textContent : block.innerText;
