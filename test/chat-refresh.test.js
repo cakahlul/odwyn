@@ -55,19 +55,19 @@ test('messages appear before sending completes, failures keep drafts, and progre
     expect(await page.locator('#composer-status').textContent()).toBe('Sending…');
     expect(await page.locator('#request-status:popover-open').count()).toBe(0);
     expect(app.runtime.state.jobs).toHaveLength(0);
-    expect(await page.evaluate(()=>{window.dispatchEvent(new Event('pagehide'));return JSON.parse(sessionStorage.getItem('odwyn-drafts'))[0][1].prompt;})).toBe('Hello immediately');
-    release();await page.waitForFunction(()=>!document.querySelector('#prompt').readOnly);
+    expect(await page.evaluate(()=>{window.dispatchEvent(new Event('pagehide'));return JSON.parse(sessionStorage.getItem('odwyn-outbox')).draftPrompt;})).toBe('Hello immediately');
+    release();await page.waitForFunction(()=>document.querySelector('#composer').getAttribute('aria-busy')==='false');
     expect(await page.locator('#prompt').inputValue()).toBe('Hello immediately');
     expect(await page.locator('.message-user').count()).toBe(0);
     await page.unroute('**/api/jobs');await page.locator('#send-button').click();
     await page.locator('.working-row strong').filter({hasText:'is waiting for a response'}).waitFor();
-    expect(await page.locator('.typing-dots i').count()).toBe(3);
+    expect(await page.locator('.working-row .typing-dots i').count()).toBe(3);
     expect(await page.locator('.message-user').count()).toBe(1);
     await page.getByRole('button',{name:'View progress'}).click();
     await page.locator('#activity-content:not([hidden])').waitFor();
     expect(await page.locator('#activity-list').textContent()).toContain('Starting');
     const job=app.runtime.state.jobs[0];app.runtime.finish(job,'completed');
-    await page.waitForFunction(()=>!document.querySelector('.typing-dots'));
+    await page.waitForFunction(()=>!document.querySelector('.working-row .typing-dots'));
   }finally{release();await browser.close();await app.close();await server.stop(true);rmSync(directory,{recursive:true,force:true});}
 },20_000);
 
@@ -133,12 +133,19 @@ test('SSE updates streamed text without idle workspace polling',async()=>{
     codex.emit('notification',{method:'item/started',params:{threadId:job.threadId,turnId:job.turnId,item:{id:'reason',type:'reasoning'}}});
     await page.locator('.working-row strong').filter({hasText:'is thinking'}).waitFor({timeout:800});
     expect(await page.locator('.working-row small').textContent()).toBe('Waiting for the next response…');
+    await page.locator('.message-user').evaluate(node=>{window.originalUserRow=node;});
     await page.waitForTimeout(300);const streamingReads=reads;
+    await page.locator('.working-row .working-avatar').evaluate(node=>{window.workingAvatar=node;window.avatarTime=node.getAnimations()[0]?.currentTime;});
     codex.emit('notification',{method:'item/agentMessage/delta',params:{threadId:job.threadId,turnId:job.turnId,itemId:'stream-item',delta:'Live streamed text'}});
     await page.locator('.message-assistant').filter({hasText:'Live streamed text'}).waitFor({timeout:800});
+    expect(await page.locator('.message-user').evaluate(node=>node===window.originalUserRow)).toBe(true);
     expect(await page.locator('.working-row small').textContent()).toBe('Reply arriving live…');
+    expect(await page.locator('.working-row .working-avatar').evaluate(node=>node===window.workingAvatar && node.getAnimations()[0]?.currentTime>=window.avatarTime)).toBe(true);
+    expect(await page.locator('.working-row .typing-dots i').first().evaluate(node=>getComputedStyle(node).animationName)).not.toBe('none');
+    await page.locator('.message-assistant .message-text p').first().evaluate(node=>{const range=document.createRange();range.setStart(node.firstChild,0);range.setEnd(node.firstChild,4);getSelection().removeAllRanges();getSelection().addRange(range);});
     codex.emit('notification',{method:'item/agentMessage/delta',params:{threadId:job.threadId,turnId:job.turnId,itemId:'stream-item',delta:' continues'}});
     await page.locator('.message-assistant').filter({hasText:'Live streamed text continues'}).waitFor({timeout:800});
+    expect(await page.evaluate(()=>getSelection().toString())).toBe('Live');
     await page.waitForTimeout(300);expect(reads).toBe(streamingReads);
     const snapshot=await (await app.fetch(new Request(new URL('/api/state?view=chat&conversationId='+job.conversationId,server.url),{headers:{authorization:'Basic '+Buffer.from('owner:test-password-long-enough').toString('base64')}}))).json();
     let releaseSnapshot;const snapshotGate=new Promise(resolve=>{releaseSnapshot=resolve;});
@@ -173,6 +180,8 @@ test('Oddy streams replies directly without refreshing its conversation or works
     await page.locator('#oddy-open').click();await page.locator('#oddy-prompt').fill('Stream this reply');
     await page.waitForFunction(()=>!document.querySelector('#oddy-send').disabled);await page.locator('#oddy-send').click();
     await page.waitForFunction(()=>document.querySelector('#oddy-prompt').value==='');
+    await page.locator('#oddy-working:not([hidden])').waitFor();
+    expect(await page.locator('#oddy-working .typing-dots i').count()).toBe(3);
     await page.waitForTimeout(300);const baseline=reads;
     codex.emit('notification',{method:'item/agentMessage/delta',params:{threadId:'oddy-thread',turnId:'oddy-turn',itemId:'oddy-reply',delta:'An immediate reply'}});
     await page.locator('#oddy-messages').filter({hasText:'An immediate reply'}).waitFor({timeout:800});
@@ -181,3 +190,126 @@ test('Oddy streams replies directly without refreshing its conversation or works
     await page.waitForTimeout(300);expect(reads).toBe(baseline);
   }finally{await browser.close();await app.close();await server.stop(true);rmSync(directory,{recursive:true,force:true});}
 },10000);
+
+for(const roomMode of [false,true])for(const sseFirst of [false,true])test(`${roomMode?'room':'private'} delivery ${sseFirst?'SSE acceptance before lost response':'Retry after lost HTTP response'} creates one message and one run`,async()=>{
+  const {createRoom}=await import('../store.js');
+  const directory=mkdtempSync(join(tmpdir(),'odwyn-delivery-'));let app;
+  const provider=()=>Object.assign(new EventEmitter(),{stop(){},request:async method=>method==='account/read'?{account:{type:'chatgpt'}}:method.startsWith('thread/')?{thread:{id:crypto.randomUUID()}}:{turn:{id:crypto.randomUUID()}}});
+  const codex=provider(),server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:(req,srv)=>app.fetch(req,srv)});
+  app=createApp({directory,user:'owner',password:'test-password-long-enough',origin:server.url.origin,codex,browser:{close:async()=>{}}});
+  app.runtime.state.customization={...defaults};app.runtime.state.globalProvider.configured=true;await app.runtime.refreshAccount();
+  const primary=app.runtime.state.agents[0].id;let room;
+  if(roomMode){app.runtime.state.agents.push({id:'peer',customization:{...defaults,name:'Peer'},provider:{...app.runtime.state.agents[0].provider}});app.runtime.addProvider('peer',provider());await app.runtime.refreshAccount('peer');room=createRoom(app.runtime.state,{title:'Delivery room',memberIds:[primary,'peer']});app.runtime.changed();}
+  const browser=await chromium.launch(),page=await newPageWithoutTutorials(browser,{httpCredentials:{username:'owner',password:'test-password-long-enough'},viewport:{width:390,height:844}});page.setDefaultTimeout(4000);
+  let requests=[],release;const gate=new Promise(resolve=>{release=resolve;});
+  try{
+    await page.goto(server.url.href+(room?`#chat/${room.id}`:'#chat'));
+    if(roomMode){await page.locator('#conversation-menu-open').click();await page.locator('#reply-agent').selectOption(primary);await page.keyboard.press('Escape');}
+    if(!sseFirst)await page.route('**/api/state?*',route=>route.fulfill({status:204}));
+    const path=room?`**/api/rooms/${room.id}/messages`:'**/api/jobs';
+    await page.route(path,async route=>{requests.push(route.request().postDataJSON());if(requests.length===1){await route.fetch();await gate;await route.abort('failed');}else await route.continue();});
+    await page.locator('#prompt').fill('Exactly once');await page.locator('#send-button').click();
+    await page.locator('.message-user').filter({hasText:'Exactly once'}).waitFor();
+    // A newer draft must remain editable while acceptance is uncertain.
+    await page.locator('#prompt').fill('My next message');
+    if(sseFirst)await page.locator('.working-row').waitFor();
+    release();
+    if(!sseFirst)await page.getByRole('button',{name:'Retry',exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector('#composer').getAttribute('aria-busy')==='false');
+    expect(requests).toHaveLength(sseFirst?1:2);if(!sseFirst)expect(requests[1]).toEqual(requests[0]);
+    expect(app.runtime.state.jobs).toHaveLength(1);
+    expect(app.runtime.state.conversations.find(row=>row.id===app.runtime.state.jobs[0].conversationId).messages.filter(row=>row.role==='user')).toHaveLength(1);
+    expect(await page.locator('#prompt').inputValue()).toBe('My next message');
+    await page.unroute('**/api/state?*');await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForFunction(()=>document.querySelectorAll('.message-user').length===1 && !document.querySelector('[data-retry-delivery]'));
+  }finally{release();await browser.close();await app.close();await server.stop(true);rmSync(directory,{recursive:true,force:true});}
+},20000);
+
+for(const roomMode of [false,true])test(`${roomMode?'room':'private'} transcript preserves scroll, selection, mobile drafts, owner forms and paginated history`,async()=>{
+  const {createJob,createRoom}=await import('../store.js');
+  const directory=mkdtempSync(join(tmpdir(),'odwyn-continuity-'));let app;
+  const provider=()=>Object.assign(new EventEmitter(),{stop(){},request:async method=>method==='account/read'?{account:{type:'chatgpt'}}:method.startsWith('thread/')?{thread:{id:crypto.randomUUID()}}:{turn:{id:crypto.randomUUID()}}});
+  const codex=provider(),server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:(req,srv)=>app.fetch(req,srv)});
+  app=createApp({directory,user:'owner',password:'test-password-long-enough',origin:server.url.origin,codex,browser:{close:async()=>{}}});
+  app.runtime.state.customization={...defaults};app.runtime.state.globalProvider.configured=true;await app.runtime.refreshAccount();
+  const primary=app.runtime.state.agents[0].id;let conversation;
+  if(roomMode){app.runtime.state.agents.push({id:'peer',customization:{...defaults,name:'Peer'},provider:{...app.runtime.state.agents[0].provider}});app.runtime.addProvider('peer',provider());await app.runtime.refreshAccount('peer');conversation=createRoom(app.runtime.state,{title:'Continuity room',memberIds:[primary,'peer']});}
+  else{const seed=createJob(app.runtime.state,{prompt:'History'});seed.status='completed';conversation=app.runtime.conversation(seed);}
+  for(let n=0;n<120;n++)conversation.messages.push({id:'history-'+n,role:'assistant',agentId:roomMode&&n%2?'peer':primary,text:`History ${n}. A calm thread retains its place.\n\n`+'A useful detail. '.repeat(12),at:new Date(Date.UTC(2026,0,1,0,n)).toISOString()});
+  for(let n=0;n<51;n++){const body=new FormData();body.append('file',new File(['Other attachment.'],`other-${n}.txt`,{type:'text/plain'}));await app.fetch(new Request(new URL('/api/files',server.url),{method:'POST',headers:{authorization:'Basic '+Buffer.from('owner:test-password-long-enough').toString('base64'),origin:server.url.origin},body}));}
+  const upload=new FormData();upload.append('file',new File(['Older attachment content.'],'older-notes.txt',{type:'text/plain'}));
+  const olderFile=await (await app.fetch(new Request(new URL('/api/files',server.url),{method:'POST',headers:{authorization:'Basic '+Buffer.from('owner:test-password-long-enough').toString('base64'),origin:server.url.origin},body:upload}))).json();
+  const olderFileId=olderFile.id;
+  Object.assign(conversation.messages.find(row=>row.id==='history-30'),{role:'user',attachments:[olderFileId]});
+  app.runtime.changed();const job=app.runtime.submit({conversationId:conversation.id,agentId:primary,prompt:'Keep working'});await app.runtime.drain();
+  job.memory={mode:'keyword',references:[{conversationId:conversation.id,author:'Peer',text:'An older note.',at:new Date().toISOString(),title:'Earlier context'}]};app.runtime.changed();
+  const browser=await chromium.launch(),page=await newPageWithoutTutorials(browser,{httpCredentials:{username:'owner',password:'test-password-long-enough'},viewport:{width:390,height:844},isMobile:true,hasTouch:true});page.setDefaultTimeout(5000);
+  const delta=text=>codex.emit('notification',{method:'item/agentMessage/delta',params:{threadId:job.threadId,turnId:job.turnId,itemId:'continuity-reply',delta:text}});
+  try{
+    await page.goto(server.url.href+'#chat/'+conversation.id);await page.locator('.working-row').waitFor();
+    delta('First live sentence.');await page.locator('.message-assistant').filter({hasText:'First live sentence.'}).waitFor();
+    await page.locator('#view').evaluate(node=>node.scrollTop=800);await page.waitForTimeout(80);
+    const anchor=await page.evaluate(()=>{const feed=document.querySelector('#view'),top=feed.getBoundingClientRect().top,row=[...document.querySelectorAll('[data-message-id]')].find(row=>row.getBoundingClientRect().bottom>top);window.anchorRow=row;const text=row.querySelector('.message-text p').firstChild,range=document.createRange();range.setStart(text,0);range.setEnd(text,10);getSelection().removeAllRanges();getSelection().addRange(range);return {id:row.dataset.messageId,offset:row.getBoundingClientRect().top-top,selection:getSelection().toString()};});
+    delta(' More live text.');await page.getByText('First live sentence. More live text.',{exact:true}).waitFor();
+    expect(await page.evaluate(()=>document.querySelector(`[data-message-id="${window.anchorRow.dataset.messageId}"]`)===window.anchorRow)).toBe(true);
+    expect(await page.evaluate(()=>getSelection().toString())).toBe(anchor.selection);
+    expect(await page.locator(`[data-message-id="${anchor.id}"]`).evaluate(node=>node.getBoundingClientRect().top-document.querySelector('#view').getBoundingClientRect().top)).toBeCloseTo(anchor.offset,0);
+    expect(await page.locator('#jump-latest').isVisible()).toBe(true);
+    await page.locator('#prompt').fill('Draft while agents work');await page.locator('#prompt').evaluate(node=>{node.focus();node.setSelectionRange(6,11);});
+    delta(' Still working.');await page.getByText('First live sentence. More live text. Still working.',{exact:true}).waitFor();
+    expect(await page.locator('#prompt').evaluate(node=>node===document.activeElement && node.selectionStart===6 && node.selectionEnd===11)).toBe(true);
+    expect(await page.locator('#prompt').inputValue()).toBe('Draft while agents work');
+    await page.setViewportSize({width:390,height:480});expect(await page.locator('#composer').evaluate(node=>node.getBoundingClientRect().bottom<=innerHeight)).toBe(true);
+    await page.locator('#jump-latest').click();await page.waitForTimeout(50);
+    expect(await page.locator('#view').evaluate(node=>node.scrollHeight-node.scrollTop-node.clientHeight)).toBeLessThan(5);
+    delta(' Follow the latest.');await page.getByText(/Still working\. Follow the latest\./).waitFor();
+    expect(await page.locator('#view').evaluate(node=>node.scrollHeight-node.scrollTop-node.clientHeight)).toBeLessThan(5);
+    await page.locator('#view').evaluate(node=>node.scrollTop=0);await page.waitForTimeout(50);
+    const first=await page.locator('[data-message-id]').first().getAttribute('data-message-id');
+    const before=await page.locator(`[data-message-id="${first}"]`).evaluate(node=>node.getBoundingClientRect().top-document.querySelector('#view').getBoundingClientRect().top);
+    let releaseHistory;const historyGate=new Promise(resolve=>{releaseHistory=resolve;});
+    await page.route('**/api/conversations/*/messages?*',async route=>{const response=await route.fetch();await historyGate;await route.fulfill({response});});
+    try{
+      await page.locator('[data-load-messages]').click();
+      const updated=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/state');
+      app.runtime.event(job,'Progress','Unrelated update while history loads');await updated;
+      expect(await page.locator('[data-load-messages]').isDisabled()).toBe(true);
+    }finally{releaseHistory();}
+    await page.waitForFunction(()=>document.querySelectorAll('[data-message-id]').length>50);
+    await page.unroute('**/api/conversations/*/messages?*');
+    expect(await page.locator(`[data-message-id="${first}"]`).evaluate(node=>node.getBoundingClientRect().top-document.querySelector('#view').getBoundingClientRect().top)).toBeCloseTo(before,0);
+    expect(await page.locator('.file-chip').filter({hasText:'older-notes.txt'}).count()).toBe(1);
+    const count=await page.locator('[data-message-id]').count();
+    job.pending={id:'owner-continuity',type:'question',title:'Choose a route',detail:'Keep this answer draft.'};job.status='waiting';app.runtime.changed();
+    await page.locator('#owner-answer').fill('My unsent answer');await page.locator('#owner-answer').evaluate(node=>node.setSelectionRange(3,8));
+    job.events.push({id:crypto.randomUUID(),at:new Date().toISOString(),label:'Waiting',detail:'Unrelated update'});app.runtime.changed();
+    await page.waitForTimeout(200);
+    expect(await page.locator('#owner-answer').evaluate(node=>node===document.activeElement && node.value==='My unsent answer' && node.selectionStart===3 && node.selectionEnd===8)).toBe(true);
+    expect(await page.locator('[data-message-id]').count()).toBe(count);
+    expect(await page.locator('.file-chip').filter({hasText:'older-notes.txt'}).count()).toBe(1);
+    expect(await page.locator('.memory-recall').count()).toBe(0);
+  }finally{await browser.close();await app.close();await server.stop(true);rmSync(directory,{recursive:true,force:true});}
+},20000);
+
+test('reload reconciles an uncertain new conversation and retains its newer draft',async()=>{
+  const directory=mkdtempSync(join(tmpdir(),'odwyn-outbox-reload-'));let app;
+  const codex=Object.assign(new EventEmitter(),{stop(){},request:async method=>method==='account/read'?{account:{type:'chatgpt'}}:method.startsWith('thread/')?{thread:{id:crypto.randomUUID()}}:{turn:{id:crypto.randomUUID()}}});
+  const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:(req,srv)=>app.fetch(req,srv)});
+  app=createApp({directory,user:'owner',password:'test-password-long-enough',origin:server.url.origin,codex,browser:{close:async()=>{}}});
+  app.runtime.state.customization={...defaults};app.runtime.state.globalProvider.configured=true;await app.runtime.refreshAccount();
+  const browser=await chromium.launch(),page=await newPageWithoutTutorials(browser,{httpCredentials:{username:'owner',password:'test-password-long-enough'}});page.setDefaultTimeout(5000);
+  try{
+    await page.goto(server.url.href+'#chat');await page.locator('#prompt').fill('An accepted message');
+    await page.route('**/api/state?*',route=>route.fulfill({status:204}));
+    await page.route('**/api/jobs',async route=>{await route.fetch();await route.abort('failed');});
+    await page.locator('#send-button').click();await page.getByRole('button',{name:'Retry',exact:true}).waitFor();
+    await page.locator('#prompt').fill('A newer unsent draft');
+    const id=app.runtime.state.jobs[0].conversationId;
+    await page.unroute('**/api/state?*');await page.reload();
+    await page.locator('.working-row').waitFor();
+    expect(new URL(page.url()).hash).toBe('#chat/'+id);
+    expect(await page.locator('#prompt').inputValue()).toBe('A newer unsent draft');
+    expect(await page.locator('.message-user').count()).toBe(1);expect(app.runtime.state.jobs).toHaveLength(1);
+    expect(await page.locator('[data-retry-delivery]').count()).toBe(0);
+  }finally{await browser.close();await app.close();await server.stop(true);rmSync(directory,{recursive:true,force:true});}
+},15000);

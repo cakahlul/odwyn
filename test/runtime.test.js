@@ -329,7 +329,7 @@ test('room goals continue automatically, require everyone to verify completion, 
     await expect(runtime.messageRoom(room.id,{prompt:'@Unknown change course'})).rejects.toThrow('Unknown');
     expect(old[0].status).toBe('running');
     runtime.providers.get(old[0].agentId).emit('notification',{method:'item/completed',params:{threadId:old[0].threadId,turnId:old[0].turnId,item:{id:'draft',type:'agentMessage',text:'Existing trip draft'}}});
-    const redirected = await runtime.messageRoom(room.id,{prompt:'@Scout Only compare trains',agentId:primary}); await runtime.drain();
+    const redirected = await runtime.messageRoom(room.id,{prompt:'@Scout Only compare trains',agentId:primary,redirect:true}); await runtime.drain();
     expect(old.every(j=>j.status==='cancelled')).toBe(true);
     expect(redirected.map(j=>j.agentId)).toEqual(['scout']);
     expect(room.discussion.goal).toBe('Plan another trip');
@@ -442,7 +442,7 @@ test('room redirects interrupt a turn that is still starting before beginning th
   try {
     await runtime.refreshAccount();
     const old = runtime.submitRoom(room.id,{prompt:'Old task',agentId:primary}); await starting;
-    const redirect = runtime.messageRoom(room.id,{prompt:'New direction',agentId:primary});
+    const redirect = runtime.messageRoom(room.id,{prompt:'New direction',agentId:primary,redirect:true});
     await Bun.sleep(5); expect(old[0].status).toBe('stopping');expect(store.state.jobs).toHaveLength(2);expect(store.state.jobs[0].status).toBe('queued');
     release(); const next = await redirect;await runtime.cancel(old[0].id); await runtime.drain();
     expect(old[0].status).toBe('cancelled'); expect(next[0].status).toBe('running');

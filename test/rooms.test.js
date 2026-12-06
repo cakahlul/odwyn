@@ -73,6 +73,7 @@ test('conversation rooms create, discuss, target agents, stop, edit, and survive
     expect(room.memberIds).toEqual([primary,scout.id]); expect(room.messages).toHaveLength(0);
     expect(await page.locator('#reply-agent option').evaluateAll(nodes=>nodes.map(n=>n.value))).toEqual(['all',primary,scout.id]);
     expect(await page.locator('#reply-agent').inputValue()).toBe('all');
+    await page.locator('#composer-options').click();
     expect(await page.locator('.permission-picker').isVisible()).toBe(true);
     await page.locator('#interaction-mode').selectOption('safe');
     expect(await page.locator('#schedule-open').isVisible()).toBe(true);
@@ -125,12 +126,17 @@ test('conversation rooms create, discuss, target agents, stop, edit, and survive
     const automatic = app.runtime.state.jobs.slice(0,2);
     expect(automatic.every(j=>j.roomCycle===2)).toBe(true);
     expect(await page.locator('#send-button').isDisabled()).toBe(true);
+    await page.locator('#composer-options').click();
     expect(await page.locator('.permission-picker').isVisible()).toBe(true);
+    await page.keyboard.press('Escape');
     await page.locator('#prompt').fill('@Sc');
     await page.locator('#room-mentions').getByRole('button',{name:'@Scout',exact:true}).waitFor();
     await page.locator('#prompt').press('ArrowDown'); await page.keyboard.press('Enter');
     expect(await page.locator('#prompt').inputValue()).toBe('@Scout ');
     await page.locator('#prompt').fill('@Scout check costs'); await page.locator('#prompt').press('Enter');
+    expect(automatic.every(job=>job.status!=='cancelled')).toBe(true);
+    expect(await page.locator('#prompt').inputValue()).toBe('@Scout check costs');
+    await page.locator('#redirect-room').click();
     await page.getByText('@Scout check costs',{exact:true}).waitFor(); await app.runtime.drain();
     expect(automatic.every(j=>j.status==='cancelled')).toBe(true);
     expect(app.runtime.state.jobs[0].agentId).toBe(scout.id); expect(app.runtime.state.jobs[0].discussionOnly).toBeUndefined();
@@ -229,4 +235,4 @@ test('conversation rooms create, discuss, target agents, stop, edit, and survive
     expect(await page.locator('#history [data-conversation],#room-list [data-conversation]').count()).toBe(0);
     expect(errors).toEqual([]);
   } finally {await browser.close(); await server.stop(); await app.close(); rmSync(directory,{recursive:true,force:true});}
-},30_000);
+},45_000);

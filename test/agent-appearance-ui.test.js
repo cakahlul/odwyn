@@ -40,6 +40,10 @@ test('agent looks preview, save, survive reload and cancel without changing iden
     await page.locator('.profile-layout').evaluate(node=>node.scrollTop=0);
     await page.screenshot({path:join(artifacts,'agent-orbit-desktop.png'),animations:'disabled'});
 
+    expect(await orbit.evaluate(node=>getComputedStyle(node).animationName)).toBe('character-preview');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    expect(await orbit.evaluate(node=>getComputedStyle(node).animationName)).toBe('none');
+    await page.emulateMedia({reducedMotion:'no-preference'});
     await page.locator('[data-avatar-preset=moss]').click();
     expect(await page.locator('#agent-name-input').inputValue()).toBe('Studio');
     expect(await page.locator('#agent-specialization').inputValue()).toBe('Compare sources');

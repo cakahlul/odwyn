@@ -263,3 +263,13 @@ test('Codex, Claude and API agents route queued work to their own model and sess
     expect(app.runtime.conversation(third).messages.filter(m=>m.role==='assistant').map(m=>m.agentId)).toEqual([claude.id,api.id,claude.id]);
   } finally {await app.close();rmSync(directory,{recursive:true});}
 });
+
+test('provider preparation starts transport or loads SDK without inference or tool calls',async()=>{
+  let starts=0,turns=0;
+  const codex=Object.assign(fakeCodex(),{start:async()=>{starts++;},request:async()=>{turns++;return {};}});
+  for(const type of ['codex','claude','openai','antigravity']){
+    const provider=new AIProvider({config:validateProvider({type,model:type==='openai'?'test':undefined}),workspace:tmpdir(),codex,query:()=>{throw Error('Preparation must not run inference.');},fetch:()=>{throw Error('Preparation must not call a model.');}});
+    await provider.prepare();
+  }
+  expect(starts).toBe(1);expect(turns).toBe(0);
+});

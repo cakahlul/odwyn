@@ -27,6 +27,7 @@ export function workspaceView(store,runtime,logins,globalId,{conversationId=null
  const historyView=['runs','skills','routines'].includes(view);
  const jobs=state.jobs.filter((job,index)=>historyView||active.includes(job.status)||job.conversationId===conversationId||index<50).slice(0,historyView?state.jobs.length:150).map(job=>{
   const row=summaryFields(job,['id','agentId','conversationId','status','activity','activeTool','createdAt','startedAt','endedAt','error','pending','files','attachments','interactionMode','providerSnapshot','usage','roomRoundId','roomCycle','roomReply','workflowRunId','workflowStepId','replyTo','memory','scheduleId','toolCount','browserUsed']);
+  if(job.command)row.requestId=job.command.requestId;
   if(view==='skills'||job.skill){
    const command=store.db.query("SELECT text FROM messages WHERE jobId=? AND role='user' ORDER BY position LIMIT 1").get(job.id)?.text.match(/^[/$]([a-z][a-z0-9_-]*)(?:\s|$)/)?.[1];
    const skill=job.skill||state.skills.find(item=>item.command===command);if(skill)row.skill=summaryFields(skill,['id','name','command']);

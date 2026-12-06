@@ -96,7 +96,7 @@ export function renderChat(state, conversationId) {
   })[latest?.activeTool] || latest?.activity || 'working';
   const activityDetail = !latest?.activeTool && ({thinking:'Waiting for the next response…',typing:'Reply arriving live…',planning:'Preparing the next steps…',searching:'Searching for information…'})[latest?.activity];
   const pausedForBrowser = state.runtime.takeover && latest && ['queued','takeover'].includes(latest.status);
-  return `<div class="conversation"><div class="conversation-start"><time datetime="${esc(conversation.createdAt)}">${esc(date(conversation.createdAt))}</time></div>${conversation.messagesCursor?'<button type="button" class="secondary-button" data-load-messages>Load earlier messages</button>':''}<div class="messages" id="messages"></div>${conversation.discussion ? `<p id="room-discussion-status" class="field-hint" role="status">${esc({active:`Working toward your goal · Round ${conversation.discussion.round}`,completed:conversation.governance?.reviewerIds.length ? 'Goal complete · Required reviews passed' : 'Goal complete · Shared result agreed',stopped:'Discussion stopped',paused:'Discussion paused · Review progress and send a message to continue',awaiting_owner:'Reviews passed · Awaiting your approval',changes_requested:'Changes requested · Send direction to continue'}[conversation.discussion.status] || '')}</p>` : ''}${roomReviewCard(state,conversation)}${renderRoomWork(state,conversation)}${browsing ? `<details class="conversation-browser" id="conversation-browser" data-job="${esc(browsing.id)}"><summary>${icon('globe')}<strong>Live browser</strong><span class="preview-minimize">Minimize</span><span class="preview-expand">Show browser</span></summary><div class="conversation-browser-content"><div id="conversation-browser-url" class="conversation-browser-url"></div><img id="conversation-browser-image" width="1280" height="800" alt="Live view of the page the assistant is browsing" draggable="false" hidden><p id="conversation-browser-status" role="status">Opening browser…</p><div class="conversation-browser-footer"><span>What ${esc(state.runtime.activeAgentName || profile.name)} sees · updates live</span><button type="button" class="text-button" data-browser-controls>Browser controls${icon('arrow-up-right')}</button></div></div></details><button type="button" class="browser-preview-bubble" data-restore-browser aria-label="Show live browser" hidden>${icon('globe')}<span>Live browser</span>${icon('arrow-up-right')}</button>` : ''}${waiting.map(pendingCard).join('')}${latest && !latest.optimistic && activeStatuses.includes(latest.status) ? `<div class="working-row">${avatarSvg(workingProfile,"working-avatar")}<span><strong role="status" aria-live="polite">${esc(workingProfile.name)}${latest.status === 'running' ? ` is ${esc(activity)}<span class="typing-dots" aria-label="…"><i></i><i></i><i></i></span>` : ''}</strong>${latest.optimistic ? '<small>Sending…</small>' : `${latest.status === 'running' ? '' : badge(latest.status)}<small>${esc(pausedForBrowser ? 'Paused while you control the browser. Click Hand back in the browser panel to continue.' : activityDetail || latest.events.at(-1)?.detail || (latest.status === 'queued' && !workingAgent?.runtime.account ? 'Connect the AI provider in Settings or Customize agent to begin.' : 'Working through your request.'))}</small>`}</span>${latest.optimistic ? '' : `<button type="button" class="text-button" data-show-activity>View progress</button><button class="text-button" ${conversation.kind === 'room' ? `data-stop-room="${esc(conversation.id)}"` : `data-cancel="${esc(latest.id)}"`}>${conversation.kind === 'room' ? 'Stop discussion' : 'Stop'}</button>`}</div>` : ''}${latest?.error ? `<div class="task-error"><strong>${esc(badgeText(latest.status))}</strong><p>${esc(latest.error)}</p><button class="secondary-button" data-retry="${esc(latest.id)}">Review & resume${icon('play')}</button></div>` : ''}${renderAttachments(state,jobs.filter(job=>!conversation.messages.some(m=>m.role==='assistant' && !m.roomReport && m.jobId===job.id)).flatMap(job=>job.files))}</div>`;
+  return `<div class="conversation" data-conversation-id="${esc(conversation.id)}"><div class="conversation-start"><time datetime="${esc(conversation.createdAt)}">${esc(date(conversation.createdAt))}</time></div>${conversation.messagesCursor?'<button type="button" class="secondary-button" data-load-messages>Load earlier messages</button>':''}<div class="messages" id="messages"></div>${conversation.discussion ? `<p id="room-discussion-status" class="field-hint" role="status">${esc({active:`Working toward your goal · Round ${conversation.discussion.round}`,completed:conversation.governance?.reviewerIds.length ? 'Goal complete · Required reviews passed' : 'Goal complete · Shared result agreed',stopped:'Discussion stopped',paused:'Discussion paused · Review progress and send a message to continue',awaiting_owner:'Reviews passed · Awaiting your approval',changes_requested:'Changes requested · Send direction to continue'}[conversation.discussion.status] || '')}</p>` : ''}${roomReviewCard(state,conversation)}${renderRoomWork(state,conversation)}${browsing ? `<details class="conversation-browser" id="conversation-browser" data-job="${esc(browsing.id)}"><summary>${icon('globe')}<strong>Live browser</strong><span class="preview-minimize">Minimize</span><span class="preview-expand">Show browser</span></summary><div class="conversation-browser-content"><div id="conversation-browser-url" class="conversation-browser-url"></div><img id="conversation-browser-image" width="1280" height="800" alt="Live view of the page the assistant is browsing" draggable="false" hidden><p id="conversation-browser-status" role="status">Opening browser…</p><div class="conversation-browser-footer"><span>What ${esc(state.runtime.activeAgentName || profile.name)} sees · updates live</span><button type="button" class="text-button" data-browser-controls>Browser controls${icon('arrow-up-right')}</button></div></div></details><button type="button" class="browser-preview-bubble" data-restore-browser aria-label="Show live browser" hidden>${icon('globe')}<span>Live browser</span>${icon('arrow-up-right')}</button>` : ''}${waiting.map(pendingCard).join('')}${latest && !latest.optimistic && activeStatuses.includes(latest.status) ? `<div class="working-row">${avatarSvg(workingProfile,"working-avatar")}<span><strong role="status" aria-live="polite">${esc(workingProfile.name)}${['running','queued'].includes(latest.status) ? ` is ${latest.status==='queued'?'getting ready':esc(activity)}<span class="typing-dots" aria-label="…"><i></i><i></i><i></i></span>` : ''}</strong>${latest.optimistic ? '<small>Sending…</small>' : `${latest.status === 'running' ? '' : badge(latest.status)}<small>${esc(pausedForBrowser ? 'Paused while you control the browser. Click Hand back in the browser panel to continue.' : activityDetail || (latest.events.at(-1)?.detail||'').slice(0,140) || (latest.status === 'queued' && !workingAgent?.runtime.account ? 'Connect the AI provider in Settings or Customize agent to begin.' : 'Working through your request.'))}</small>`}</span>${latest.optimistic ? '' : `<button type="button" class="text-button" data-show-activity>View progress</button><button class="text-button" ${conversation.kind === 'room' ? `data-stop-room="${esc(conversation.id)}"` : `data-cancel="${esc(latest.id)}"`}>${conversation.kind === 'room' ? 'Stop discussion' : 'Stop'}</button>`}</div>` : ''}${latest?.error ? `<div class="task-error"><strong>${esc(badgeText(latest.status))}</strong><p>${esc(latest.error)}</p><button class="secondary-button" data-retry="${esc(latest.id)}">Review & resume${icon('play')}</button></div>` : ''}${renderAttachments(state,jobs.filter(job=>!conversation.messages.some(m=>m.role==='assistant' && !m.roomReport && m.jobId===job.id)).flatMap(job=>job.files))}</div>`;
 }
 
 function badgeText(status) { return status === 'interrupted' ? 'Paused after an interruption' : 'This needs a little attention'; }
@@ -111,13 +111,53 @@ export function quoteMarkup(quote) {
   return `<blockquote class="message-quote"><strong>${esc(quote.author)}</strong><p>${esc(quote.text)}</p></blockquote>`;
 }
 
+// Patch chat nodes in place so unrelated updates leave selection and form state intact.
+export function patchChatNode(current, next) {
+  if (current.nodeType !== next.nodeType || current.nodeName !== next.nodeName) { current.replaceWith(next); return next; }
+  if (current.nodeType === Node.TEXT_NODE) {
+    if(current.data!==next.data){
+      const before=current.data,after=next.data;let start=0,oldEnd=before.length,newEnd=after.length;
+      while(start<oldEnd && start<newEnd && before[start]===after[start])start++;
+      while(oldEnd>start && newEnd>start && before[oldEnd-1]===after[newEnd-1]){oldEnd--;newEnd--;}
+      current.replaceData(start,oldEnd-start,after.slice(start,newEnd));
+    }
+    return current;
+  }
+  if (current.nodeType !== Node.ELEMENT_NODE) return current;
+  if (current.id === 'messages' || current.matches('.conversation-browser-content')) return current;
+  if (current.matches('svg[data-look]') && current.dataset.look === next.dataset.look) return current;
+  // Rich blocks own copy handlers and asynchronous diagram rendering.
+  if(current.matches('.copyable-block')){
+    const source=node=>node.querySelector('pre,blockquote')?.outerHTML;
+    if(current.className===next.className && source(current)===source(next))return current;
+    current.replaceWith(next);return next;
+  }
+  for (const attr of [...current.attributes]) if (!next.hasAttribute(attr.name) && !(current.matches('details') && attr.name === 'open')) current.removeAttribute(attr.name);
+  for (const attr of next.attributes) if (!(current.matches('details') && attr.name === 'open') && current.getAttribute(attr.name) !== attr.value) current.setAttribute(attr.name, attr.value);
+  const key = node => node.nodeType === Node.ELEMENT_NODE ? node.dataset.messageId || node.id || node.dataset.request || node.dataset.roomDisclosure || (node.dataset.roomOwner ? `owner:${node.dataset.proposal}` : '') : '';
+  const children = [...current.childNodes], keyed = new Map(children.filter(key).map(node => [key(node), node]));
+  let cursor = current.firstChild;
+  for (const child of [...next.childNodes]) {
+    const match = key(child) ? keyed.get(key(child)) : cursor && !key(cursor) && cursor.nodeName === child.nodeName ? cursor : null;
+    if (match) {
+      if (match !== cursor) current.insertBefore(match, cursor);
+      const patched=patchChatNode(match, child); cursor=patched.nextSibling;
+    } else { current.insertBefore(child, cursor); }
+  }
+  while (cursor) { const next = cursor.nextSibling; cursor.remove(); cursor = next; }
+  return current;
+}
+
 export function insertMessages(state, conversationId) {
   const container = $('#messages');
   if (!container) return;
   const conversation = state.conversations.find(c => c.id === conversationId);
   container.classList.toggle('room-messages',conversation?.kind === 'room');
   container.classList.toggle('private-messages',conversation?.kind !== 'room');
-  const authors = new Set();
+  const authors = new Set(), retained = new Set();
+  const existing = new Map([...container.children].map(node=>[node.dataset.messageId,node]));
+  const requests = new Map([...container.children].filter(node=>node.dataset.requestId).map(node=>[node.dataset.requestId,node]));
+  let cursor = container.firstElementChild;
   const members = conversation?.kind === 'room' ? state.agents.filter(agent=>conversation.memberIds.includes(agent.id)) : state.agents;
   for (const message of conversation?.messages || []) {
     const files = message.role === 'user' ? message.attachments || [] : message.role === 'assistant' && !message.roomReport && conversation.messages.findLast(m=>m.role==='assistant' && !m.roomReport && m.jobId===message.jobId) === message ? state.jobs.find(j=>j.id===message.jobId)?.files || [] : [];
@@ -126,14 +166,20 @@ export function insertMessages(state, conversationId) {
     if (message.role === 'assistant') authors.add(author);
     const profile = {...defaults,...(state.agents.find(a => a.id === author)?.customization || message.agentProfile || state.customization)};
     const ownerName = state.owner?.ownerName ?? profile.ownerName;
+    const sourceJob=state.jobs.find(j=>j.id===message.jobId),step=sourceJob?.workflowStep;
+    const response=message.role==='assistant' && step?.responsePrompt && conversation.messages.findLast(m=>m.jobId===message.jobId && m.role==='assistant')===message ? {jobId:sourceJob.id,messageId:message.id,items:step.responseItems,label:step.responseLabel,title:step.name,sent:!!message.responseJobId,selected:message.responseSelected,notes:message.responseNotes,disabled:sourceJob.status!=='completed' || state.workflowRuns?.find(run=>run.id===sourceJob.workflowRunId)?.status!=='completed' || state.jobs.some(j=>j.conversationId===conversationId && activeStatuses.includes(j.status))} : null;
+    const previous = existing.get(message.id) || requests.get(message.requestId);
+    const rowSignature = JSON.stringify([message,profile,ownerName,files,response,sourceJob?.pendingSend,state.files?.filter(file=>files.includes(file.id)),state.skills,state.workflows?.map(workflow=>workflow.command),members.map(agent=>[agent.id,agent.customization])]);
+    if (previous?.chatSignature === rowSignature) {
+      retained.add(previous); if (previous !== cursor) container.insertBefore(previous,cursor); cursor=previous.nextElementSibling; continue;
+    }
     const article = document.createElement('article'); article.className = `message message-${message.role === 'user' ? 'user' : 'assistant'}`;
     article.dataset.messageId=message.id;
+    if(message.requestId)article.dataset.requestId=message.requestId;
     article.style.setProperty('--agent-color',agentColor(profile));
     const name = message.role === 'assistant' ? profile.name : ownerName || 'You';
     article.setAttribute('aria-label',`Message from ${name}`);
     article.innerHTML = `${message.role === 'assistant' ? avatarSvg(profile,'message-avatar') : `<span class="message-owner" aria-hidden="true">${esc(Array.from(ownerName || 'You')[0].toUpperCase())}</span>`}<div class="message-bubble"><div class="message-meta"><strong>${esc(name)}</strong></div></div>`;
-    const sourceJob=state.jobs.find(j=>j.id===message.jobId),step=sourceJob?.workflowStep;
-    const response=message.role==='assistant' && step?.responsePrompt && conversation.messages.findLast(m=>m.jobId===message.jobId && m.role==='assistant')===message ? {jobId:sourceJob.id,messageId:message.id,items:step.responseItems,label:step.responseLabel,title:step.name,sent:!!message.responseJobId,selected:message.responseSelected,notes:message.responseNotes,disabled:sourceJob.status!=='completed' || state.workflowRuns?.find(run=>run.id===sourceJob.workflowRunId)?.status!=='completed' || state.jobs.some(j=>j.conversationId===conversationId && activeStatuses.includes(j.status))} : null;
     const bubble = article.querySelector('.message-bubble'), content = richText(message.text, {cards:message.role === 'assistant',response});
     colorMentions(content,members,[...(state.skills || []),...(state.workflows || [])]);
     if(message.replyTo)bubble.insertAdjacentHTML('beforeend',quoteMarkup(message.replyTo));
@@ -142,12 +188,15 @@ export function insertMessages(state, conversationId) {
       bubble.insertAdjacentHTML('beforeend',renderAttachments(state,files));
       article.querySelectorAll('.answer-file img').forEach(img=>img.addEventListener('error',()=>{ img.parentElement.hidden=true; },{once:true}));
     }
-    if(message.role==='assistant'&&sourceJob?.memory?.references?.length&&conversation.messages.find(row=>row.jobId===message.jobId&&row.role==='assistant')===message){
-      bubble.insertAdjacentHTML('beforeend',`<details class="memory-recall"><summary>Recalled ${sourceJob.memory.references.length} past messages</summary>${sourceJob.memory.references.map(reference=>`<p><button type="button" class="text-button" data-conversation="${esc(reference.conversationId)}">${esc(reference.title||'Conversation')}</button><small>${esc(reference.author||reference.role)} · ${esc(reference.at?date(reference.at):'Saved history')}</small><blockquote>${esc(reference.text.slice(0,220))}</blockquote></p>`).join('')}</details>`);
-    }
     bubble.insertAdjacentHTML('beforeend',`<div class="message-footer"><time datetime="${esc(message.at)}">${esc(new Intl.DateTimeFormat(undefined, {hour:'numeric',minute:'2-digit'}).format(new Date(message.at)))}</time><button class="icon-button quote-message" ${sourceJob?.pendingSend ? 'disabled':''} data-quote="${esc(message.id)}" aria-label="Quote message" title="Quote message">${icon('chat')}</button><button class="icon-button copy-message" data-copy="${esc(message.id)}" aria-label="Copy message">${icon('copy')}</button></div>`);
-    container.append(article);
+    if(message.delivery)bubble.insertAdjacentHTML('beforeend',`<div class="message-delivery" role="status">${esc(message.delivery)} ${message.delivery==='Delivery uncertain'?`<button type="button" class="text-button" data-retry-delivery="${esc(message.requestId)}">Retry</button>`:'<span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>'}</div>`);
+    const row = previous || article;
+    if(previous)patchChatNode(previous,article);
+    row.chatSignature=rowSignature; retained.add(row);
+    if(row!==cursor)container.insertBefore(row,cursor);
+    cursor=row.nextElementSibling;
   }
+  for(const node of [...container.children])if(!retained.has(node))node.remove();
   container.classList.toggle('multiple-senders',authors.size > 1);
 }
 

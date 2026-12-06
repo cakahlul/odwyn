@@ -808,7 +808,7 @@ button[data-mention-link]:hover { text-decoration:underline; }
 }
 
 /* Character motion belongs to the avatars, not every control. */
-.agent-avatar,.message-avatar { transform-origin:50% 80%; animation:agent-breathe 6s ease-in-out infinite; }
+.agent-avatar,.message-avatar,.home-agent-avatar,.mascot { transform-origin:50% 80%; animation:agent-breathe 6s ease-in-out infinite; }
 .sidebar-agent-row:nth-child(2n) .agent-avatar { animation-delay:-2s; }
 .sidebar-agent-row:nth-child(3n) .agent-avatar { animation-delay:-4s; }
 .sidebar-agent[data-status=running] .agent-avatar,.working-avatar { animation:agent-thinking 1.8s ease-in-out infinite; }

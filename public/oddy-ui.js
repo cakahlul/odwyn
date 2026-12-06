@@ -1,3 +1,4 @@
+import {avatarSvg, defaults} from './profile.js';
 import {setupChatComposer} from './chat-composer.js';
 import { $, api, esc, icon, richText, activeStatuses, statusLabels, workspaceId } from './ui.js';
 
@@ -10,6 +11,7 @@ export function setupOddy(getScreen=()=>({})) {
   const dialog=document.createElement('dialog');dialog.id='oddy-dialog';dialog.className='oddy-panel';dialog.setAttribute('aria-labelledby','oddy-title');
   dialog.innerHTML=`<header class="oddy-header"><div class="oddy-heading"><h2 id="oddy-title">Oddy</h2><p id="oddy-context" class="oddy-context"></p></div><details class="oddy-menu" id="oddy-menu"><summary class="icon-button" aria-label="Oddy conversation options" title="Conversation options">${icon('menu')}</summary><div class="oddy-menu-items"><button type="button" id="oddy-new">New chat</button><button type="button" id="oddy-new-room">New room</button><label for="oddy-history">Chat history</label><select id="oddy-history" aria-label="Oddy chat history"></select><button type="button" id="oddy-clear" class="danger-button">Clear this chat</button></div></details><button type="button" class="icon-button" id="oddy-close" aria-label="Close Oddy">${icon('close')}</button></header>
     <div id="oddy-messages" class="oddy-messages" role="log" aria-label="Conversation with Oddy"></div>
+    <div id="oddy-working" class="oddy-working" role="status" hidden>${avatarSvg(defaults,'working-avatar')}<span>Oddy is working</span><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
     <div id="oddy-pending" class="oddy-pending" hidden></div>
     <p id="oddy-status" class="oddy-status" role="status"></p><a id="oddy-provider-settings" class="oddy-provider-settings" href="/?settings=provider&provider=oddy" hidden>Open Oddy AI settings</a>
     <form id="oddy-form" class="composer oddy-form"><label class="sr-only" for="oddy-prompt">Ask Oddy or answer its question</label><textarea id="oddy-prompt" rows="1" maxlength="20000" required aria-describedby="oddy-keyboard-hint" placeholder="Ask Oddy to do something…"></textarea><div class="composer-toolbar oddy-form-actions"><small id="oddy-keyboard-hint">Enter to send<span class="oddy-newline-hint"> · Shift+Enter for a new line</span></small><button type="button" class="text-button" id="oddy-stop" hidden>Stop</button><button type="submit" class="send-button" id="oddy-send" aria-label="Send to Oddy" title="Send message (Enter)" disabled>${icon('arrow-up')}</button></div></form>`;
@@ -65,6 +67,7 @@ export function setupOddy(getScreen=()=>({})) {
     attach.disabled=sending||uploading||busy;attach.title=busy?'Attach files to your next request after this task finishes.':'Attach files (up to 20 MB each)';
     $('#oddy-prompt').disabled=sending||pending?.type==='oddy-confirmation';
     $('#oddy-prompt').placeholder=pending?.type==='question'?'Your answer…':'Ask Oddy to do something…';
+    $('#oddy-working').hidden=job?.status!=='running'||!!pending;
     $('#oddy-stop').hidden=!busy;$('#oddy-stop').disabled=sending;
     $('#oddy-provider-settings').hidden=state.connected;
     box.querySelectorAll('button').forEach(button=>button.disabled=sending);

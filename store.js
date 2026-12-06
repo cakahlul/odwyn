@@ -298,7 +298,7 @@ export function createJob(state, input, recordMessage = true) {
   if(replyTo)job.replyTo=replyTo;
   if(input.clientCommand)job.command={...input.clientCommand,ordinal:input.commandOrdinal||0};
   conversation.lastAgentId = agent.id;
-  if (recordMessage) conversation.messages.push({ id: randomUUID(), agentId:agent.id, role: 'user', text: prompt, attachments, ...(replyTo?{replyTo}:{}), at: now, jobId: job.id });
+  if (recordMessage) conversation.messages.push({ id: randomUUID(), agentId:agent.id, role: 'user', text: prompt, attachments, ...(input.clientCommand?{requestId:input.clientCommand.requestId}:{}), ...(replyTo?{replyTo}:{}), at: now, jobId: job.id });
   state.jobs.unshift(job);
   return job;
 }

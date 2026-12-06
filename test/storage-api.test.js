@@ -9,7 +9,7 @@ import {createJob} from '../store.js';
 test('100,000 historical messages do not enter bootstrap or unrelated preference writes',async()=>{
  const directory=mkdtempSync(join(tmpdir(),'odwyn-storage-api-'));
  const codex=Object.assign(new EventEmitter(),{request:async()=>({account:null}),stop(){}});
- const app=createApp({directory,user:'owner',password:'test-password-long-enough',origin:'https://odwyn.test',codex,browser:{close:async()=>{}}});
+ let app=createApp({directory,user:'owner',password:'test-password-long-enough',origin:'https://odwyn.test',codex,browser:{close:async()=>{}}});
  const headers={authorization:'Basic '+Buffer.from('owner:test-password-long-enough').toString('base64'),origin:'https://odwyn.test','content-type':'application/json'};
  const request=(path,body)=>app.fetch(new Request('https://odwyn.test'+path,{headers,method:body?'PUT':'GET',...(body?{body:JSON.stringify(body)}:{})}));
  try{
@@ -29,12 +29,19 @@ test('100,000 historical messages do not enter bootstrap or unrelated preference
 
 test('durable message request IDs prevent duplicates and reject different content',async()=>{
  const directory=mkdtempSync(join(tmpdir(),'odwyn-idempotency-')),codex=Object.assign(new EventEmitter(),{request:async()=>({account:null}),stop(){}});
- const app=createApp({directory,user:'owner',password:'test-password-long-enough',origin:'https://odwyn.test',codex,browser:{close:async()=>{}}});
+ let app=createApp({directory,user:'owner',password:'test-password-long-enough',origin:'https://odwyn.test',codex,browser:{close:async()=>{}}});
  const headers={authorization:'Basic '+Buffer.from('owner:test-password-long-enough').toString('base64'),origin:'https://odwyn.test','content-type':'application/json'};
  const request=body=>app.fetch(new Request('https://odwyn.test/api/jobs',{method:'POST',headers,body:JSON.stringify(body)}));
  try{
   const body={prompt:'One accepted message',requestId:crypto.randomUUID()};const a=await request(body),b=await request(body);
   expect(a.status).toBe(201);expect(b.status).toBe(201);expect((await a.json()).id).toBe((await b.json()).id);expect(app.runtime.state.jobs).toHaveLength(1);
   expect((await request({...body,prompt:'Different content'})).status).toBe(400);
+  const conversation=app.runtime.state.conversations[0];
+  expect(conversation.messages.filter(message=>message.role==='user')).toHaveLength(1);
+  expect(conversation.messages[0].requestId).toBe(body.requestId);
+  await app.close();
+  app=createApp({directory,user:'owner',password:'test-password-long-enough',origin:'https://odwyn.test',codex,browser:{close:async()=>{}}});
+  expect((await request(body)).status).toBe(201);expect(app.runtime.state.jobs).toHaveLength(1);
+  expect(app.runtime.state.conversations[0].messages[0].requestId).toBe(body.requestId);
  }finally{await app.close();rmSync(directory,{recursive:true,force:true});}
 });

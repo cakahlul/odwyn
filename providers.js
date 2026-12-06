@@ -54,6 +54,11 @@ export class AIProvider extends EventEmitter {
       this.emit(event, ...args);
     });
   }
+  async prepare() {
+    if(this.config.type==='codex')await this.codex.start?.();
+    else if(this.config.type==='claude')await Promise.all([import('@anthropic-ai/claude-agent-sdk'),import('zod')]);
+    // API providers have no persistent process to start; CLI turns need their real prompt and tool policy.
+  }
   get key() { return JSON.stringify([this.config.type, this.config.model, this.config.type === 'openai' ? this.config.baseUrl : '']); }
   get child() { return this.config.type === 'codex' ? this.codex.child : this.token; }
   configure(config) { this.stop(); this.config = config; this.codex.model = config.model; this.codex.effort = config.effort; this.thread = null; this.usage = null; }

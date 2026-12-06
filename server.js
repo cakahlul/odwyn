@@ -572,7 +572,7 @@ export function createApp(options = {}) {
           return response({error:'Method not allowed.'},405);
         }
         if (pathname === '/api/rooms' && req.method === 'POST') {
-          const room = createRoom(store.state,await json(req)); runtime.changed(); return response(room,201);
+          const room = createRoom(store.state,await json(req)); runtime.changed(); void runtime.prepareRoom(room); return response(room,201);
         }
         const reportStart=pathname.match(/^\/api\/conversations\/([a-f0-9-]{36})\/report$/);
         if(reportStart){

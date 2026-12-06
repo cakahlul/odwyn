@@ -61,6 +61,17 @@ test('agent diagrams render visually, retain source/downloads, fit mobile, and i
       if(width===390||width===1440)await page.screenshot({path:`/tmp/odwyn-diagram-toolbar-${width}.png`});
     }
     await page.getByRole('button',{name:'Close diagram'}).click();await page.locator('.diagram-preview').waitFor({state:'detached'});
+    const sequenceBlock=page.locator('[data-message-id="sequence"] .diagram-block');
+    await sequenceBlock.evaluate(node=>{window.savedDiagram=node;node.querySelector('details').open=true;});
+    state.conversations[0].messages.find(row=>row.id==='sequence').text+='\n\nA new paragraph after the diagram.';app.runtime.changed();
+    await page.getByText('A new paragraph after the diagram.',{exact:true}).waitFor();
+    expect(await sequenceBlock.evaluate(node=>node===window.savedDiagram && node.querySelector('details').open && !!node.querySelector('.diagram-image'))).toBe(true);
+    await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.copiedBlock=text;}}}));
+    state.conversations[0].messages.find(row=>row.id==='code').text=fence('js','console.log("Updated code")')+'\n\nAfter the code.';app.runtime.changed();
+    await page.getByText('After the code.',{exact:true}).waitFor();
+    await page.locator('[data-message-id="code"]').getByRole('button',{name:'Copy block',exact:true}).click();
+    expect(await page.evaluate(()=>window.copiedBlock)).toBe('console.log("Updated code")\n');
+    expect(await page.locator('[data-message-id="code"] pre').count()).toBe(1);
     state.agents.push({id:'peer',customization:{...defaults,name:'Scout'},provider:{...state.provider}});state.conversations[0].kind='room';state.conversations[0].memberIds=[primary,'peer'];app.runtime.changed();
     await page.reload();await page.locator('.room-messages .diagram-image').first().waitFor();
     expect(await page.evaluate(()=>{try{document.querySelector('iframe[title="Diagram renderer"]').contentWindow.document;return false;}catch{return true;}})).toBe(true);

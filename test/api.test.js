@@ -74,9 +74,11 @@ test('API protects files and browser control, persists uploads and validates sch
     expect(discussion.status).toBe(201); const oldTurns = (await discussion.json()).jobs; expect(oldTurns).toHaveLength(2);
     expect((await request(`/api/rooms/${room.id}/messages`,'POST',{prompt:'@Missing invalid redirect'})).status).toBe(400);
     expect(oldTurns.every(j=>app.runtime.state.jobs.find(saved=>saved.id===j.id).status==='queued')).toBe(true);
-    expect((await request(`/api/rooms/${room.id}/messages`,'POST',{prompt:'New direction'})).status).toBe(201);
+    expect((await request(`/api/rooms/${room.id}/messages`,'POST',{prompt:'New direction'})).status).toBe(400);
+    expect(oldTurns.every(job=>app.runtime.state.jobs.find(saved=>saved.id===job.id).status==='queued')).toBe(true);
+    expect((await request(`/api/rooms/${room.id}/messages`,'POST',{prompt:'New direction',redirect:true})).status).toBe(201);
     expect(oldTurns.every(j=>app.runtime.state.jobs.find(saved=>saved.id===j.id).status==='cancelled')).toBe(true);
-    expect((await request('/api/jobs','POST',{conversationId:room.id,prompt:'Redirect through jobs API'})).status).toBe(201);
+    expect((await request('/api/jobs','POST',{conversationId:room.id,prompt:'Redirect through jobs API',redirect:true})).status).toBe(201);
     expect((await request(`/api/rooms/${room.id}`,'PATCH',{title:'Busy edit',memberIds:members})).status).toBe(400);
     expect((await request(`/api/rooms/${room.id}/cancel`,'POST',{})).status).toBe(200);
     app.runtime.takeover = false;

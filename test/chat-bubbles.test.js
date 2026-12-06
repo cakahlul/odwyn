@@ -29,6 +29,7 @@ test('private and group bubbles identify senders, color safe mentions, and fit m
   const artifacts=resolve(import.meta.dir,'../artifacts');mkdirSync(artifacts,{recursive:true});
   try {
     await page.goto(server.url.href+'#chat/private');await page.locator('#messages.private-messages').waitFor();
+    expect((await page.locator('#composer').boundingBox()).height).toBeLessThanOrEqual(68);
     const user=await page.locator('.message-user .message-bubble').first().boundingBox(),agent=await page.locator('.message-assistant .message-bubble').first().boundingBox();expect(user.x).toBeGreaterThan(agent.x);
     expect(await page.locator('.private-messages .message-meta').first().isVisible()).toBe(false);
     expect(await page.locator('.message-assistant').first().evaluate(node=>node.style.getPropertyValue('--agent-color'))).toBe('#73ad63');

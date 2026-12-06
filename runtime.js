@@ -286,6 +286,14 @@ export class Runtime {
     return {room,prompt,ids};
   }
 
+  prepareRoom(room) {
+    // Prepare transports only; never start a turn or send owner content speculatively.
+    return Promise.all(room.memberIds.map(async id=>{
+      try { await this.providers.get(id)?.prepare?.(); }
+      catch { /* Normal provider startup reports connection failures when a turn is requested. */ }
+    }));
+  }
+
   async messageRoom(id, input) {
     this.roomInput(id,input); // Invalid redirects must not stop useful work.
     this.roomMessages ||= new Map();
@@ -293,6 +301,7 @@ export class Runtime {
     const next = previous.catch(() => {}).then(async () => {
       this.roomInput(id,input);
       const discussion = findRoom(this.state,id).discussion;
+      if(this.state.jobs.some(job=>job.conversationId===id&&['queued','running','waiting','takeover','stopping'].includes(job.status)) && input.redirect!==true)throw new Error('Use Redirect discussion to interrupt current work.');
       const goal = discussion && discussion.status !== 'completed' ? discussion.goal : undefined;
       const stopped=this.cancelRoom(id);
       const jobs=this.submitRoom(id,input,goal);

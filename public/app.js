@@ -10,7 +10,7 @@ import {setupWorkspaceHomes} from './workspace-homes.js';
 import {setupWorkspaceSettings} from './workspace-settings.js';
 import { renderWorkflows, setupWorkflows } from './workflows-ui.js';
 import { $, esc, icon, hydrateIcons, api, isPendingRequest, toast, handleError, activeStatuses, date, workspaceUrl, workspaceId, storageKey, richText } from './ui.js';
-import { renderHome, renderAgentRoster, renderChat, insertMessages, quoteMarkup, colorMentions, renderRuns, renderRoutines, renderFiles, renderActivity, conversationHistory } from './views.js';
+import { renderHome, renderAgentRoster, renderChat, insertMessages, patchChatNode, quoteMarkup, colorMentions, renderRuns, renderRoutines, renderFiles, renderActivity, conversationHistory } from './views.js';
 import { setupBrowser, updateBrowser, setBrowserVisible } from './browser-ui.js';
 import { setupCustomization, applyProfile, openCustomization, fillWorkspaceAppearance, readWorkspaceAppearance } from './customize.js';
 import { defaults, agentColor, choices, ownerPreferenceKeys, avatarSvg, currencies, effortLevels } from './profile.js';
@@ -92,7 +92,13 @@ const drafts = new Map(JSON.parse(sessionStorage.getItem(storageKey('odwyn-draft
 const closedAgents = new Set(JSON.parse(localStorage.getItem(storageKey('odwyn-closed-agents')) || '[]'));
 const bubblePositions = JSON.parse(localStorage.getItem(storageKey('odwyn-bubble-positions')) || '{}');
 let transitionAgentId = null, drag = null, suppressBubbleClick = null;
-let renamingConversationId = null, pendingSend = null;
+let renamingConversationId = null, pendingSend = JSON.parse(sessionStorage.getItem(storageKey('odwyn-outbox')) || 'null'), failedDraft=JSON.parse(sessionStorage.getItem(storageKey('odwyn-rejected-draft')) || 'null'),recoveredConversationId=null;
+$('#restore-unsent').hidden=!failedDraft;
+if(pendingSend){pendingSend.delivery='Delivery uncertain';pendingSend.accepted=false;}
+function saveOutbox(){
+  if(pendingSend?.payload){const {job,...draft}=pendingSend;sessionStorage.setItem(storageKey('odwyn-outbox'),JSON.stringify(draft));}
+  else sessionStorage.removeItem(storageKey('odwyn-outbox'));
+}
 let editingRoomId = null, saveRoomStage = null, roomListSignature = '', roomMembersSignature = '';
 const roomRecipients = new Map();
 const quoteDrafts = new Map();
@@ -115,13 +121,29 @@ function selectState() {
   if (pendingSend?.answerRequestId) {
     const job = workspace.jobs.find(job=>job.id===pendingSend.job.id);
     if (!job || job.pending?.id !== pendingSend.answerRequestId) pendingSend = null;
-  } else if (pendingSend?.jobId && workspace.jobs.some(job=>job.id===pendingSend.jobId)) pendingSend = null;
-  if (pendingSend) {
+  } else if(pendingSend){
+    const accepted=workspace.jobs.find(job=>job.id===pendingSend.jobId || job.requestId===pendingSend.id);
+    if(accepted){
+      const draft=drafts.get(pendingSend.ownerAgentId);
+      if(draft?.conversationId===pendingSend.conversationId && draft.conversationId!==accepted.conversationId){draft.conversationId=accepted.conversationId;if(pendingSend.ownerAgentId===agentId)recoveredConversationId=accepted.conversationId;sessionStorage.setItem(storageKey('odwyn-drafts'),JSON.stringify([...drafts]));}
+      pendingSend.accepted=true;
+      pendingSend.job=accepted;pendingSend.jobId=accepted.id;
+      if(conversationId===pendingSend.conversationId && conversationId!==accepted.conversationId){
+        conversationId=accepted.conversationId;loadedScope='';refreshPending=true;
+        const thread=$('#view .conversation');if(thread)thread.dataset.conversationId=conversationId;
+        history.replaceState(null,'',`#chat/${conversationId}`);
+      }
+      pendingSend.conversationId=accepted.conversationId;
+      if(!busy && (conversationId!==accepted.conversationId || workspace.conversations.find(row=>row.id===accepted.conversationId)?.messagesLoaded))pendingSend=null;
+    }
+  }
+  saveOutbox();
+  if (pendingSend && (!pendingSend.accepted || workspace.conversations.find(row=>row.id===pendingSend.conversationId)?.messagesLoaded===false)) {
     const pending = pendingSend, existing = workspace.conversations.find(c=>c.id===pending.conversationId);
     const conversation = existing || {id:pending.conversationId,agentId:pending.agentId,title:pending.text.slice(0,70) || 'New conversation',createdAt:pending.at,messages:[]};
-    const message = {id:pending.id,role:'user',replyTo:pending.replyTo,agentId:pending.agentId,text:pending.text,attachments:pending.attachments,at:pending.at,jobId:pending.jobId || pending.job?.id || pending.id};
+    const message = {id:pending.id,requestId:pending.id,delivery:pending.delivery || (!pending.job ? 'Sending…' : null),role:'user',replyTo:pending.replyTo,agentId:pending.agentId,text:pending.text,attachments:pending.attachments,at:pending.at,jobId:pending.jobId || pending.job?.id || pending.id};
     const job = pending.job ? {...pending.job,pendingSend:true,...(pending.answerRequestId ? {pending:null,status:'sending',optimistic:true} : {})} : {id:pending.id,agentId:pending.agentId,conversationId:pending.conversationId,prompt:pending.text,attachments:pending.attachments,interactionMode:pending.interactionMode,status:'sending',createdAt:pending.at,events:[],files:[],toolCount:0,pendingSend:true,optimistic:true};
-    state.conversations = [ ...workspace.conversations.filter(c=>c.id!==conversation.id), {...conversation,messages:[...conversation.messages,message]} ];
+    state.conversations = [ ...workspace.conversations.filter(c=>c.id!==conversation.id), {...conversation,messagesLoaded:true,messages:[...conversation.messages,message]} ];
     state.jobs = [job,...workspace.jobs.filter(existing=>existing.id!==job.id)];
   }
 }
@@ -391,8 +413,7 @@ function closeAgent(id) {
 
 function saveDraft() {
   if (!agentId) return;
-  const pending = pendingSend && !pendingSend.jobId && !pendingSend.answerRequestId && pendingSend.ownerAgentId === agentId ? pendingSend : null;
-  drafts.set(agentId, { view, conversationId:pending ? pending.previousConversationId : conversationId, filter, replyTo:quoteDrafts.get(conversationId) || null, prompt:pending ? pending.draftPrompt : $('#prompt').value, height:pending ? pending.draftHeight : $('#prompt').style.height, attachments, mode:$('#interaction-mode').value, scroll:$('#view').scrollTop, mainScroll:$('#agent-workspace').scrollTop, paused:document.body.classList.contains('mascot-paused') });
+  drafts.set(agentId, { view, conversationId, filter, replyTo:quoteDrafts.get(conversationId) || null, prompt:$('#prompt').value, height:$('#prompt').style.height, attachments, mode:$('#interaction-mode').value, scroll:$('#view').scrollTop, mainScroll:$('#agent-workspace').scrollTop, paused:document.body.classList.contains('mascot-paused') });
   sessionStorage.setItem(storageKey('odwyn-drafts'),JSON.stringify([...drafts]));
 }
 addEventListener('pagehide',saveDraft);
@@ -452,6 +473,30 @@ function renderQuotePreview() {
   if(preview.innerHTML!==markup)preview.innerHTML=markup;
 }
 
+let followingLatest=true,readAnchor=null,observedMessages=null;
+const loadingMessages=new Set();
+function chatScrollAnchor(){
+  const feed=$('#view'),top=feed.getBoundingClientRect().top;
+  const row=[...feed.querySelectorAll('[data-message-id]')].find(node=>node.getBoundingClientRect().bottom>top);
+  return row ? {id:row.dataset.messageId,offset:row.getBoundingClientRect().top-top} : null;
+}
+$('#view').addEventListener('scroll',()=>{
+  const feed=$('#view');followingLatest=feed.scrollHeight-feed.scrollTop-feed.clientHeight<64;
+  if(followingLatest)$('#jump-latest').hidden=true;
+  readAnchor=chatScrollAnchor();
+},{passive:true});
+const transcriptResize=new ResizeObserver(()=>{
+  if(view!=='chat')return;
+  const feed=$('#view');
+  if(followingLatest)feed.scrollTop=feed.scrollHeight;
+  else if(readAnchor){
+    const row=[...feed.querySelectorAll('[data-message-id]')].find(node=>node.dataset.messageId===readAnchor.id);
+    if(row)feed.scrollTop+=row.getBoundingClientRect().top-feed.getBoundingClientRect().top-readAnchor.offset;
+  }
+  readAnchor=chatScrollAnchor();
+});
+$('#jump-latest').onclick=()=>{followingLatest=true;$('#view').scrollTop=$('#view').scrollHeight;$('#jump-latest').hidden=true;};
+
 function render() {
   if (!state) return;
   renderQuotePreview();
@@ -503,23 +548,44 @@ function render() {
   const nextSignature = view==='audit'?'audit':JSON.stringify({ view, conversationId, filter, customization:state.customization, owner:state.owner, mentions:[state.agents.map(a=>[a.id,a.customization]),state.skills,state.workflows.map(w=>w.command)], data: view === 'connections' ? state.connections : view === 'knowledge' ? state.knowledge : view === 'home' ? [workspace.conversations,workspace.jobs,workspace.agents.map(agent=>[agent.id,!!agent.runtime?.account]),$('#prompt').value,attachments] : view === 'chat' ? [conversation || state.conversations, state.jobs.filter(j => !conversation || j.conversationId === conversationId), !!state.runtime.account] : view === 'runs' ? state.jobs : view === 'routines' ? [state.schedules,state.jobs] : ['workflows','skills'].includes(view) ? [state.workflows,state.skills,state.workflowRuns,state.jobs] : state.files });
   if (signature !== nextSignature) {
     const nearBottom = $('#view').scrollHeight - $('#view').scrollTop - $('#view').clientHeight < 100;
-    const previousScroll = $('#view').scrollTop;
+    const previousScroll = $('#view').scrollTop, anchor=chatScrollAnchor();
+    const previousMessages = [...$('#messages')?.children || []].map(node=>[node.dataset.messageId,node.querySelector('.message-text')?.textContent]);
+    const sameThread = $('#view .conversation')?.dataset.conversationId===conversationId;
     const libraryFocus = document.activeElement?.dataset.librarySearch ? {key:document.activeElement.dataset.librarySearch,start:document.activeElement.selectionStart,end:document.activeElement.selectionEnd} : null;
     const homeFocus = view === 'home' && $('#view').contains(document.activeElement) ? document.activeElement.closest('[data-conversation],[data-agent]') : null;
     const disclosures=[...$('#view').querySelectorAll('[data-room-disclosure]')].map(node=>({key:node.dataset.roomDisclosure,open:node.open,focused:node.querySelector('summary')===document.activeElement}));
-    const focusedMessage=document.activeElement?.closest('[data-message-id]'),focusedLink=focusedMessage?.contains(document.activeElement)&&document.activeElement.closest('a[href]')?.getAttribute('href');
-    const pendingCards=[...document.querySelectorAll('#view .approval-card[data-request],#view form[data-room-owner]')].map(node=>({node,focus:node.contains(document.activeElement)?document.activeElement:null}));
-    $('#view').innerHTML = view === 'connections' ? renderConnections(state) : view === 'knowledge' ? renderKnowledge(state) : view === 'audit' ? renderAudit() : view === 'home' ? renderHome(workspace,{conversationId,hasDraft:!!$('#prompt').value.trim() || attachments.length > 0}) : view === 'chat' ? renderChat(state, conversationId) : view === 'runs' ? renderRuns(state,filter) : view === 'routines' ? renderRoutines(state,filter) : ['workflows','skills'].includes(view) ? renderWorkflows(state,view) : renderFiles(state);
-    for(const saved of disclosures){const node=$('#view').querySelector(`[data-room-disclosure="${CSS.escape(saved.key)}"]`);if(node){node.open=saved.open;if(saved.focused)node.querySelector('summary').focus({preventScroll:true});}}
+    const previousThread = $('#view .conversation');
+    const markup = view === 'connections' ? renderConnections(state) : view === 'knowledge' ? renderKnowledge(state) : view === 'audit' ? renderAudit() : view === 'home' ? renderHome(workspace,{conversationId,hasDraft:!!$('#prompt').value.trim() || attachments.length > 0}) : view === 'chat' ? renderChat(state, conversationId) : view === 'runs' ? renderRuns(state,filter) : view === 'routines' ? renderRoutines(state,filter) : ['workflows','skills'].includes(view) ? renderWorkflows(state,view) : renderFiles(state);
+    if(view==='chat' && previousThread?.dataset.conversationId===conversationId){
+      const template=document.createElement('template');template.innerHTML=markup;
+      patchChatNode(previousThread,template.content.firstElementChild);
+    }else $('#view').innerHTML=markup;
+    for(const saved of disclosures){const node=$('#view').querySelector(`[data-room-disclosure="${CSS.escape(saved.key)}"]`);if(node)node.open=saved.open;}
     if (libraryFocus) { const input=$('#view').querySelector(`[data-library-search="${libraryFocus.key}"]`); input?.focus({preventScroll:true}); if(input && libraryFocus.start!==null)input.setSelectionRange(libraryFocus.start,libraryFocus.end); }
     if (homeFocus) { const key = homeFocus.dataset.conversation ? 'conversation' : 'agent'; $('#view').querySelector(`[data-${key}="${CSS.escape(homeFocus.dataset[key])}"]`)?.focus({preventScroll:true}); }
-    for(const {node,focus} of pendingCards){const selector=node.dataset.request?`[data-request="${CSS.escape(node.dataset.request)}"]`:`form[data-room-owner="${CSS.escape(node.dataset.roomOwner)}"][data-proposal="${CSS.escape(node.dataset.proposal)}"]`;const next=$('#view').querySelector(selector);if(next){next.replaceWith(node);focus?.focus({preventScroll:true});}}
-    if (view === 'chat') insertMessages(state,conversationId);
-    if(focusedMessage&&focusedLink)$('#messages')?.querySelector(`[data-message-id="${CSS.escape(focusedMessage.dataset.messageId)}"] a[href="${CSS.escape(focusedLink)}"]`)?.focus({preventScroll:true});
+    if (view === 'chat') {
+      insertMessages(state,conversationId);
+      const messages=$('#messages');
+      if(messages!==observedMessages){transcriptResize.disconnect();if(messages)transcriptResize.observe(messages);observedMessages=messages;}
+    }
     updateBrowser(state);
-    $('#view').scrollTop = view !== 'home' && nearBottom ? $('#view').scrollHeight : previousScroll;
+    if(view==='chat'){
+      const feed=$('#view'),row=anchor && [...feed.querySelectorAll('[data-message-id]')].find(node=>node.dataset.messageId===anchor.id);
+      followingLatest=!sameThread || nearBottom;
+      if(followingLatest){feed.scrollTop=feed.scrollHeight;$('#jump-latest').hidden=true;}
+      else {
+        if(row)feed.scrollTop+=row.getBoundingClientRect().top-feed.getBoundingClientRect().top-anchor.offset;
+        else feed.scrollTop=previousScroll;
+        const changed=previousMessages.some(([id,text])=>{const node=[...$('#messages').children].find(node=>node.dataset.messageId===id);return node && node.querySelector('.message-text')?.textContent!==text;});
+        const appended=$('#messages').lastElementChild?.dataset.messageId!==previousMessages.at(-1)?.[0];
+        if(changed || appended)$('#jump-latest').hidden=false;
+      }
+    }else $('#view').scrollTop=previousScroll;
+    readAnchor=chatScrollAnchor();
     signature = nextSignature;
   } else updateBrowser(state);
+  const pageButton=$('[data-load-messages]');
+  if(pageButton){pageButton.disabled=loadingMessages.has(conversationId);pageButton.textContent=pageButton.disabled?'Loading earlier messages…':'Load earlier messages';}
   updateMemoryStatus();
   updatePendingStops();
   renderActivity(state,conversationId);
@@ -545,11 +611,14 @@ document.addEventListener('request-state-changed',updatePendingStops);
 function updateComposerSend(){
   if(!state)return;
   const disabled=state.jobs.some(job=>job.conversationId===conversationId&&activeStatuses.includes(job.status)),room=currentRoom();
-  $('#send-button').disabled=busy||!!pendingSend||disabled&&!room||!$('#prompt').value.trim()&&!attachments.length;
-  $('#send-button').title=disabled?room?'Stop current discussion and send this direction':'Finish or stop the active run before a follow-up.':'Send message (Enter)';
+  const hasDraft=!!$('#prompt').value.trim()||!!attachments.length;
+  $('#send-button').disabled=busy||!!pendingSend||disabled||!hasDraft;
+  $('#send-button').title=disabled?room?'Use Redirect discussion to interrupt current work.':'Finish or stop the active run before a follow-up.':'Send message (Enter)';
+  $('#redirect-room').hidden=!room||!disabled||!hasDraft;
+  $('#redirect-room').disabled=busy||!!pendingSend||!hasDraft;
 }
 
-let eventEpoch=null,eventSequence=-1;
+let eventEpoch=null,eventSequence=-1,workspaceEpoch=null;
 const streamedMessages=new Map();
 function acceptStreamEvent(event){
   const value=JSON.parse(event.data);
@@ -575,20 +644,26 @@ function refresh() {
       const response = await fetch(workspaceUrl(`/api/state?${query}`), {signal:AbortSignal.timeout(10_000)});
       if (response.status === 204) return;
       if (!response.ok) throw new Error('Connection lost. Reload to sign in.');
-      const next=await response.json();if(requestedEpoch&&requestedEpoch!==eventEpoch){refreshPending=true;return;}loadedScope=scope;
-      if(scope!==`${view}:${conversationId||''}`)refreshPending=true;
+      const next=await response.json();if(workspace && requestedEpoch===eventEpoch && workspaceEpoch===eventEpoch && next.scope===workspace.scope && next.revision<workspace.revision){refreshPending=true;return;}if(requestedEpoch&&requestedEpoch!==eventEpoch){refreshPending=true;return;}loadedScope=scope;
+      if(scope!==`${view}:${conversationId||''}`){refreshPending=true;return;}
       for(const conversation of next.conversations){
         const previous=workspace?.conversations.find(row=>row.id===conversation.id);
         if(conversation.messagesLoaded&&previous?.id===conversationId&&previous.messagesLoaded){
           const current=new Map(conversation.messages.map(message=>[message.id,message]));
           const older=previous.messages.filter(message=>!current.has(message.id)&&Date.parse(message.at)<=Date.parse(conversation.messages[0]?.at||''));
           conversation.messages=[...older,...conversation.messages];if(older.length)conversation.messagesCursor=previous.messagesCursor;
+          const jobIds=new Set(older.map(message=>message.jobId)),jobs=workspace.jobs.filter(job=>jobIds.has(job.id));
+          const fileIds=new Set([...older.flatMap(message=>message.attachments||[]),...jobs.flatMap(job=>job.files||[])]);
+          const retained={jobs,files:workspace.files.filter(file=>fileIds.has(file.id))};
+          for(const collection of ['jobs','files']){
+            const known=new Set(next[collection].map(row=>row.id));next[collection].push(...retained[collection].filter(row=>!known.has(row.id)));
+          }
         }
       }
       for(const [id,change] of streamedMessages){
         if(change.revision>next.revision)applyStreamedMessage(next,change);else streamedMessages.delete(id);
       }
-      workspace = next;
+      workspace = next;workspaceEpoch=eventEpoch;
       if (agentId === 'minimized') agentId = null;
       else if (agentId !== null && !workspace.agents.some(a => a.id === agentId) || !state && agentId === null && localStorage.getItem(storageKey('odwyn-agent')) !== 'minimized') agentId = workspace.agents[0].id;
       selectState(); render();
@@ -976,30 +1051,62 @@ $('#file-input').onchange = async () => {
   await attachFiles(Array.from($('#file-input').files));
   $('#file-input').value = '';
 };
-$('#composer').onsubmit = async event => {
-  event.preventDefault(); const draftPrompt = $('#prompt').value, draftHeight = $('#prompt').style.height, prompt = draftPrompt.trim();
-  if ((!prompt && !attachments.length) || busy || $('#send-button').disabled) return;
-  const room = currentRoom(), previousConversationId = conversationId, interactionMode = $('#interaction-mode').value;
-  const recipient = room ? $('#reply-agent').value : agentId;
-  const replyTo=quoteDrafts.get(conversationId);
-  busy = true; $('#send-button').disabled = true;
-  $('#prompt').readOnly = true; $('#composer').setAttribute('aria-busy','true'); $('#composer-status').textContent = 'Sending…';
-  $('#prompt').value = ''; $('#prompt').style.height = '';
-  pendingSend = {ownerAgentId:agentId,previousConversationId,draftPrompt,draftHeight,replyTo,id:crypto.randomUUID(),conversationId:conversationId || crypto.randomUUID(),agentId:recipient === 'all' ? agentId : recipient,text:prompt,attachments:attachments.map(file=>file.id),interactionMode,at:new Date().toISOString()};
-  conversationId = pendingSend.conversationId; selectState(); signature = ''; render();
-  $('#view').scrollTo({top:$('#view').scrollHeight,behavior:'instant'});
-  try {
-    const result = await api(room ? `/api/rooms/${room.id}/messages` : '/api/jobs', { requestId:pendingSend.id,prompt, replyToMessageId:replyTo?.messageId, replyToSelectedText:replyTo?.selectedText, attachments:pendingSend.attachments, agentId:recipient, conversationId:previousConversationId, interactionMode });
-    const job = room ? result.jobs[0] : result;
-    pendingSend.job = job; pendingSend.jobId = job.id; pendingSend.conversationId = room?.id || job.conversationId; conversationId = pendingSend.conversationId;
-    quoteDrafts.delete(previousConversationId);
-    $('#prompt').value = ''; $('#prompt').style.height = ''; attachments = []; $('#attachments').replaceChildren();
-    if (room) { roomRecipients.delete(room.id); $('#reply-agent').value = 'all'; }
-    selectState(); navigate('chat',conversationId); void refresh();
-  } catch (error) { pendingSend = null; conversationId = previousConversationId; $('#prompt').value = draftPrompt; $('#prompt').style.height = draftHeight; selectState(); handleError(error); } finally {
-    busy = false; $('#prompt').readOnly = false; $('#composer').setAttribute('aria-busy','false'); $('#composer-status').textContent = ''; render();
+function restoreUnsentDraft(pending){
+  if(agentId!==pending.ownerAgentId || ![pending.conversationId,pending.previousConversationId].includes(conversationId) || $('#prompt').value || attachments.length || quoteDrafts.has(conversationId))return false;
+  conversationId=pending.previousConversationId;
+  $('#prompt').value=pending.draftPrompt;$('#prompt').style.height=pending.draftHeight;
+  attachments=pending.draftAttachments;$('#interaction-mode').value=pending.interactionMode;
+  if(pending.replyTo)quoteDrafts.set(conversationId,pending.replyTo);
+  if(pending.roomId){roomRecipients.set(pending.roomId,pending.recipient);$('#reply-agent').value=pending.recipient;}
+  renderAttachments();return true;
+}
+async function deliverMessage(pending){
+  busy=true;pending.delivery='';$('#composer').setAttribute('aria-busy','true');$('#composer-status').textContent='Sending…';saveOutbox();render();
+  try{
+    const response=await fetch(workspaceUrl(pending.path),{method:'POST',headers:{'content-type':'application/json'},body:pending.payload,signal:AbortSignal.timeout(15_000)});
+    const result=await response.json();
+    if(!response.ok){const error=new Error(result.error||'Message rejected.');error.status=response.status;throw error;}
+    const job=pending.roomId?result.jobs[0]:result;
+    pending.job=job;pending.jobId=job.id;
+    if(conversationId===pending.conversationId){
+      conversationId=job.conversationId;
+      const thread=$('#view .conversation');if(thread)thread.dataset.conversationId=conversationId;
+      history.replaceState(null,'',`#chat/${conversationId}`);
+    }
+    pending.conversationId=job.conversationId;
+    void refresh();
+  }catch(error){
+    if(!pending.accepted){
+      if(error.status>=400 && error.status<500 && error.status!==408){
+        if(pendingSend===pending)pendingSend=null;
+        if(!restoreUnsentDraft(pending)){failedDraft=pending;sessionStorage.setItem(storageKey('odwyn-rejected-draft'),JSON.stringify(pending));}
+        handleError(error);
+      }else pending.delivery='Delivery uncertain';
+    }
+  }finally{
+    busy=false;$('#composer').setAttribute('aria-busy','false');$('#composer-status').textContent='';
+    selectState();saveOutbox();render();
+    $('#restore-unsent').hidden=!failedDraft;
   }
-};
+}
+function sendChat(redirect=false){
+  const draftPrompt=$('#prompt').value,draftHeight=$('#prompt').style.height,prompt=draftPrompt.trim();
+  if((!prompt&&!attachments.length)||busy||pendingSend)return;
+  const room=currentRoom(),active=state.jobs.some(job=>job.conversationId===conversationId&&activeStatuses.includes(job.status));
+  if(active && (!room || !redirect))return;
+  const previousConversationId=conversationId,interactionMode=$('#interaction-mode').value,recipient=room?$('#reply-agent').value:agentId,replyTo=quoteDrafts.get(conversationId);
+  const id=crypto.randomUUID();
+  const payload=JSON.stringify({requestId:id,prompt,replyToMessageId:replyTo?.messageId,replyToSelectedText:replyTo?.selectedText,attachments:attachments.map(file=>file.id),agentId:recipient,conversationId:previousConversationId,interactionMode,...(redirect?{redirect:true}:{})});
+  pendingSend={ownerAgentId:agentId,previousConversationId,draftPrompt,draftHeight,draftAttachments:attachments,recipient,replyTo,id,conversationId:conversationId||crypto.randomUUID(),agentId:recipient==='all'?agentId:recipient,text:prompt,attachments:attachments.map(file=>file.id),interactionMode,at:new Date().toISOString(),payload,path:room?`/api/rooms/${room.id}/messages`:'/api/jobs',roomId:room?.id};
+  quoteDrafts.delete(previousConversationId);attachments=[];renderAttachments();
+  $('#prompt').value='';$('#prompt').style.height='';
+  if(room){roomRecipients.delete(room.id);$('#reply-agent').value='all';}
+  conversationId=pendingSend.conversationId;followingLatest=true;selectState();signature='';
+  void deliverMessage(pendingSend);
+}
+$('#composer').onsubmit=event=>{event.preventDefault();sendChat();};
+$('#redirect-room').onclick=()=>sendChat(true);
+$('#restore-unsent').onclick=()=>{if(failedDraft && restoreUnsentDraft(failedDraft)){failedDraft=null;sessionStorage.removeItem(storageKey('odwyn-rejected-draft'));$('#restore-unsent').hidden=true;selectState();signature='';render();}else toast('Send or clear your current draft before restoring the unsent message.');};
 $('#prompt').onkeydown = event => {
   if(event.isComposing||event.keyCode===229)return;
   if (event.key === 'Enter' && event.altKey) { event.preventDefault(); promptMention()?.click(); }
@@ -1151,12 +1258,13 @@ document.addEventListener('click', event => {
       if(page.nextCursor){target.dataset.loadConversations=page.nextCursor;target.disabled=false;target.textContent='Load more conversations';}else target.remove();
     }).catch(error=>{target.disabled=false;target.textContent='Load more conversations';handleError(error);});return;
   }
+  if(target.dataset.retryDelivery){if(pendingSend?.id===target.dataset.retryDelivery&&!busy)void deliverMessage(pendingSend);return;}
   if(target.hasAttribute('data-load-messages')){
-    if(target.disabled)return;target.disabled=true;target.textContent='Loading earlier messages…';
-    const conversation=workspace.conversations.find(row=>row.id===conversationId);
+    if(target.disabled||loadingMessages.has(conversationId))return;target.disabled=true;target.textContent='Loading earlier messages…';
+    const conversation=workspace.conversations.find(row=>row.id===conversationId);loadingMessages.add(conversation.id);
     void api(`/api/conversations/${encodeURIComponent(conversation.id)}/messages?before=${encodeURIComponent(conversation.messagesCursor)}`,undefined,'GET').then(page=>{
-      const known=new Set(conversation.messages.map(message=>message.id));conversation.messages=[...page.messages.filter(message=>!known.has(message.id)),...conversation.messages];conversation.messagesCursor=page.nextCursor;for(const collection of ['jobs','files']){const known=new Set(workspace[collection].map(row=>row.id));workspace[collection].push(...(page[collection]||[]).filter(row=>!known.has(row.id)));}selectState();signature='';render();
-    }).catch(error=>{target.disabled=false;target.textContent='Load earlier messages';handleError(error);});return;
+      const current=workspace.conversations.find(row=>row.id===conversation.id);if(!current)return;const known=new Set(current.messages.map(message=>message.id));current.messages=[...page.messages.filter(message=>!known.has(message.id)),...current.messages];current.messagesCursor=page.nextCursor;loadingMessages.delete(conversation.id);for(const collection of ['jobs','files']){const known=new Set(workspace[collection].map(row=>row.id));workspace[collection].push(...(page[collection]||[]).filter(row=>!known.has(row.id)));}selectState();signature='';render();
+    }).catch(error=>{handleError(error);}).finally(()=>{loadingMessages.delete(conversation.id);const button=$('[data-load-messages]');if(button&&conversationId===conversation.id){button.disabled=false;button.textContent='Load earlier messages';}});return;
   }
   if (target.hasAttribute('data-show-activity')) { setBrowserVisible(true,{activity:true}); $('#activity-tab').click(); $('#activity-tab').focus(); return; }
   if (target.dataset.roomAgent) { $('#room-header').close(); const room = currentRoom(); void switchAgent(target.dataset.roomAgent,{sharedChat:room.id,keepDraft:true}).then(()=>openAgentProvider()); return; }
@@ -1240,9 +1348,20 @@ document.addEventListener('keydown', event => {
 
 new ResizeObserver(() => {
   const feed = $('#view');
-  const atBottom = feed.scrollHeight-feed.scrollTop-feed.clientHeight<100;
-  if (view === 'chat' && conversationId && atBottom) feed.scrollTo({top:feed.scrollHeight,behavior:'instant'});
+  if (view === 'chat' && conversationId && followingLatest) feed.scrollTo({top:feed.scrollHeight,behavior:'instant'});
 }).observe($('#composer-area'));
+
+if(window.visualViewport){
+  const fitKeyboard=()=>{
+    const viewport=window.visualViewport,typing=document.activeElement?.matches('#prompt,#view textarea,#view input');
+    const keyboard=innerWidth<=760 && typing && viewport.scale===1 && innerHeight-viewport.height>100;
+    if(keyboard){document.documentElement.style.setProperty('--chat-viewport-height',`${viewport.height}px`);document.documentElement.style.setProperty('--chat-viewport-top',`${viewport.offsetTop}px`);}
+    else{document.documentElement.style.removeProperty('--chat-viewport-height');document.documentElement.style.removeProperty('--chat-viewport-top');}
+  };
+  visualViewport.addEventListener('resize',fitKeyboard);visualViewport.addEventListener('scroll',fitKeyboard);
+  document.addEventListener('focusin',fitKeyboard);document.addEventListener('focusout',()=>requestAnimationFrame(fitKeyboard));
+  fitKeyboard();
+}
 
 $('#view').innerHTML = '<div class="loading-state" role="status"><img src="/mark.svg" width="48" height="48" alt=""><p>Making room for your day…</p></div>';
 setupRoomWork(()=>workspace,currentRoom,refresh,id=>navigate('chat',id));
@@ -1253,7 +1372,7 @@ if(['home','chat','audit','runs','routines','files','workflows','skills','connec
 await refresh();
 if (state && agentId) { restoreDraft(); signature = ''; render(); }
 
-if (['home','chat','audit','runs','routines','files','workflows','skills','connections','knowledge'].includes(initial[0]) && (agentId || ['home','audit'].includes(initial[0]))) { view = initial[0]; conversationId = initial[0] === 'home' ? conversationId : initial[1] || null; signature = ''; render(); }
+if (['home','chat','audit','runs','routines','files','workflows','skills','connections','knowledge'].includes(initial[0]) && (agentId || ['home','audit'].includes(initial[0]))) { view = initial[0]; conversationId = initial[0] === 'home' ? conversationId : initial[1] || (initial[0]==='chat'?recoveredConversationId:null) || null; if(recoveredConversationId && initial[0]==='chat' && !initial[1])history.replaceState(null,'',`#chat/${conversationId}`); signature = ''; render(); }
 if (!initial[0] && state) { view = 'home'; signature = ''; render(); }
 if (state && agentId && !state.customization) await openSettings(true);
 else if (state && agentId && !workspace.globalProvider.configured) await openSettings();
