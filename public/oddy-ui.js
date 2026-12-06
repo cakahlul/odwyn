@@ -14,7 +14,7 @@ export function setupOddy(getScreen=()=>({})) {
     <p id="oddy-status" class="oddy-status" role="status"></p><a id="oddy-provider-settings" class="oddy-provider-settings" href="/?settings=provider&provider=oddy" hidden>Open Oddy AI settings</a>
     <form id="oddy-form" class="composer oddy-form"><label class="sr-only" for="oddy-prompt">Ask Oddy or answer its question</label><textarea id="oddy-prompt" rows="1" maxlength="20000" required aria-describedby="oddy-keyboard-hint" placeholder="Ask Oddy to do something…"></textarea><div class="composer-toolbar oddy-form-actions"><small id="oddy-keyboard-hint">Enter to send<span class="oddy-newline-hint"> · Shift+Enter for a new line</span></small><button type="button" class="text-button" id="oddy-stop" hidden>Stop</button><button type="submit" class="send-button" id="oddy-send" aria-label="Send to Oddy" title="Send message (Enter)" disabled>${icon('arrow-up')}</button></div></form>`;
   $('#conversation-menu').append(launcher);document.body.append(dialog);
-  let state=null,timer=null,loading=false,sending=false,messageKey='',pendingKey='',errorMessage='',uploading=false,attachments=[],stateVersion=0;
+  let state=null,retry=null,loading=false,sending=false,messageKey='',pendingKey='',errorMessage='',uploading=false,attachments=[],stateVersion=0;
   const context=$('#oddy-context');let historyKey='';
   const uploads=document.createElement('div');uploads.id='oddy-attachments';uploads.className='oddy-attachments';$('#oddy-prompt').before(uploads);
   const fileInput=document.createElement('input');fileInput.type='file';fileInput.multiple=true;fileInput.hidden=true;fileInput.id='oddy-file-input';
@@ -71,11 +71,21 @@ export function setupOddy(getScreen=()=>({})) {
     $('#oddy-provider-settings').hidden=state.connected;
     box.querySelectorAll('button').forEach(button=>button.disabled=sending);
   }
+  const contextObserver=new MutationObserver(()=>{if(state&&dialog.open)draw();});
+  contextObserver.observe($('#workspace-current-name'),{childList:true,subtree:true,characterData:true});
+  contextObserver.observe($('#settings-dialog'),{attributes:true,subtree:true,attributeFilter:['aria-current']});
+  let updates=null,refreshPending=false;
+  function connect(){
+    updates?.close();updates=new EventSource('/api/oddy/events');
+    updates.onmessage=()=>{if(document.hidden)return;if(loading)refreshPending=true;else void refresh();};
+    updates.onerror=()=>{$('#oddy-status').textContent='Reconnecting…';};
+  }
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&dialog.open)void refresh();});
   async function refresh(){
-    if(loading)return;loading=true;clearTimeout(timer);const version=stateVersion;
+    if(loading)return;loading=true;clearTimeout(retry);const version=stateVersion;
     try{const next=await request('/api/oddy');if(version!==stateVersion)return;if(next.job?.id!==state?.job?.id||next.job?.pending?.id!==state?.job?.pending?.id)errorMessage='';state=next;draw();}
-    catch(error){$('#oddy-status').textContent=error.message;}
-    finally{loading=false;if(dialog.open)timer=setTimeout(refresh,1200);}
+    catch(error){$('#oddy-status').textContent=error.message;if(dialog.open)retry=setTimeout(refresh,1000);}
+    finally{loading=false;if(refreshPending&&dialog.open){refreshPending=false;void refresh();}}
   }
   async function act(path,body){
     if(sending)return;stateVersion++;errorMessage='';sending=true;if(state)draw();
@@ -83,9 +93,9 @@ export function setupOddy(getScreen=()=>({})) {
     catch(error){errorMessage=error.message;$('#oddy-status').textContent=errorMessage;return false;}
     finally{stateVersion++;sending=false;if(state)draw();}
   }
-  launcher.onclick=()=>{if(dialog.open){dialog.close();return;}if(document.querySelector('dialog:modal'))dialog.showModal();else dialog.show();launcher.setAttribute('aria-expanded','true');if(state)draw();else $('#oddy-status').textContent='Connecting to Oddy…';void refresh();$('#oddy-prompt').focus();};
+  launcher.onclick=()=>{if(dialog.open){dialog.close();return;}if(document.querySelector('dialog:modal'))dialog.showModal();else dialog.show();launcher.setAttribute('aria-expanded','true');if(state)draw();else $('#oddy-status').textContent='Connecting to Oddy…';connect();void refresh();$('#oddy-prompt').focus();};
   $('#oddy-close').onclick=()=>dialog.close();
-  dialog.addEventListener('close',()=>{clearTimeout(timer);launcher.setAttribute('aria-expanded','false');(launcher.closest('[popover]:not(:popover-open)') ? $('#conversation-menu-open') : launcher).focus();});
+  dialog.addEventListener('close',()=>{updates?.close();updates=null;clearTimeout(retry);launcher.setAttribute('aria-expanded','false');(launcher.closest('[popover]:not(:popover-open)') ? $('#conversation-menu-open') : launcher).focus();});
   $('#oddy-form').onsubmit=async event=>{
     event.preventDefault();const prompt=$('#oddy-prompt').value.trim();if((!prompt&&!attachments.length)||$('#oddy-send').disabled)return;
     const job=state?.job,pending=job?.pending;

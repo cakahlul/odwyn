@@ -530,9 +530,10 @@ function updateComposerSend(){
   $('#send-button').title=disabled?room?'Stop current discussion and send this direction':'Finish or stop the active run before a follow-up.':'Send message (Enter)';
 }
 
-let refreshing = null;
+let refreshing = null, refreshPending = false, refreshRetry;
 function refresh() {
   if (refreshing) return refreshing;
+  clearTimeout(refreshRetry);
   refreshing = (async () => {
     try {
       const response = await fetch(workspaceUrl(`/api/state${state ? `?revision=${state.revision}` : ''}`), {signal:AbortSignal.timeout(10_000)});
@@ -542,8 +543,8 @@ function refresh() {
       if (agentId === 'minimized') agentId = null;
       else if (agentId !== null && !workspace.agents.some(a => a.id === agentId) || !state && agentId === null && localStorage.getItem(storageKey('odwyn-agent')) !== 'minimized') agentId = workspace.agents[0].id;
       selectState(); render();
-    } catch (error) { $('#connection-label').textContent = 'Reconnecting…'; $('.connection').classList.remove('connected'); if (!state) handleError(error); }
-    finally { refreshing = null; }
+    } catch (error) { $('#connection-label').textContent = 'Reconnecting…'; $('.connection').classList.remove('connected'); if (!state) handleError(error); refreshRetry = setTimeout(() => void refresh(), 1000); }
+    finally { refreshing = null; if (refreshPending) { refreshPending = false; void refresh(); } }
   })();
   return refreshing;
 }
@@ -594,7 +595,17 @@ function updateScheduleRepeat() {
 }
 $('#schedule-interval').onchange=updateScheduleRepeat;
 $('#schedule-repeat-unit').onchange=updateScheduleRepeat;
-let providerOddy=false, oddyProviderState=null, providerSelection=0;
+let providerOddy=false, oddyProviderState=null, providerSelection=0, oddyProviderUpdates=null;
+function watchOddyProvider(){
+  oddyProviderUpdates?.close();oddyProviderUpdates=null;
+  if(!providerOddy||!$('#settings-dialog').open)return;
+  const selection=providerSelection;
+  oddyProviderUpdates=new EventSource('/api/oddy/events');
+  oddyProviderUpdates.onmessage=()=>{void api('/api/oddy/provider',undefined,'GET').then(value=>{
+    if(selection===providerSelection&&providerOddy&&$('#settings-dialog').open){oddyProviderState=value;updateAccount();}
+  }).catch(()=>{});};
+}
+$('#settings-dialog').addEventListener('close',()=>{oddyProviderUpdates?.close();oddyProviderUpdates=null;});
 const selectedProvider=()=>providerOddy?oddyProviderState.provider:providerGlobal?workspace.globalProvider:state.provider;
 const selectedConnection=()=>providerOddy?oddyProviderState.runtime:providerGlobal?workspace.globalRuntime:state.runtime;
 async function providerApi(path,body,method){
@@ -609,7 +620,7 @@ $('#settings-provider-target').onchange=async()=>{
   try{
     if(oddy)oddyProviderState=await api('/api/oddy/provider',undefined,'GET');
     if(selection!==providerSelection)return;
-    providerOddy=oddy;
+    providerOddy=oddy;watchOddyProvider();
     $('#oddy-provider-inherit-row').hidden=!oddy;
     $('#oddy-provider-inherit').checked=!!oddyProviderState?.inherit;
     $('#provider-editor').hidden=false;fillProvider(selectedProvider());oddyProviderSource();
@@ -678,7 +689,7 @@ function openSettings(onboarding = false) {
   workspaceSetup = onboarding === true;
   $('#settings-title').textContent = workspaceSetup ? 'Set up your workspace' : 'Odwyn settings';
   $('#preferences-form > .form-footer button.primary-button').innerHTML = workspaceSetup ? `Continue to first agent${icon('arrow-up-right')}` : `Save${icon('check')}`;
-  providerGlobal = true; providerAdding = false; providerOddy=false; providerSelection++; $('#preferences-form > .form-footer button.primary-button').disabled=false; $('#settings-provider-target').value='workspace'; $('#oddy-provider-inherit-row').hidden=true;
+  providerGlobal = true; providerAdding = false; providerOddy=false; providerSelection++; watchOddyProvider(); $('#preferences-form > .form-footer button.primary-button').disabled=false; $('#settings-provider-target').value='workspace'; $('#oddy-provider-inherit-row').hidden=true;
   $('#settings-provider-editor').append($('#provider-editor'));
   $('#provider-editor').hidden = false;
   $('#provider-form').querySelectorAll('input,select').forEach(field => field.disabled = false);
@@ -1165,10 +1176,16 @@ if(state && new URLSearchParams(location.search).get('settings')==='provider'){
   openSettings();document.querySelector('[data-settings-section="provider"]').click();
   if(new URLSearchParams(location.search).get('provider')==='oddy'){$('#settings-provider-target').value='oddy';void $('#settings-provider-target').onchange();}
 }
-setInterval(() => { if (!document.hidden) {
-  void refresh();
-  if(providerOddy&&$('#settings-dialog').open)void api('/api/oddy/provider',undefined,'GET').then(value=>{if(providerOddy){oddyProviderState=value;updateAccount();}}).catch(()=>{});
-} }, 1000);
+const updates = new EventSource(workspaceUrl('/api/events'));
+updates.onmessage = () => {
+  if (document.hidden) return;
+  if (refreshing) refreshPending = true;
+  else void refresh();
+};
+updates.onerror = () => { $('#connection-label').textContent = 'Reconnecting…'; $('.connection').classList.remove('connected'); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
+window.addEventListener('pagehide', event => { if (event.persisted) updates.close(); });
+window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 
 setupConnections(()=>workspace,refresh);
 setupWorkflows(()=>workspace,()=>agentId,job=>navigate('chat',job.conversationId),refresh,()=>{signature='';render();});

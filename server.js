@@ -63,6 +63,39 @@ export function createApp(options = {}) {
     },
   });
   runtime = new Runtime({store,codex,browser,desktop,workspace,workspaceId:options.workspaceId,model:store.state.provider.model});
+  // shortcut: reuse full state snapshots; push deltas when large histories make refreshes costly.
+  const eventClients = new Set();
+  runtime.onChange = () => { for (const client of eventClients) client.update(); };
+  function events(req, server) {
+    if (req.headers.get('sec-fetch-site') === 'cross-site' || req.headers.has('origin') && !allowedOrigin(req.headers.get('origin'), origin)) return response({error:'Request origin rejected.'},403);
+    server?.timeout?.(req, 0);
+    let cleanup;
+    const body = new ReadableStream({
+      start(controller) {
+        let timer, heartbeat, closed = false;
+        const encoder = new TextEncoder();
+        const send = text => {
+          if (closed) return;
+          if (controller.desiredSize <= 0) { cleanup(); return; }
+          controller.enqueue(encoder.encode(text));
+        };
+        const client = {update() {
+          if (!timer && !closed) timer = setTimeout(() => { timer = null; send(`data: ${runtime.revision}\n\n`); }, 50);
+        }, close: () => cleanup()};
+        cleanup = (closeController = true) => {
+          if (closed) return;
+          closed = true; clearTimeout(timer); clearInterval(heartbeat);
+          eventClients.delete(client); req.signal.removeEventListener('abort', cleanup); if (closeController) controller.close();
+        };
+        eventClients.add(client); req.signal.addEventListener('abort', cleanup, {once:true});
+        heartbeat = setInterval(() => send(': heartbeat\n\n'), 15000);
+        send(`retry: 1000\ndata: ${runtime.revision}\n\n`);
+        if (req.signal.aborted) cleanup();
+      },
+      cancel() { cleanup(false); },
+    });
+    return new Response(body, {headers:{...headers,'content-type':'text/event-stream','x-accel-buffering':'no'}});
+  }
   const reports=createConversationReports({state:store.state,redact:text=>store.credentials.redact(text),createProvider:(agent,reportWorkspace)=>new AIProvider({config:{...agent.provider},home,workspace:reportWorkspace,isolated:!!options.workspaceId&&!options.oddyHome,...options.providerOptions})});
   const connectionLogins=new Map();
   const connectionRedirect=mcpOAuthOrigin.origin+'/api/connections/oauth/callback'+(options.workspaceId?'?workspace='+encodeURIComponent(options.workspaceId):'');
@@ -291,6 +324,10 @@ export function createApp(options = {}) {
           return response(desktop.exchange(await json(req,1_510_000)));
         }
         if(!options.workspaceId && pathname.startsWith('/api/oddy')){
+          if(pathname==='/api/oddy/events' && req.method==='GET'){
+            await openOddy();
+            return oddyApp.fetch(new Request(origin+'/api/events',req),server);
+          }
           if(pathname==='/api/oddy/provider'){
             const assistant=await openOddy();
             if(req.method==='PUT'){
@@ -462,6 +499,7 @@ export function createApp(options = {}) {
         if(pathname==='/api/audit'&&req.method==='GET')return response(store.audit.list(url.searchParams));
         const auditMatch=pathname.match(/^\/api\/audit\/([a-f0-9-]{36})$/);
         if(auditMatch&&req.method==='GET')return response(store.audit.detail(auditMatch[1],url.searchParams));
+        if (pathname === '/api/events' && req.method === 'GET') return events(req,server);
         if (pathname === '/api/state' && req.method === 'GET') {
           if (url.searchParams.get('revision') === String(runtime.revision)) return new Response(null, { status: 204, headers });
           // ponytail: a JSON state row suits one owner; use indexed tables when history gets large.
@@ -718,7 +756,7 @@ export function createApp(options = {}) {
         return new Response(Bun.file(join(root, 'public', files[pathname])), { headers });
       } catch (error) { let message='Something went wrong. Try again.';try{message=store.credentials.redact(error.message||message);}catch{}return response({error:message},400); }
     },
-    async close() { if(oddyApp)await oddyApp.close(); await workspaceWrites; for (const child of homes.values()) if (child !== app) await child.close(); clearInterval(accountTimer); await reports.close(); await runtime.close(); for (const provider of runtime.providers.values()) provider.stop(); await browser.close(); store.close(); },
+    async close() { for (const client of eventClients) client.close(); if(oddyApp)await oddyApp.close(); await workspaceWrites; for (const child of homes.values()) if (child !== app) await child.close(); clearInterval(accountTimer); await reports.close(); await runtime.close(); for (const provider of runtime.providers.values()) provider.stop(); await browser.close(); store.close(); },
   };
   const accountTimer = setInterval(() => { for (const agent of store.state.agents) if (agent.provider.configured || agent === store.state.agents[0]) void runtime.refreshAccount(agent.id); }, 30_000); accountTimer.unref();
   void runtime.refreshAccount();

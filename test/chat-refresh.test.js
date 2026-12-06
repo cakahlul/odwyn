@@ -109,3 +109,29 @@ test('question answers appear immediately, prevent duplicate submits, and restor
     expect(await page.locator('.answer-form').count()).toBe(0);
   }finally{release();await browser.close();await app.close();server.stop(true);rmSync(directory,{recursive:true,force:true});}
 },20_000);
+
+test('SSE updates streamed text without idle workspace polling',async()=>{
+  const directory=mkdtempSync(join(tmpdir(),'odwyn-sse-chat-'));let app;
+  const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:(req,srv)=>app.fetch(req,srv)});
+  const codex=Object.assign(new EventEmitter(),{stop(){},request:async method=>method==='account/read'?{account:{type:'chatgpt'}}:method.startsWith('thread/')?{thread:{id:'stream-thread'}}:{turn:{id:'stream-turn'}}});
+  app=createApp({directory,user:'owner',password:'test-password-long-enough',origin:server.url.origin,codex,browser:{close:async()=>{}}});
+  app.runtime.state.customization={...defaults};app.runtime.state.globalProvider.configured=true;await app.runtime.refreshAccount();
+  const job=app.runtime.submit({prompt:'Stream a response'});await app.runtime.drain();
+  const browser=await chromium.launch(),page=await newPageWithoutTutorials(browser,{httpCredentials:{username:'owner',password:'test-password-long-enough'}});
+  let reads=0;page.on('request',req=>{if(new URL(req.url()).pathname==='/api/state')reads++;});
+  try{
+    const events=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/events');
+    await page.goto(server.url.href+'#chat/'+job.conversationId);
+    await events;
+    await page.waitForTimeout(300);const idleReads=reads;
+    await page.waitForTimeout(1300);expect(reads).toBe(idleReads);
+    codex.emit('notification',{method:'item/agentMessage/delta',params:{threadId:job.threadId,turnId:job.turnId,itemId:'stream-item',delta:'Live streamed text'}});
+    await page.locator('.message-assistant').filter({hasText:'Live streamed text'}).waitFor({timeout:800});
+    codex.emit('notification',{method:'item/agentMessage/delta',params:{threadId:job.threadId,turnId:job.turnId,itemId:'stream-item',delta:' continues'}});
+    await page.locator('.message-assistant').filter({hasText:'Live streamed text continues'}).waitFor({timeout:800});
+    await page.context().setOffline(true);
+    codex.emit('notification',{method:'item/agentMessage/delta',params:{threadId:job.threadId,turnId:job.turnId,itemId:'stream-item',delta:' after reconnect'}});
+    await page.waitForTimeout(100);await page.context().setOffline(false);
+    await page.locator('.message-assistant').filter({hasText:'Live streamed text continues after reconnect'}).waitFor({timeout:5000});
+  }finally{await browser.close();await app.close();await server.stop(true);rmSync(directory,{recursive:true,force:true});}
+},10000);

@@ -105,7 +105,7 @@ export class Runtime {
     });
   }
 
-  changed() { if (this.closed) return; syncRoomWorkflowStatus(this);this.revision++; this.store.save(); }
+  changed() { if (this.closed) return; syncRoomWorkflowStatus(this);this.revision++; this.store.save(); this.onChange?.(); }
   event(job, label, detail = '') {
     try{label=this.store.credentials.redact(label);detail=this.store.credentials.redact(detail);}catch{label='Credential broker unavailable';detail='Restore the owner credential key before resuming.';}
     job.events.push({ id: randomUUID(), at: new Date().toISOString(), label, detail });
@@ -515,6 +515,7 @@ export class Runtime {
       let message = conversation.messages.find(m => m.providerItemId === params.itemId && m.jobId===job.id && m.role==='assistant');
       if (!message) { message = { id:randomUUID(),providerItemId:params.itemId, agentId:job.agentId, role: 'assistant', text: '', at: new Date().toISOString(), jobId: job.id }; conversation.messages.push(message); }
       message.text += params.delta;
+      this.revision++; this.onChange?.();
       if (!this.saveTimer) this.saveTimer = setTimeout(() => { this.saveTimer = null; this.changed(); }, 200);
     }
     if (method === 'item/completed' && params.item?.type === 'agentMessage') {
