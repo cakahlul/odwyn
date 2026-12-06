@@ -1,0 +1,11 @@
+{
+  "name": "odwyn-desktop",
+  "private": true,
+  "scripts": {
+    "dev": "bun ./node_modules/@tauri-apps/cli/tauri.js dev --no-dev-server",
+    "build": "bun ./node_modules/@tauri-apps/cli/tauri.js build --bundles app"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0"
+  }
+}

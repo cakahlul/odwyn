@@ -1,0 +1,134 @@
+/* Odwyn's Linen and Graphite palettes from public/profile.js. */
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#f4f2ee, #12141a);
+  --surface: light-dark(#fff, #191c24);
+  --ink: light-dark(#18181b, #f3f4f8);
+  --muted: light-dark(#52525b, #b6bcc8);
+  --line: light-dark(#dfd9cf, #2a2f3d);
+  --accent: light-dark(#b33e20, #f79479);
+  --accent-ink: light-dark(#fff, #26140f);
+  --glow: light-dark(#f5c7b2, #60372f);
+  --shadow-ink: light-dark(#1c1b18, #06070a);
+  --danger: light-dark(#b91c1c, #f87171);
+
+  font: 15px/1.5 Inter, -apple-system, BlinkMacSystemFont, "Plus Jakarta Sans", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+* { box-sizing: border-box; }
+body {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  margin: 0;
+  padding: clamp(16px, 3vw, 36px);
+}
+p { margin: 0; }
+
+.sign-in {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  width: min(100%, 1040px);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow: 0 22px 55px -38px color-mix(in srgb, var(--shadow-ink) 45%, transparent);
+}
+.brand {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  padding: 40px 24px;
+  border-inline-end: 1px solid var(--line);
+  background: radial-gradient(ellipse at 50% 43%, var(--glow), transparent 65%), var(--paper);
+  text-align: center;
+}
+.mascot {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  width: clamp(184px, 27vw, 304px);
+  aspect-ratio: 1;
+}
+.mascot::before, .mascot::after {
+  content: "";
+  position: absolute;
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  border-radius: 50%;
+  z-index: -1;
+}
+.mascot::before { inset: 9%; }
+.mascot::after { inset: 0; opacity: .52; }
+.mascot img {
+  width: 68%;
+  height: auto;
+  transform: rotate(-9deg);
+  filter: drop-shadow(0 15px 18px color-mix(in srgb, #34221b 24%, transparent));
+}
+.wordmark {
+  margin-top: 12px;
+  font-size: clamp(36px, 5vw, 64px);
+  letter-spacing: -.065em;
+  line-height: 1.04;
+  font-weight: 750;
+}
+.wordmark span { color: var(--accent); }
+.tagline { margin-top: 8px; color: var(--muted); }
+
+.sign-in-panel {
+  display: grid;
+  align-items: center;
+  padding: clamp(28px, 5vw, 72px);
+}
+form { width: min(100%, 340px); margin-inline: auto; }
+h1 {
+  margin: 0 0 26px;
+  font-size: clamp(30px, 3.5vw, 39px);
+  letter-spacing: -.04em;
+  line-height: 1.12;
+  font-weight: 650;
+}
+.field + .field { margin-top: 15px; }
+label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
+input, button { min-height: 44px; width: 100%; border-radius: 12px; font: inherit; }
+input {
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--line) 84%, var(--ink));
+  color: var(--ink);
+  background: color-mix(in srgb, var(--paper) 44%, var(--surface));
+}
+#address {
+  font: 13px/1.5 "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, monospace;
+}
+button {
+  margin-top: 22px;
+  padding: 8px 20px;
+  border: 1px solid transparent;
+  background: var(--accent);
+  color: var(--accent-ink);
+  cursor: pointer;
+  font-weight: 650;
+}
+button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--ink)); }
+button:disabled { opacity: .65; cursor: wait; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#hint, #status, #error { color: var(--muted); font-size: 12px; }
+#hint { margin-top: 6px; }
+#status:not(:empty), #error:not(:empty) { margin-top: 10px; }
+#error { color: var(--danger); overflow-wrap: anywhere; }
+
+@media (max-width: 620px) {
+  .sign-in { grid-template-columns: minmax(0, 1fr); }
+  .brand {
+    padding: 24px;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--line);
+  }
+  .mascot { width: 112px; }
+  .tagline { margin-top: 5px; }
+}

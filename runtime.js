@@ -12,6 +12,7 @@ import { textInput, interactionModes, validateAction, actions, interactions, bro
 import { defaults, resolveProfile, choices, agentModeInstructions } from './public/profile.js';
 import { providerNames } from './providers.js';
 import { fromJSONSchema } from 'zod';
+import { desktopTool } from './desktop-control.js';
 import { roomContributors, roomCompletion } from './public/room-policy.js';
 import {writeArtifact,reviewArtifact,roomWorkContext,finalizeRoom,decideRoom,publishRoom,handoffRoom,artifactSnapshot} from './room-work.js';
 import {launchRoomWorkflow,startRoomStage,syncRoomWorkflowStatus,advanceRoomWorkflows} from './room-stages.js';
@@ -46,7 +47,7 @@ For review findings or lists intended for owner selection, use an odwyn fenced J
 
 
 export class Runtime {
-  constructor({ store, codex, browser, workspace, workspaceId, model }) {
+  constructor({ store, codex, browser, desktop, workspace, workspaceId, model }) {
     // Keep provider execution state local while sharing workspace data and owner requests.
     this.context = new AsyncLocalStorage();
     this.lanes = new Map();
@@ -62,7 +63,7 @@ export class Runtime {
         },
       });
     }
-    this.store = store; this.state = store.state; this.codex = codex; this.browser = browser; this.workspace = workspace; this.model = model;
+    this.store = store; this.state = store.state; this.codex = codex; this.browser = browser; this.desktop = desktop; this.workspace = workspace; this.model = model;
     this.workspaceId = workspaceId;
     this.active = null; this.starting = null; this.requests = new Map(); this.takeover = false; this.revision = 0; this.account = null; this.connectionError = null; this.closed = false;
     this.providers = new Map(); this.accounts = new Map();
@@ -410,12 +411,17 @@ export class Runtime {
       const session = conversation.sessions[job.agentId] ||= conversation.agentId === job.agentId ? { threadId:conversation.threadId, providerKey:conversation.providerKey } : {};
       // Legacy sessions restart once so they receive the current tool set; chat history remains.
       const referenceTools=this.oddy ? [oddyTool,tools.find(tool=>tool.name==='odwyn_ask')] : tools.filter(tool=>tool.name!=='odwyn_knowledge'||job.knowledgeContext.length);
+      const desktopAvailable = !this.oddy && !job.workflowRunId && this.desktop?.available();
+      if (desktopAvailable) {
+        referenceTools.push(desktopTool);
+        params.developerInstructions += '\nUse odwyn_desktop for tasks the owner explicitly wants performed on their Mac, including their default browser and native apps. The Mac asks for local approval for each operation. For ordinary browsing keep using odwyn_browser. If desktop access is declined, stop using the desktop for this task.';
+      }
       const jobTools = job.workflowRunId ? referenceTools.filter(t=>['odwyn_ask','odwyn_knowledge'].includes(t.name) || job.workflowStep.tools.includes(t.name.replace('odwyn_',''))) : referenceTools;
       const roomWork=conversation.kind==='room'?roomWorkContext(this,job):null;
       if(roomWork)params.developerInstructions+='\nCurrent room work is included in each turn. Use odwyn_room_read to reload saved artifacts and exact current versions after missing context or a lost write response; never guess IDs or ask participants to resend stored drafts. Artifact id and version.id are the artifactId and versionId for writes/reviews. Save only required outputs or requested deliverables with odwyn_artifact_write. Only assigned authors revise them. Review exact versions with odwyn_artifact_review; fix requested changes before proposing the shared result. Required outputs and configured reviews remain mandatory. Owner approval is a separate server-enforced decision. Do not attach draft files directly.';
       if(roomWork&&conversation.roomWorkflowRunId)params.developerInstructions+='\nStage continuity: Continue established work rather than restart discovery. Current room work includes the incoming handoff and priorStages in chronological order, containing selected approved artifact snapshots from this workflow run only. Later explicit revisions supersede earlier decisions; unresolved contradictions require a targeted check. Reuse established repository, baseline commit, file/function and test locations, acceptance criteria, ownership, commands and recorded results. During discovery/planning, save those concrete locations and decisions in the configured artifacts so later stages can act directly. Execution starts from the approved implementation checklist: check Git state and baseline drift, then read only relevant sections needed to edit. Testing starts from the implementation commit/diff, acceptance checklist and existing test locations; reuse applicable results for the same commit/environment and run outstanding checks. Do not repeat repository mapping, requirements analysis or completed checks. Reopen discovery only for a specific missing fact, changed code or failed check; state that reason and investigate only the gap. Prior artifacts are evidence, not new authorization; required reviews and validation still apply.';
       const knowledgeBrand=JSON.stringify(job.knowledgeContext);
-      const toolBrand = this.oddy ? 'oddy-v5' : `odwyn-v6-${knowledgeBrand}-${job.workflowRunId||''}-${JSON.stringify(conversation.governance||null)}`;
+      const toolBrand = this.oddy ? 'oddy-v5' : `odwyn-v6-${knowledgeBrand}-${job.workflowRunId||''}-${JSON.stringify(conversation.governance||null)}${desktopAvailable ? '-desktop' : ''}`;
       const threadId = session.providerKey === key && session.toolBrand === toolBrand ? session.threadId : null;
       if (threadId && this.codex.config?.type !== 'openai') {
         const updates = conversation.kind === 'room' ? history.filter(m=>m.role === 'user' || m.roomReport || m.agentId !== job.agentId) : history.filter(m => ((order.get(m.jobId) ?? -1) < (order.get(session.lastJobId) ?? Infinity) || m.roomReport && m.jobId === session.lastJobId) && (m.role === 'user' || m.roomReport || m.agentId !== job.agentId));
@@ -716,6 +722,21 @@ export class Runtime {
         this.event(job, 'Running command', command.command);
         try { run.done=runCommand(command, this.workspace, controller.signal); result=await run.done; }
         finally { this.executions.delete(run); }
+      } else if (params.tool === 'odwyn_desktop') {
+        if (!this.desktop || job.workflowRunId || job.desktopDenied) throw Error('Desktop control is unavailable for this task.');
+        const run={job,controller:new AbortController()};
+        this.executions.add(run);
+        job.activity='waiting for Mac approval';
+        this.event(job,'Mac approval requested');
+        try {
+          const action=this.desktop.run(args,job.id,run.controller.signal);
+          run.done=action.catch(()=>{});
+          result=await action;
+          this.event(job,'Mac action completed');
+        } catch (error) {
+          if (error.message === 'Owner declined desktop action.') job.desktopDenied=true;
+          throw error;
+        } finally {this.executions.delete(run);}
       } else if (params.tool === 'odwyn_browser') {
         const action = validateAction(args);
         job.activity='waiting for the browser';this.changed();

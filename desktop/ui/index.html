@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in to Odwyn</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="launcher.js" defer></script>
+</head>
+<body>
+  <main class="sign-in">
+    <div class="brand">
+      <div class="mascot" aria-hidden="true">
+        <img src="mark.svg" alt="" width="176" height="176">
+      </div>
+      <p class="wordmark">Odwyn<span>.</span></p>
+      <p class="tagline">Help with the oddly specific.</p>
+    </div>
+    <div class="sign-in-panel">
+      <form autocomplete="off">
+        <h1>Sign in</h1>
+        <div class="field">
+          <label for="address">Server URL</label>
+          <input id="address" type="url" value="http://127.0.0.1:4317" autocomplete="off"
+            spellcheck="false" aria-describedby="hint" required>
+          <p id="hint">Use HTTPS for a remote server.</p>
+        </div>
+        <div class="field">
+          <label for="username">Username</label>
+          <input id="username" type="text" autocapitalize="none" spellcheck="false" required>
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" type="password" required>
+        </div>
+        <button type="submit">Sign in</button>
+        <p id="status" role="status"></p>
+        <p id="error" role="alert"></p>
+      </form>
+    </div>
+  </main>
+</body>
+</html>

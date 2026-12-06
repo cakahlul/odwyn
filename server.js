@@ -11,6 +11,7 @@ import { validateWorkflow, validateSkill, importSkill } from './workflows.js';
 import { validateProfile, defaults, profileTextLimit, ownerPreferenceKeys, currencies, validateAppearance } from './public/profile.js';
 import { fetchImage } from './proxy.js';
 import { imageMime } from './files.js';
+import { createDesktopControl } from './desktop-control.js';
 import {createConversationReports,reportHtml} from './conversation-reports.js';
 import {validateConnection,publicConnection,connectionSecrets,executeConnection,mcpOAuthProvider} from './connections.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -24,6 +25,7 @@ const headers = {
 };
 
 export function createApp(options = {}) {
+  const desktop = options.desktop || createDesktopControl();
   const directory = resolve(options.directory || (process.env.ODWYN_DATA_DIR ?? process.env.SIDEKICK_DATA_DIR) || join(root, 'data'));
   const user = options.user || (process.env.ODWYN_USER ?? process.env.SIDEKICK_USER);
   const password = options.password || (process.env.ODWYN_PASSWORD ?? process.env.SIDEKICK_PASSWORD);
@@ -59,7 +61,7 @@ export function createApp(options = {}) {
       store.state.files.push(file);runtime.changed();
     },
   });
-  runtime = new Runtime({store,codex,browser,workspace,workspaceId:options.workspaceId,model:store.state.provider.model});
+  runtime = new Runtime({store,codex,browser,desktop,workspace,workspaceId:options.workspaceId,model:store.state.provider.model});
   const reports=createConversationReports({state:store.state,redact:text=>store.credentials.redact(text),createProvider:(agent,reportWorkspace)=>new AIProvider({config:{...agent.provider},home,workspace:reportWorkspace,isolated:!!options.workspaceId&&!options.oddyHome,...options.providerOptions})});
   const connectionLogins=new Map();
   const connectionRedirect=mcpOAuthOrigin.origin+'/api/connections/oauth/callback'+(options.workspaceId?'?workspace='+encodeURIComponent(options.workspaceId):'');
@@ -252,7 +254,7 @@ export function createApp(options = {}) {
     }
   }
   function openHome(row) {
-    const child = createApp({...options,browser:undefined,codex:undefined,directory:join(directory,'workspaces',row.id),workspaceId:row.id,
+    const child = createApp({...options,desktop,browser:undefined,codex:undefined,directory:join(directory,'workspaces',row.id),workspaceId:row.id,
       checkSettings,settingsChanged:(source,kinds)=>settingsChanged(kinds,source)});
     homes.set(row.id,child); return child;
   }
@@ -284,6 +286,9 @@ export function createApp(options = {}) {
         if (rateLimited('writes', 120)) return response({ error: 'Too many requests. Try again shortly.' }, 429);
       }
       try {
+        if (!options.workspaceId && pathname === '/api/desktop' && req.method === 'POST') {
+          return response(desktop.exchange(await json(req,1_510_000)));
+        }
         if(!options.workspaceId && pathname.startsWith('/api/oddy')){
           if(pathname==='/api/oddy/provider'){
             const assistant=await openOddy();

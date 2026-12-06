@@ -1,0 +1,36 @@
+{
+  "productName": "Odwyn Desktop",
+  "version": "0.1.0",
+  "identifier": "app.odwyn.desktop",
+  "build": { "frontendDist": "../ui" },
+  "bundle": {
+    "active": true,
+    "icon": ["icons/icon.png", "icons/icon.icns"],
+    "macOS": { "signingIdentity": "-" }
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "desktop",
+        "create": false,
+        "title": "Odwyn",
+        "width": 1140,
+        "height": 760,
+        "center": true,
+        "minWidth": 650,
+        "minHeight": 500
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src ipc: http://ipc.localhost",
+      "capabilities": [
+        {
+          "identifier": "launcher",
+          "webviews": ["launcher"],
+          "permissions": ["allow-connect"]
+        }
+      ]
+    }
+  }
+}

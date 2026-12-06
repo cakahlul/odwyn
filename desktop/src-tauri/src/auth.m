@@ -1,0 +1,124 @@
+#import <WebKit/WebKit.h>
+#import <objc/runtime.h>
+
+typedef void (*OdwynSignInResult)(void *, const char *);
+
+@interface OdwynAuth : NSObject <WKNavigationDelegate>
+@property(nonatomic, weak) id<WKNavigationDelegate> downstream;
+@property(nonatomic, strong) NSURL *server;
+@property(nonatomic, strong) NSURLCredential *credential;
+@property(nonatomic, strong) WKNavigation *signInNavigation;
+@property(nonatomic) OdwynSignInResult result;
+@property(nonatomic) void *context;
+@property(nonatomic) BOOL suppliedCredential;
+@end
+
+@implementation OdwynAuth
+
+- (void)finish:(NSString *)error {
+    if (!self.result) return;
+    OdwynSignInResult result = self.result;
+    self.result = NULL;
+    self.credential = nil;
+    self.signInNavigation = nil;
+    result(self.context, error.UTF8String);
+}
+
+- (void)dealloc {
+    if (_result) _result(_context, "Connection closed.");
+}
+
+- (BOOL)respondsToSelector:(SEL)selector {
+    return [super respondsToSelector:selector] || [self.downstream respondsToSelector:selector];
+}
+
+- (id)forwardingTargetForSelector:(SEL)selector {
+    if ([self.downstream respondsToSelector:selector]) return self.downstream;
+    return [super forwardingTargetForSelector:selector];
+}
+
+- (void)webView:(WKWebView *)webView
+    didReceiveAuthenticationChallenge:(NSURLAuthenticationChallenge *)challenge
+    completionHandler:(void (^)(NSURLSessionAuthChallengeDisposition, NSURLCredential *))complete {
+    NSURLProtectionSpace *space = challenge.protectionSpace;
+    if (![space.authenticationMethod isEqualToString:NSURLAuthenticationMethodHTTPBasic]) {
+        complete(NSURLSessionAuthChallengePerformDefaultHandling, nil);
+        return;
+    }
+
+    NSInteger port = self.server.port ? self.server.port.integerValue
+        : [self.server.scheme isEqualToString:@"https"] ? 443 : 80;
+    NSString *host = [self.server.host stringByTrimmingCharactersInSet:
+        [NSCharacterSet characterSetWithCharactersInString:@"[]"]];
+    if (space.isProxy || ![space.realm isEqualToString:@"Odwyn"]
+        || [space.host caseInsensitiveCompare:host] != NSOrderedSame
+        || ![space.protocol isEqualToString:self.server.scheme] || space.port != port) {
+        complete(NSURLSessionAuthChallengeCancelAuthenticationChallenge, nil);
+        [self finish:@"The server did not request Odwyn credentials."];
+        return;
+    }
+    if (challenge.previousFailureCount || !self.credential) {
+        complete(NSURLSessionAuthChallengeCancelAuthenticationChallenge, nil);
+        [self finish:@"Username or password was rejected."];
+        return;
+    }
+
+    self.suppliedCredential = YES;
+    complete(NSURLSessionAuthChallengeUseCredential, self.credential);
+}
+
+- (void)webView:(WKWebView *)webView
+    decidePolicyForNavigationResponse:(WKNavigationResponse *)navigationResponse
+    decisionHandler:(void (^)(WKNavigationResponsePolicy))decide {
+    NSURLResponse *response = navigationResponse.response;
+    if (self.result && navigationResponse.isForMainFrame && [response isKindOfClass:NSHTTPURLResponse.class]) {
+        NSInteger status = ((NSHTTPURLResponse *)response).statusCode;
+        if (status >= 400) {
+            decide(WKNavigationResponsePolicyCancel);
+            [self finish:status == 401 ? @"Username or password was rejected."
+                : [NSString stringWithFormat:@"Odwyn returned HTTP %ld.", (long)status]];
+            return;
+        }
+    }
+    if ([self.downstream respondsToSelector:_cmd]) {
+        [self.downstream webView:webView decidePolicyForNavigationResponse:navigationResponse decisionHandler:decide];
+    } else {
+        decide(WKNavigationResponsePolicyAllow);
+    }
+}
+
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+    if ([self.downstream respondsToSelector:_cmd]) {
+        [self.downstream webView:webView didFinishNavigation:navigation];
+    }
+    if (navigation == self.signInNavigation) {
+        [self finish:self.suppliedCredential ? nil : @"The server did not request Odwyn credentials."];
+    }
+}
+
+- (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    if (navigation == self.signInNavigation) [self finish:error.localizedDescription];
+}
+
+- (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    if (navigation == self.signInNavigation) [self finish:error.localizedDescription];
+}
+@end
+
+void odwyn_install_auth(void *handle, const char *address, const char *username,
+    const char *password, void *context, OdwynSignInResult result) {
+    WKWebView *webView = (__bridge WKWebView *)handle;
+    OdwynAuth *auth = [OdwynAuth new];
+    auth.downstream = webView.navigationDelegate;
+    auth.server = [NSURL URLWithString:[NSString stringWithUTF8String:address]];
+    auth.credential = [NSURLCredential credentialWithUser:[NSString stringWithUTF8String:username]
+        password:[NSString stringWithUTF8String:password] persistence:NSURLCredentialPersistenceForSession];
+    auth.context = context;
+    auth.result = result;
+    static char association;
+    objc_setAssociatedObject(webView, &association, auth, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    webView.navigationDelegate = auth;
+    auth.signInNavigation = [webView loadRequest:[NSURLRequest requestWithURL:auth.server
+        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20]];
+    if (!auth.signInNavigation) [auth finish:@"Could not start the connection."];
+}
