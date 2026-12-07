@@ -541,6 +541,14 @@ export function createApp(options = {}) {
         const auditMatch=pathname.match(/^\/api\/audit\/([a-f0-9-]{36})$/);
         if(auditMatch&&req.method==='GET')return response(store.audit.detail(auditMatch[1],url.searchParams));
         if (pathname === '/api/events' && req.method === 'GET') return events(req,server);
+        if(pathname==='/api/tutorials'){
+          if(req.method==='GET')return response(store.state.tutorials||{});
+          if(req.method==='PUT'){
+            const input=await json(req,100_000);
+            if(!Array.isArray(input.seen)||input.seen.length>200||input.seen.some(id=>typeof id!=='string'||id.length>100))throw Error('Invalid tutorial progress.');
+            store.state.tutorials={hidden:input.hidden===true,seen:[...new Set(input.seen)]};runtime.changed();return response({ok:true});
+          }
+        }
         if(pathname==='/api/settings'&&req.method==='GET')return response({preferences:store.state.preferences,currency:store.state.currency,timeZone:store.state.timeZone,appearance:store.state.appearance,owner:store.state.owner,memory:store.memory.status()});
         if(pathname==='/api/conversations'&&req.method==='GET'){
           const result=workspaceView(store,runtime,logins,globalConnection().id,{before:url.searchParams.get('before'),limit:Number(url.searchParams.get('limit')||50),query:url.searchParams.get('q')||'',agentId:url.searchParams.get('agentId')});

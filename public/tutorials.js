@@ -1,4 +1,4 @@
-import {$,storageKey} from './ui.js';
+import {$,storageKey,api} from './ui.js';
 
 // Tutorials explain live controls; they never submit forms or change permissions.
 const guides = {
@@ -36,8 +36,8 @@ export function setupTutorials() {
  const key=storageKey('odwyn-tutorials');let saved;
  try{saved=JSON.parse(localStorage.getItem(key)||'{}');}catch{}
  let preferences={hidden:saved?.hidden===true,seen:Array.isArray(saved?.seen)?saved.seen.filter(id=>typeof id==='string'):[]};
- let main='home',ready=false,context=null,active=null,index=0,previousFocus=null,frame=0;
- const persist=()=>{try{localStorage.setItem(key,JSON.stringify(preferences));return true;}catch{$('#tutorial-settings-status').textContent='Tutorial preferences could not be saved. Allow browser storage to keep them after reloading.';return false;}};
+ let main='home',ready=false,loaded=false,context=null,active=null,index=0,previousFocus=null,frame=0;
+ const persist=()=>{api('/api/tutorials',preferences,'PUT').catch(()=>{});try{localStorage.setItem(key,JSON.stringify(preferences));return true;}catch{$('#tutorial-settings-status').textContent='Tutorial preferences could not be saved. Allow browser storage to keep them after reloading.';return false;}};
  const tab=document.createElement('button');tab.type='button';tab.dataset.settingsSection='tutorials';tab.setAttribute('aria-controls','settings-tutorials-controls');tab.textContent='Tutorials';$('.settings-steps').append(tab);
  const panel=document.createElement('section');panel.id='settings-tutorials-controls';panel.dataset.settingsPanel='tutorials';panel.className='profile-controls';panel.hidden=true;
  panel.innerHTML='<h3>Tutorials</h3><p class="field-hint">Step-by-step help for each menu. Preferences apply to this workspace in this browser.</p><label class="check-label"><input type="checkbox" id="tutorial-hide">Hide automatic tutorials in all menus</label><p class="field-hint">You can always use a menu’s Tutorial button to replay its guide.</p><button type="button" class="secondary-button" id="tutorial-reset">Reset tutorial progress</button><p class="field-hint">Visited menus will show their tutorial next time you open them, unless automatic tutorials are hidden.</p><p id="tutorial-settings-status" role="status"></p>';
@@ -103,7 +103,7 @@ export function setupTutorials() {
  },true);
  document.addEventListener('scroll',()=>{if(active)position();},true);window.addEventListener('resize',position);
  function sync(){
-  frame=0;if(!ready)return;
+  frame=0;if(!ready||!loaded)return;
   const dialogs=[...document.querySelectorAll('dialog[open]')];
   // The most recently opened modal owns the tour, including nested agent settings.
   const root=dialogs.sort((a,b)=>(a.tutorialOpened||0)-(b.tutorialOpened||0)).at(-1)||$('#view');
@@ -135,5 +135,10 @@ export function setupTutorials() {
  const schedule=()=>{if(!frame)frame=requestAnimationFrame(sync);};
  document.addEventListener('toggle',event=>{if(event.target.matches('dialog')){if(event.newState==='open')event.target.tutorialOpened=performance.now();schedule();}},true);
  new MutationObserver(records=>{if(records.some(record=>!overlay.contains(record.target)&&!record.target.closest?.('.tutorial-replay')&&(record.type==='attributes'||[...record.addedNodes,...record.removedNodes].some(node=>node.nodeType===1&&node!==overlay&&!node.matches?.('.tutorial-replay')))))schedule();}).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open','hidden','aria-current']});
+ // The desktop app's workspace webview is incognito, so browser storage is lost on Disconnect. The server is the source of truth.
+ api('/api/tutorials',null,'GET').then(server=>{
+  if(server&&typeof server==='object'&&Object.keys(server).length){preferences={hidden:server.hidden===true,seen:Array.isArray(server.seen)?server.seen.filter(id=>typeof id==='string'):[]};$('#tutorial-hide').checked=preferences.hidden;try{localStorage.setItem(key,JSON.stringify(preferences));}catch{}}
+  else if(preferences.hidden||preferences.seen.length)api('/api/tutorials',preferences,'PUT').catch(()=>{});
+ }).catch(()=>{}).finally(()=>{loaded=true;schedule();});
  return view=>{main=view;ready=true;schedule();};
 }
