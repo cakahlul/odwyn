@@ -142,6 +142,14 @@ void odwyn_install_auth(void *handle, const char *address, const char *username,
     auth.downstream = webView.navigationDelegate;
     auth.downstreamUI = webView.UIDelegate;
     auth.server = [NSURL URLWithString:[NSString stringWithUTF8String:address]];
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSString *clientKey = [@"OdwynDesktop.client." stringByAppendingString:auth.server.absoluteString];
+    NSString *client = [defaults stringForKey:clientKey];
+    if (!client) {
+        client = NSUUID.UUID.UUIDString.lowercaseString;
+        [defaults setObject:client forKey:clientKey];
+    }
+    webView.customUserAgent = [@"OdwynDesktop/" stringByAppendingString:client];
     auth.credential = [NSURLCredential credentialWithUser:[NSString stringWithUTF8String:username]
         password:[NSString stringWithUTF8String:password] persistence:NSURLCredentialPersistenceForSession];
     auth.context = context;

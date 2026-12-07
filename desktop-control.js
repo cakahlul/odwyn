@@ -1,12 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { imageMime } from './files.js';
+import { validateCommand } from './terminal.js';
 
 const id = z.uuid();
 const coordinate = z.int().min(0).max(2000);
 const point = { snapshot: id, x: coordinate, y: coordinate };
 const key = z.enum(['return','escape','tab','space','backspace','delete','left','right','up','down','home','end','pageup','pagedown', ...'abcdefghijklmnopqrstuvwxyz0123456789']);
 const reason = z.string().trim().min(1).max(300);
+const localPath = z.string().min(1).max(2000).regex(/^\/[^\x00]*$/);
+const fileLimit = 1024 * 1024;
+const commandResult = z.object({
+  stdout:z.string().max(32_768), stderr:z.string().max(32_768),
+  exitCode:z.int().nullable(), signal:z.string().max(20).nullable(),
+  timedOut:z.boolean(), cancelled:z.boolean(), truncated:z.boolean(),
+});
 const action = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('apps'), reason }),
   z.strictObject({ action: z.literal('open_app'), bundleId: z.string().regex(/^[\w-]+(?:\.[\w-]+)+$/).max(200), reason }),
@@ -33,39 +41,50 @@ export const desktopTool = {
   },
 };
 
-export function createDesktopControl() {
-  let client = null;
-  let pending = null;
+export function desktopClient(req) {
+  return req.headers.get('user-agent')?.match(/^OdwynDesktop\/([\da-f-]{36})$/)?.[1];
+}
 
-  const available = () => client && client.expires > Date.now();
-  function exchange(input) {
+export function createDesktopControl() {
+  const clients = new Map();
+  const connected = client => client && client.expires > Date.now();
+  const available = scope => connected(clients.get(scope));
+  function exchange(input, scope) {
     const session = id.parse(input.session);
+    const client = clients.get(scope);
+    const pending = client?.pending;
     if (input.phase === 'poll') {
-      if ((available() || pending) && client.session !== session) throw Error('Another Mac is connected.');
-      client = {session, expires:Date.now() + 8000};
-      if (!pending || pending.claimed || pending.session !== session) return {};
+      for (const [key, entry] of clients) {
+        if (!connected(entry) && !entry.pending) clients.delete(key);
+      }
+      if ((connected(client) || pending) && client.session !== session) throw Error('This desktop already has a connected session.');
+      const entry = clients.get(scope) || {session};
+      entry.expires = Date.now() + 8000;
+      clients.set(scope,entry);
+      if (!pending || pending.claimed) return {};
       pending.claimed = true;
       return {id:pending.id, jobId:pending.jobId, action:pending.action};
     }
     if (client?.session !== session) throw Error('Desktop session expired.');
     if (input.phase === 'disconnect') {
-      client = null;
+      clients.delete(scope);
       pending?.fail(Error('Desktop disconnected.'));
       return {};
     }
-    if (!pending?.claimed || pending.id !== input.id || pending.session !== session) throw Error('Desktop request expired.');
+    if (!pending?.claimed || pending.id !== input.id) throw Error('Desktop request expired.');
     if (input.phase === 'start') {
       if (pending.started) throw Error('Desktop request already started.');
       pending.started = true;
       return {ok:true};
     }
+    if (input.phase === 'status') return {ok:!!pending.started};
     if (input.phase !== 'result') throw Error('Unknown desktop request phase.');
     if (typeof input.error === 'string') {
       pending.fail(Error(input.error.slice(0,300)));
       return {};
     }
     if (!pending.started) throw Error('Desktop request needs approval.');
-    const result = {};
+    let result = {};
     if (pending.action.action === 'screenshot') {
       const { image, snapshot, width, height, app } = input;
       if (typeof image !== 'string' || image.length > 1_500_000 || imageMime(Buffer.from(image,'base64')) !== 'image/jpeg') throw Error('Invalid desktop image.');
@@ -76,6 +95,14 @@ export function createDesktopControl() {
       result.app = z.string().max(200).parse(app);
     } else if (pending.action.action === 'apps') {
       result.apps = z.array(z.strictObject({name:z.string().max(200), bundleId:z.string().max(200)})).max(200).parse(input.apps);
+    } else if (pending.action.action === 'terminal') {
+      result = commandResult.parse(input);
+    } else if (pending.action.action === 'send_file') {
+      const {data} = input;
+      if (typeof data !== 'string' || data.length > Math.ceil(fileLimit / 3) * 4) throw Error('Invalid desktop file.');
+      const bytes = Buffer.from(data,'base64');
+      if (!bytes.length || bytes.length > fileLimit || bytes.toString('base64') !== data) throw Error('Invalid desktop file.');
+      result.bytes = bytes;
     } else {
       result.ok = true;
     }
@@ -86,23 +113,28 @@ export function createDesktopControl() {
   return {
     available,
     exchange,
-    async run(input, jobId, signal) {
-      const request = action.parse(input);
-      if (!available()) throw Error('Enable Computer Control in the Odwyn Desktop menu, then retry.');
-      if (pending) throw Error('The Mac is handling another request. Retry after it finishes.');
+    async run(input, jobId, signal, scope) {
+      const request = input.action === 'terminal'
+        ? {action:'terminal', ...validateCommand(input), ...(input.cwd === undefined ? {} : {cwd:localPath.parse(input.cwd)})}
+        : input.action === 'send_file'
+          ? {action:'send_file', path:localPath.parse(input.path), reason:'Attach this local file to the chat.'}
+          : action.parse(input);
+      const client = clients.get(scope);
+      if (!scope || !connected(client)) throw Error('This Mac’s local tools are disconnected. Check Computer → This Mac in Odwyn Desktop and retry.');
+      if (client.pending) throw Error('The Mac is handling another request. Retry after it finishes.');
       signal.throwIfAborted();
       return new Promise((finish, fail) => {
         const cancel = () => reject(Error('Desktop request cancelled.'));
-        const timer = setTimeout(() => reject(Error('Desktop approval or action timed out.')),55_000);
+        const timer = setTimeout(() => reject(Error('Desktop approval or action timed out.')),55_000 + (request.timeoutMs || 0));
         const done = callback => value => {
           clearTimeout(timer);
           signal.removeEventListener('abort',cancel);
-          pending = null;
+          client.pending = null;
           callback(value);
         };
         // Set callbacks before exposing the request to the relay.
         const succeed = done(finish), reject = done(fail);
-        pending = { id:randomUUID(), jobId, session:client.session, action:request, finish:succeed, fail:reject };
+        client.pending = { id:randomUUID(), jobId, action:request, finish:succeed, fail:reject };
         signal.addEventListener('abort', cancel, {once:true});
       });
     },

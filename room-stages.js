@@ -41,7 +41,7 @@ export function nextRoomStage(runtime,room){
 export function launchRoomWorkflow(runtime,workflow,input,inputs){
   workflow=validateWorkflow(workflow,runtime.state);
   if(workflow.inputs.some(field=>field.required&&(inputs[field.name]==null||inputs[field.name]==='')))throw new Error('Supply required room workflow inputs before starting.');
-  const run={id:randomUUID(),workflow:structuredClone(workflow),skills:[],agentId:input.agentId||runtime.state.agents[0].id,inputs,outputs:{},outputTasks:{},roomIds:[],visits:0,scheduleId:input.scheduleId||null,interactionMode:input.interactionMode,status:'running',createdAt:new Date().toISOString()};
+  const run={id:randomUUID(),workflow:structuredClone(workflow),skills:[],desktopClient:input.desktopClient,agentId:input.agentId||runtime.state.agents[0].id,inputs,outputs:{},outputTasks:{},roomIds:[],visits:0,scheduleId:input.scheduleId||null,interactionMode:input.interactionMode,status:'running',createdAt:new Date().toISOString()};
   const identifier=inputs[workflow.inputs[0]?.name];
   if(typeof identifier==='string'&&identifier.trim())for(const stage of run.workflow.steps)stage.room.title=(`${identifier.trim().replace(/\s+/g,' ').slice(0,40)} · ${stage.room.title}`).slice(0,70);
   const step=run.workflow.steps.find(item=>item.id===workflow.start);
@@ -54,11 +54,11 @@ export function launchRoomWorkflow(runtime,workflow,input,inputs){
   catch(error){runtime.state.workflowRuns=runtime.state.workflowRuns.filter(item=>item!==run);runtime.state.conversations=runtime.state.conversations.filter(item=>item!==room);throw error;}
 }
 function stagePrompt(run,step){return interpolate(step.prompt,{inputs:run.inputs,run:{id:run.id,visits:run.visits}});}
-export function startRoomStage(runtime,id,input,attachments=[]){
+export function startRoomStage(runtime,id,input,attachments=[],client){
   if(!input||Object.keys(input).length)throw new Error('Start uses the configured stage goal.');
   const room=findRoom(runtime.state,id),run=runtime.state.workflowRuns.find(item=>item.id===room.roomWorkflowRunId);
   if(!room.stagePrompt||room.discussion||run&&(run.conversationId!==room.id||run.currentStep!==room.roomWorkflowStepId||run.status==='completed'))throw new Error('This room stage has already started or is unavailable.');
-  const jobs=runtime.submitRoom(id,{prompt:room.stagePrompt,attachments,scheduleId:run?.scheduleId,interactionMode:run?.interactionMode});
+  const jobs=runtime.submitRoom(id,{prompt:room.stagePrompt,attachments,desktopClient:run?.desktopClient ?? client,scheduleId:run?.scheduleId,interactionMode:run?.interactionMode});
   if(run)run.status='running';runtime.changed();return jobs[0];
 }
 export function completeRoomStage(runtime,room){

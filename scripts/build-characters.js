@@ -48,23 +48,55 @@ function character(id){
     orb(body,'left-foot',blue,[-.26,.12,.1],[.23,.13,.29]);orb(body,'right-foot',blue,[.26,.12,.1],[.23,.13,.29]);
   }
   const faceZ=id==='tavi'?.535:.47,eyeY=id==='nori'?1.17:1.2;
-  orb(body,'left-eye',ink,[-.21,eyeY,faceZ],[.055,.084,.04]);orb(body,'right-eye',ink,[.21,eyeY,faceZ],[.055,.084,.04]);
-  arc(body,'quiet-smile',ink,[[-.12,eyeY-.24,faceZ+.012],[0,eyeY-.29,faceZ+.03],[.12,eyeY-.24,faceZ+.012]],.018);
-  return {root,body,left,right};
+  const eyes=[-.21,.21].map((x,index)=>orb(body,id+'-eye-'+index,ink,[x,eyeY,faceZ],[.055,.084,.04]));
+  const smile=arc(body,'quiet-smile',ink,[[-.12,eyeY-.24,faceZ+.012],[0,eyeY-.29,faceZ+.03],[.12,eyeY-.24,faceZ+.012]],.018);
+  const head=new THREE.Group();head.name=id+'-head';
+  if(id==='nori'){
+    head.position.set(0,.56,0);body.add(head);
+    for(const part of [body.getObjectByName('felt-seed'),left,right,...eyes,smile])head.attach(part);
+    for(const [leaf,x] of [[left,-.53],[right,.53]]){
+      const previous=leaf.position.clone();leaf.position.set(x,.3,0);
+      for(const part of leaf.children)part.position.add(previous).sub(leaf.position);
+    }
+  }
+  return {root,body,left,right,head,eyes};
 }
+const pitch=[1,0,0],roll=[0,0,1];
 const rotate=(node,axis,times,angles)=>new THREE.QuaternionKeyframeTrack(node.name+'.quaternion',times,angles.flatMap(angle=>new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...axis),angle).toArray()));
-const move=(node,times,values)=>new THREE.VectorKeyframeTrack(node.name+'.position',times,values.flat());
-for(const [index,id] of ['moro','nori','tavi'].entries()){
-  const {root,body,left,right}=character(id),axis=index===1?[0,0,1]:[0,1,0];
-  const idle=[rotate(body,axis,[0,2,4],[0,.035+index*.012,0]),move(body,[0,2,4],[[0,0,0],[0,index===2?.022:.009,0],[0,0,0]])];
-  if(index===1)idle.push(rotate(left,[0,0,1],[0,1,2,4],[0,.07,-.03,0]),rotate(right,[0,0,1],[0,1,2,4],[0,-.03,.07,0]));
-  const clips=[
-    new THREE.AnimationClip('idle',4,idle),
-    new THREE.AnimationClip('acknowledge',.8,[rotate(body,[1,0,0],[0,.25,.55,.8],[0,.12,-.05,0]),rotate(right,[0,0,1],[0,.25,.55,.8],[0,.17,-.06,0])]),
-    new THREE.AnimationClip('working',2.4,[rotate(body,[0,1,0],[0,.6,1.2,1.8,2.4],[0,.09,0,-.09,0]),rotate(left,[0,0,1],[0,1.2,2.4],[0,-.06,0])]),
-    new THREE.AnimationClip('waiting',3,[rotate(body,[0,0,1],[0,1.5,3],[-.05,-.025,-.05]),move(body,[0,1.5,3],[[0,0,0],[0,.012,0],[0,0,0]])]),
-    new THREE.AnimationClip('completion',1,[move(body,[0,.25,.55,1],[[0,0,0],[0,.09,0],[0,.015,0],[0,0,0]]),rotate(body,[0,0,1],[0,.25,.55,1],[0,-.05,.05,0])]),
+const scale=(node,times,values)=>new THREE.VectorKeyframeTrack(node.name+'.scale',times,values.flat());
+const blink=(eyes,start)=>eyes.map(eye=>scale(eye,[0,start,start+.07,start+.13,start+.22],[eye.scale.toArray(),eye.scale.toArray(),[.055,.006,.04],[.055,.013,.04],eye.scale.toArray()]));
+const squash=(body,times,heights)=>scale(body,times,heights.map(y=>[1+(1-y)*.7,y,1+(1-y)*.45]));
+function moro({body,eyes}){
+  return [
+    new THREE.AnimationClip('idle',10,[squash(body,[0,1.6,2.2,2.42,2.85,3.3,10],[1,1,.87,1.08,.98,1,1]),...blink(eyes,2.04)]),
+    new THREE.AnimationClip('acknowledge',.78,[squash(body,[0,.15,.31,.47,.78],[1,.85,1.13,.96,1]),...blink(eyes,.06)]),
+    new THREE.AnimationClip('working',1.3,[squash(body,[0,.22,.53,.85,1.3],[1,.94,1.035,.99,.99]),...blink(eyes,.31)]),
+    new THREE.AnimationClip('waiting',.9,[squash(body,[0,.26,.56,.9],[1,.94,.91,.91]),...blink(eyes,.13)]),
+    new THREE.AnimationClip('completion',1,[squash(body,[0,.19,.38,.58,.76,1],[1,.82,1.17,.92,1.025,1])]),
   ];
+}
+function nori({head,left,right,eyes}){
+  return [
+    new THREE.AnimationClip('idle',11,[rotate(head,roll,[0,1.4,2.15,2.8,4.15,5.05,7.3,8,11],[0,0,-.28,-.23,-.23,.12,.12,0,0]),
+      rotate(left,roll,[0,1.65,2.42,3.1,4.6,5.5,7.6,8.35,11],[0,0,.34,.13,.13,-.16,-.08,0,0]),
+      rotate(right,roll,[0,1.85,2.58,3.45,4.85,5.66,8.45,11],[0,0,.26,.08,.08,-.27,0,0]),...blink(eyes,5.4)]),
+    new THREE.AnimationClip('acknowledge',.8,[rotate(head,pitch,[0,.14,.33,.58,.8],[0,-.08,.26,-.035,0]),rotate(right,roll,[0,.2,.44,.64,.8],[0,0,.41,-.11,0])]),
+    new THREE.AnimationClip('working',1.15,[rotate(head,roll,[0,.25,.53,.84,1.15],[0,.21,-.14,-.09,-.09]),rotate(left,roll,[0,.31,.65,1.15],[0,-.3,.17,.06])]),
+    new THREE.AnimationClip('waiting',1.2,[rotate(head,roll,[0,.2,.54,.84,1.2],[0,-.06,.33,.27,.27]),rotate(right,roll,[0,.32,.69,.98,1.2],[0,0,-.37,-.16,-.16]),...blink(eyes,.84)]),
+    new THREE.AnimationClip('completion',1,[rotate(head,roll,[0,.19,.42,.68,1],[0,.14,-.25,.07,0]),rotate(left,roll,[0,.2,.43,.65,1],[0,-.15,.42,-.15,0]),rotate(right,roll,[0,.31,.59,.75,1],[0,.2,-.35,.09,0])]),
+  ];
+}
+function tavi({body,right,eyes}){
+  return [
+    new THREE.AnimationClip('idle',12,[rotate(body,pitch,[0,2,2.6,3.25,4.45,5.2,5.65,12],[0,0,-.045,.155,.155,-.019,0,0]),...blink(eyes,7.05)]),
+    new THREE.AnimationClip('acknowledge',.8,[rotate(body,pitch,[0,.2,.44,.67,.8],[0,-.065,.22,.045,0])]),
+    new THREE.AnimationClip('working',1.25,[rotate(body,pitch,[0,.25,.62,.9,1.25],[0,-.045,.17,.09,.09]),rotate(right,roll,[0,.34,.75,1.25],[0,0,-.15,-.1])]),
+    new THREE.AnimationClip('waiting',1.1,[rotate(body,roll,[0,.2,.63,.95,1.1],[0,.03,-.15,-.105,-.105]),...blink(eyes,.68)]),
+    new THREE.AnimationClip('completion',1,[rotate(body,pitch,[0,.2,.42,.68,.86,1],[0,-.06,-.14,.095,-.025,0]),rotate(right,roll,[0,.25,.51,.73,1],[0,0,-.3,.08,0])]),
+  ];
+}
+for(const [id,author] of Object.entries({moro,nori,tavi})){
+  const model=character(id),{root}=model,clips=author(model);
   const result=await new GLTFExporter().parseAsync(root,{binary:true,animations:clips,onlyVisible:true});
   const bytes=Buffer.from(result);assert.equal(bytes.toString('ascii',0,4),'glTF');assert.equal(bytes.readUInt32LE(4),2);
   writeFileSync(new URL(id+'.glb',directory),bytes);console.log(id,bytes.length,'bytes,',clips.length,'authored clips');

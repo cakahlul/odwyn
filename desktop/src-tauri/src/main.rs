@@ -63,8 +63,13 @@ fn server_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri:
 
     let menu = Menu::default(app)?;
     let disconnect = MenuItem::with_id(app, "disconnect", "Disconnect", true, None::<&str>)?;
-    let computer =
-        MenuItem::with_id(app, "computer", "Toggle Computer Control", true, None::<&str>)?;
+    let computer = MenuItem::with_id(
+        app,
+        "computer",
+        "Toggle Computer Control",
+        true,
+        None::<&str>,
+    )?;
     menu.insert(
         &Submenu::with_items(app, "Server", true, &[&computer, &disconnect])?,
         1,
@@ -126,6 +131,7 @@ use std::ffi::{c_char, c_void, CStr, CString};
 
 #[cfg(target_os = "macos")]
 extern "C" {
+    fn odwyn_start_computer(webview: *mut c_void, origin: *const c_char);
     fn odwyn_toggle_computer(webview: *mut c_void, origin: *const c_char);
     fn odwyn_stop_computer(webview: *mut c_void);
     fn odwyn_install_auth(
@@ -173,6 +179,8 @@ async fn connect(
     }
 
     let origin = url.origin();
+    let computer_origin =
+        CString::new(origin.ascii_serialization()).map_err(|_| "Invalid server origin.")?;
     let download_origin = origin.clone();
     let downloads = app.path().download_dir().ok();
     let window = launcher.window();
@@ -237,8 +245,15 @@ async fn connect(
         .recv()
         .await
         .unwrap_or_else(|| Err("Connection closed.".into()));
-    if let Err(error) = connected.and_then(|()| workspace.show().map_err(|error| error.to_string()))
-    {
+    let shown = connected.and_then(|()| {
+        workspace
+            .with_webview(move |view| unsafe {
+                odwyn_start_computer(view.inner(), computer_origin.as_ptr());
+            })
+            .map_err(|error| error.to_string())?;
+        workspace.show().map_err(|error| error.to_string())
+    });
+    if let Err(error) = shown {
         let _ = workspace.close();
         return Err(error);
     }

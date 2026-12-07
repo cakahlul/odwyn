@@ -3,9 +3,10 @@ import {workspaceUrl, $, esc, icon, api, handleError } from './ui.js';
 let frame = null; let frameBusy = false; let getState; let emptyMarkup;
 const minimizedPreviews = new Set();
 let locationLoaded=false;
+const desktop = /^OdwynDesktop\//.test(navigator.userAgent);
 let previewJobId = null, takeoverActive = false, contentHome;
 export function setBrowserVisible(visible, {activity = false} = {}) {
-  if(visible&&!activity&&getState?.()?.runtime.takeover){openTakeover();return;}
+  if(!desktop&&visible&&!activity&&getState?.()?.runtime.takeover){openTakeover();return;}
   document.body.classList.toggle('browser-closed', !visible);
   const toggle = $('#browser-toggle'), panel = $('#browser-panel');
   if (!visible && panel.contains(document.activeElement)) (toggle.getClientRects().length?toggle:$('#conversation-menu-open')).focus();
@@ -46,7 +47,7 @@ function updateConversationFrame() {
 }
 
 export async function refreshFrame() {
-  if (frameBusy || document.hidden || (document.body.classList.contains('browser-closed') && !$('#conversation-browser')?.open && !$('#browser-takeover-dialog').open)) return;
+  if (desktop || frameBusy || document.hidden || (document.body.classList.contains('browser-closed') && !$('#conversation-browser')?.open && !$('#browser-takeover-dialog').open)) return;
   frameBusy = true;
   try {
     const response = await fetch(workspaceUrl('/api/browser/frame'), { signal: AbortSignal.timeout(50_000) });
@@ -90,6 +91,7 @@ function positionPreviewButton() {
 }
 
 export function updateBrowser(state) {
+  if (desktop) return;
   const preview = $('#conversation-browser'), restore = $('[data-restore-browser]');
   if (preview && previewJobId !== preview.dataset.job) {
     previewJobId = preview.dataset.job; frame = null;
@@ -153,7 +155,7 @@ export function setupBrowser(stateGetter) {
   $('#browser-takeover-minimize').onclick=minimizeTakeover;
   $('#browser-takeover-dialog').addEventListener('cancel',event=>{event.preventDefault();minimizeTakeover();});
   $('#browser-toggle').onclick = () => {
-    if(getState()?.runtime.takeover){openTakeover();return;}
+    if(!desktop&&getState()?.runtime.takeover){openTakeover();return;}
     const visible = document.body.classList.contains('browser-closed');
     setBrowserVisible(visible);
     if (visible) $('#browser-close').focus();
@@ -191,13 +193,14 @@ export function setupBrowser(stateGetter) {
   const showMacControl = () => {
     const mode = root.dataset.odwynComputer;
     const ready = mode === 'ready';
-    $('#mac-control-tab').hidden = mode !== 'off' && !ready;
-    $('#mac-control-status').textContent = ready ? 'Mac control connected' : 'Mac control is off';
-    $('#mac-control-setup').hidden = ready;
+    $('#mac-control-tab').hidden = !desktop && mode !== 'off' && !ready;
+    $('#mac-control-status').textContent = ready ? 'Mac control connected' : mode === 'off' ? 'Mac control is off' : 'Connecting to this Mac…';
+    $('#mac-control-setup').hidden = mode !== 'off';
     $('#mac-control-ready').hidden = !ready;
   };
   new MutationObserver(showMacControl).observe(root,{attributeFilter:['data-odwyn-computer']});
   showMacControl();
+  if (desktop) { $('#browser-tab').hidden = true; $('#mac-control-tab').click(); }
   $('#browser-navigate').onsubmit = event => { event.preventDefault(); void action({ action:'navigate', url:$('#navigate-url').value }); };
   $('#browser-type').onsubmit = event => { event.preventDefault(); const text = $('#browser-text').value; $('#browser-text').value = ''; void action({ action:'type', text }); };
   $('#browser-back').onclick = () => action({ action:'back' });

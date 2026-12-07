@@ -15,14 +15,15 @@ const results=[],live=phase.includes('3d');
 for(const [engine,width,height] of [[chromium,390,844],[webkit,390,844],[chromium,800,900],[chromium,1440,1000]]){
   const name=engine.name()+'-'+width,directory=mkdtempSync(join(tmpdir(),'odwyn-measure-'));let app,browser;
   const codex=Object.assign(new EventEmitter(),{stop(){},request:async method=>method==='account/read'?{account:{type:'chatgpt'}}:method.startsWith('thread/')?{thread:{id:'fixture-thread'}}:{turn:{id:'fixture-turn'}}});
-  const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:(req,srv)=>app.fetch(req,srv)});
-  app=createApp({directory,user:'owner',password:'benchmark-password-only',origin:server.url.origin,codex,browser:{close:async()=>{}}});
-  app.runtime.state.customization={...defaults,name:'Aragorn',...(live?{character:'moro'}:{})};app.runtime.state.globalProvider.configured=true;await app.runtime.refreshAccount();
-  const seed=createJob(app.runtime.state,{prompt:'Release planning'});seed.status='completed';
-  const conversation=app.runtime.conversation(seed);
-  for(let n=0;n<16;n++)conversation.messages.push({id:'fixture-'+n,role:n%3?'assistant':'user',agentId:seed.agentId,at:new Date(Date.UTC(2026,0,1,12,n)).toISOString(),text:n%3?'The release is ready for review.\n\n- Tests passed.\n- Review the migration before deployment.\n\n```js\nconst status = "ready for review";\n```':'Keep the existing permissions and send me the result.'});
-  app.runtime.changed();
+  let server;
   try{
+    server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:(req,srv)=>app.fetch(req,srv)});
+    app=createApp({directory,user:'owner',password:'benchmark-password-only',origin:server.url.origin,codex,browser:{close:async()=>{}}});
+    app.runtime.state.customization={...defaults,name:'Aragorn',...(live?{character:'moro'}:{})};app.runtime.state.globalProvider.configured=true;await app.runtime.refreshAccount();
+    const seed=createJob(app.runtime.state,{prompt:'Release planning'});seed.status='completed';
+    const conversation=app.runtime.conversation(seed);
+    for(let n=0;n<16;n++)conversation.messages.push({id:'fixture-'+n,role:n%3?'assistant':'user',agentId:seed.agentId,at:new Date(Date.UTC(2026,0,1,12,n)).toISOString(),text:n%3?'The release is ready for review.\n\n- Tests passed.\n- Review the migration before deployment.\n\n```js\nconst status = "ready for review";\n```':'Keep the existing permissions and send me the result.'});
+    app.runtime.changed();
     browser=await engine.launch(engine===chromium&&live?{args:['--enable-unsafe-swiftshader']}:{});
     const page=await newPageWithoutTutorials(browser,{httpCredentials:{username:'owner',password:'benchmark-password-only'},viewport:{width,height},isMobile:width===390,hasTouch:width===390});
     await page.addInitScript(live=>{
@@ -42,7 +43,9 @@ for(const [engine,width,height] of [[chromium,390,844],[webkit,390,844],[chromiu
         }));
       }).observe(document,{subtree:true,childList:true,characterData:true});
     },live);
-    await page.goto(server.url.href+'#chat/'+conversation.id);await page.locator('#messages article').first().waitFor();
+    await page.goto(server.url.href+'#chat');await page.locator('#prompt').waitFor();
+    await page.screenshot({path:join(output,phase+'-empty-'+name+'.png'),animations:'disabled'});
+    await page.goto(server.url.href+'?fixture=thread#chat/'+conversation.id);await page.locator('#messages article').first().waitFor();
     if(live)await page.waitForFunction(()=>document.querySelector('.character-live canvas')||document.querySelector('#character-motion-status').textContent.startsWith('Using a static portrait'));
     await page.screenshot({path:join(output,phase+'-'+name+'.png'),animations:'disabled'});
     const space=await page.evaluate(()=>{
@@ -58,10 +61,10 @@ for(const [engine,width,height] of [[chromium,390,844],[webkit,390,844],[chromiu
     }
     if(live)await page.waitForTimeout(2500);
     const timing=await page.evaluate(()=>({tapToPaintMs:window.chatMeasures.tapPaint,sseToPaintMs:window.chatMeasures.sse,character:{live:!!document.querySelector('.character-live canvas'),status:document.querySelector('#character-motion-status').textContent,render:document.querySelector('.character-canvas')?{...document.querySelector('.character-canvas').dataset}:null}}));
-    assert(timing.sseToPaintMs.length===12);results.push({client:name,kind:engine===webkit?'Linux WebKit, iPhone-width emulation; not physical Safari':'Chromium browser',space,...timing});
+    assert(timing.sseToPaintMs.length===12);results.push({client:name,kind:engine===webkit?'Playwright WebKit at iPhone width':'Chromium browser',space,...timing});
     await page.screenshot({path:join(output,phase+'-working-'+name+'.png'),animations:'disabled'});
   }catch(error){results.push({client:name,unverified:String(error)});}
-  finally{await browser?.close();await app.close();await server.stop(true);rmSync(directory,{recursive:true,force:true});}
+  finally{await browser?.close();await app?.close();server?.stop(true);rmSync(directory,{recursive:true,force:true});}
 }
 writeFileSync(join(output,phase+'.json'),JSON.stringify({phase,fixture:'16 fixed messages, 390/800/1440 CSS px; two animation frames after DOM change; mocked provider; 12 SSE samples',results},null,2));
 console.log(JSON.stringify(results));

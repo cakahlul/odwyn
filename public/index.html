@@ -11,7 +11,24 @@
     <main id="main" class="main" tabindex="-1">
       <aside class="agent-rail" aria-label="Agent roster"><div class="rail-heading"><a href="#home" class="brand" data-view="home" aria-label="Odwyn home"><svg class="product-mark" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="odwyn-edge" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff" stop-opacity=".3"/><stop offset=".5" stop-color="#000" stop-opacity=".03"/><stop offset="1" stop-color="#000" stop-opacity=".16"/></linearGradient><radialGradient id="odwyn-light" cx="24%" cy="14%" r="88%"><stop stop-color="#fff" stop-opacity=".48"/><stop offset=".46" stop-color="#fff" stop-opacity=".06"/><stop offset="1" stop-color="#000" stop-opacity=".1"/></radialGradient><linearGradient id="odwyn-ceramic" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#fff" stop-opacity=".55"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".06"/></linearGradient></defs><ellipse cx="33" cy="58" rx="18" ry="2.2" fill="#11151f" opacity=".05"/><rect class="mark-edge" x="8" y="8" width="47" height="47" rx="15"/><rect x="8" y="8" width="47" height="47" rx="15" fill="url(#odwyn-edge)"/><rect class="mark-body" x="6" y="5" width="47" height="47" rx="15"/><rect x="6" y="5" width="47" height="47" rx="15" fill="url(#odwyn-light)"/><path d="M12 24c0-9 5-14 15-15" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="1.4" stroke-linecap="round"/><rect x="13" y="15" width="34" height="29" rx="11" fill="#11151f" opacity=".07" transform="translate(0.5 1)"/><rect class="mark-face" x="13" y="15" width="34" height="29" rx="11"/><rect x="13" y="15" width="34" height="29" rx="11" fill="url(#odwyn-ceramic)"/><g class="mark-features" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M23.5 25v5.5M36.5 25v5.5" stroke-width="3.2"/><path d="M25.5 35.5q4.5 3.8 9 0" stroke-width="2.4"/></g></svg><span class="brand-word">odwyn<span class="brand-dot">.</span></span></a><button id="sidebar-collapse" class="sidebar-collapse" aria-label="Collapse sidebar" title="Collapse sidebar" aria-expanded="true" aria-controls="agent-roster"><img src="/icons/lucide/panel-left-close.svg" width="20" height="20" alt=""><span>Collapse</span></button></div><button class="rail-search" aria-label="Find a conversation" title="Find a conversation" data-home-search><span data-icon="search"></span><span>Find a conversation</span><kbd>⌘ K</kbd></button><div class="roster-heading"><span>Your agents</span><button class="icon-button" data-open-agents aria-label="Manage agents"><span data-icon="users"></span></button></div><div id="agent-roster" class="agent-roster"></div></aside>
       <header class="topbar">
-        <div class="breadcrumb"><button id="chat-back" class="icon-button mobile-back" aria-label="Back to conversations"><span data-icon="chevron"></span></button><span class="chat-avatar" data-agent-avatar aria-hidden="true"></span><div class="workspace-home-picker"><button type="button" id="workspace-home" class="workspace-switcher" aria-haspopup="dialog" popovertarget="workspace-menu" aria-controls="workspace-menu" aria-expanded="false" aria-label="Switch workspace" disabled><span class="workspace-monogram" aria-hidden="true">D</span><span id="workspace-current-name">Default</span><span class="workspace-chevron" aria-hidden="true">···</span></button></div><span class="chat-heading"><span class="workspace-label" id="agent-name">Odwyn</span><small id="chat-state" role="status"></small></span><span class="breadcrumb-slash">/</span><button type="button" id="page-title" class="conversation-title" aria-haspopup="dialog" aria-controls="rename-dialog" disabled>New conversation</button><button type="button" id="room-details-open" class="room-details-open" aria-haspopup="dialog" aria-controls="room-header" hidden><span id="room-label"></span><span class="room-details-chevron" aria-hidden="true">···</span></button></div>
+        <div class="breadcrumb">
+          <button id="chat-back" class="icon-button mobile-back" aria-label="Back to workspace"><span data-icon="chevron"></span></button>
+          <button type="button" id="chat-workspace-open" class="icon-button" popovertarget="chat-workspace-menu" aria-label="Workspace menu" title="Workspace menu"><span data-icon="menu"></span></button>
+          <div class="workspace-home-picker"><button type="button" id="workspace-home" class="workspace-switcher" aria-haspopup="dialog" popovertarget="workspace-menu" aria-controls="workspace-menu" aria-expanded="false" aria-label="Switch workspace" disabled><span class="workspace-monogram" aria-hidden="true">D</span><span id="workspace-current-name">Default</span><span class="workspace-chevron" aria-hidden="true">···</span></button></div>
+          <div id="chat-workspace-menu" popover="auto" aria-label="Workspace menu">
+            <button type="button" data-view="home"><span data-icon="home"></span>Home</button>
+            <button type="button" data-chat-nav="agents-open"><span data-icon="users"></span>Agents</button>
+            <button type="button" data-chat-nav="tools-open"><span data-icon="workflow"></span>Tools</button>
+            <button type="button" data-chat-nav="settings-open"><span data-icon="settings"></span>Settings</button>
+          </div>
+        </div>
+        <div class="chat-identity">
+          <div id="chat-character" aria-hidden="true"><span data-chat-portrait></span></div>
+          <span class="chat-name workspace-label" id="agent-name">Odwyn</span>
+          <button type="button" id="page-title" class="conversation-title" aria-haspopup="dialog" aria-controls="rename-dialog" disabled>New conversation</button>
+          <button type="button" id="room-details-open" class="room-details-open" aria-haspopup="dialog" aria-controls="room-header" hidden><span id="room-label"></span><span class="room-details-chevron" aria-hidden="true">···</span></button>
+          <small id="chat-state" class="sr-only" role="status"></small>
+        </div>
         <div class="header-actions">
           <button type="button" class="new-chat header-new-chat" id="new-chat" aria-label="New conversation" title="New conversation (⌘ N)"><span class="plus" aria-hidden="true">+</span><span class="new-chat-label">New chat</span></button>
           <div id="conversation-menu" class="conversation-menu">
@@ -20,14 +37,20 @@
           <button type="button" class="icon-button" id="search-open" aria-label="Search conversations" title="Search conversations (⌘ K)"><span data-icon="search"></span></button>
           <button type="button" id="new-room-top" class="new-chat header-new-room" aria-label="New room" title="New room" aria-haspopup="dialog" aria-controls="room-dialog"><span data-icon="users"></span><span>New room</span></button>
 
-          <div class="chat-navigation"><button type="button" data-chat-nav="menu-button">Conversations</button><button type="button" data-view="home">Workspace home</button><button type="button" data-chat-nav="agents-open">Agents</button><button type="button" data-chat-nav="tools-open">Tools</button><button type="button" data-chat-nav="settings-open">Settings</button></div><section class="conversation-controls" aria-label="Conversation controls">
+          <h2 class="chat-preferences-title">Chat preferences</h2>
+          <button type="button" id="chat-agent-history"><span data-icon="history"></span>Agent conversation history</button>
+          <button type="button" id="chat-room-preferences" hidden><span data-icon="users"></span>Room preferences</button>
+          <button type="button" id="chat-character-settings"><span data-icon="users"></span>Change character <small>Agent</small></button>
+          <label class="character-motion chat-motion"><input type="checkbox" id="chat-character-motion"> Animate 3D characters <small>Workspace on this device</small></label>
+          <button type="button" data-mascot-toggle aria-pressed="false" hidden>Pause Classic animation</button>
+          <section class="conversation-controls" aria-label="Conversation controls">
             <label class="reply-agent" for="reply-agent"><span>Agent</span><select id="reply-agent"></select></label>
             <div class="conversation-actions"><button class="icon-button" id="minimize-agent" aria-label="Minimize active agent" title="Minimize active agent"><span data-icon="minimize"></span></button><button class="icon-button" id="close-conversation" aria-label="Close conversation" title="Close conversation"><span data-icon="close"></span></button></div>
           </section>
 
           </div>
           <button class="icon-button browser-toggle" id="browser-toggle" aria-label="Open browser panel" title="Open browser panel" aria-expanded="false" aria-controls="browser-panel"><span data-icon="computer"></span><span class="browser-toggle-label">Computer</span></button>
-          <button type="button" id="conversation-menu-open" class="icon-button mobile-menu-open" popovertarget="conversation-menu" aria-label="Conversation options"><span data-icon="more"></span></button>
+          <button type="button" id="conversation-menu-open" class="icon-button mobile-menu-open" popovertarget="conversation-menu" aria-label="Chat preferences" title="Chat preferences"><span data-icon="settings"></span></button>
         </div>
       </header>
       <div id="agent-workspace" class="agent-workspace">
@@ -43,7 +66,7 @@
           <div id="room-mentions" class="room-mentions" role="group" aria-label="Mention a room agent" hidden></div>
           <p id="room-composer-hint" class="sr-only" hidden>Choose a recipient above, or @mention an agent.</p>
           <small id="composer-status" role="status"></small>
-          <div class="composer-toolbar"><button type="button" id="composer-options" class="icon-button" popovertarget="composer-tools" aria-label="Message options" title="Permissions and scheduling"><span data-icon="more"></span></button><div class="composer-tools" id="composer-tools" popover="auto"><button type="button" id="schedule-open" class="composer-tool" aria-label="Schedule for later"><span data-icon="clock"></span><span>For later</span></button><label class="permission-picker"><span data-icon="shield"></span><select id="interaction-mode" aria-label="Browser and terminal permission" title="Applies to browser and terminal actions. Safe actions still asks for shell commands; Always approve runs them automatically. Detected browser payments and credentials still ask."><option value="confirm">Ask me</option><option value="safe">Approve for me · safe actions</option><option value="allow">Always approve · except payments</option></select></label></div><button type="submit" class="send-button" id="send-button" aria-label="Send message"><span data-icon="arrow-up"></span></button></div>
+          <div class="composer-toolbar"><button type="button" id="composer-options" class="icon-button" popovertarget="composer-tools" aria-label="Message options" title="Permissions for this turn and scheduling"><span data-icon="more"></span></button><div class="composer-tools" id="composer-tools" popover="auto"><button type="button" id="schedule-open" class="composer-tool" aria-label="Schedule for later"><span data-icon="clock"></span><span>For later</span></button><label class="permission-picker"><span data-icon="shield"></span><select id="interaction-mode" aria-label="Browser and terminal permission" title="Applies to browser and terminal actions. Safe actions still asks for shell commands; Always approve runs them automatically. Detected browser payments and credentials still ask."><option value="confirm">Ask me</option><option value="safe">Approve for me · safe actions</option><option value="allow">Always approve · except payments</option></select></label></div><button type="submit" class="send-button" id="send-button" aria-label="Send message"><span data-icon="arrow-up"></span></button></div>
         </form>
         <div class="composer-footnote" id="composer-keyboard-hint"><span>Shift + Enter for a new line</span><span>Enter to send <span class="key-symbol">↵</span></span></div>
       </section>
@@ -75,10 +98,10 @@
       <div id="mac-control-content" role="tabpanel" aria-labelledby="mac-control-tab" tabindex="0" hidden>
         <div class="browser-viewport"><div class="browser-empty">
           <h2 role="status" id="mac-control-status">Mac control is off</h2>
-          <p id="mac-control-setup">In the macOS menu bar, choose <strong>Server → Toggle Computer Control</strong>, then <strong>Enable</strong>.</p>
-          <p id="mac-control-ready" hidden>Start a task and ask your agent to use your Mac.</p>
+          <p id="mac-control-setup">To reconnect manually, choose <strong>Server → Toggle Computer Control</strong>.</p>
+          <p id="mac-control-ready" hidden>Tasks opened here use this Mac’s folders, shell, and default browser.</p>
         </div></div>
-        <div class="panel-note"><span data-icon="shield"></span><p>Approve actions in the native Mac dialog. Approved screenshots go to your server and AI provider.</p></div>
+        <div class="panel-note"><span data-icon="shield"></span><p>Approve actions in the native Mac dialog. Approved command output and screenshots go to your server and AI provider. Shared files are saved with the chat.</p></div>
       </div>
       <div id="activity-content" role="tabpanel" aria-labelledby="activity-tab" hidden><div id="activity-list" class="activity-list"></div></div>
       <footer class="panel-footer"><span id="panel-footer-text">Agent actions appear in Activity.</span></footer>

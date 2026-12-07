@@ -1,4 +1,4 @@
-import {workspaceView} from './state-view.js';
+import {workspaceView,summaryFields} from './state-view.js';
 import {LocalEmbeddings} from './embeddings.js';
 import {openMemory} from './memory.js';
 import {validateTimezone} from './timezone.js';
@@ -15,7 +15,7 @@ import { validateWorkflow, validateSkill, importSkill } from './workflows.js';
 import { validateProfile, defaults, profileTextLimit, ownerPreferenceKeys, currencies, validateAppearance } from './public/profile.js';
 import { fetchImage } from './proxy.js';
 import { imageMime } from './files.js';
-import { createDesktopControl } from './desktop-control.js';
+import { createDesktopControl, desktopClient } from './desktop-control.js';
 import {createConversationReports,reportHtml} from './conversation-reports.js';
 import {validateConnection,publicConnection,connectionSecrets,executeConnection,mcpOAuthProvider} from './connections.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -187,7 +187,11 @@ export function createApp(options = {}) {
     if(pendingCommands.has(requestId)){
       const pending=pendingCommands.get(requestId);if(pending.hash!==hash||pending.path!==path)throw Error('Message request identifier was reused with different content.');return pending.promise;
     }
-    const promise=Promise.resolve().then(()=>operation({...body,clientCommand:{requestId,path,hash}})).finally(()=>pendingCommands.delete(requestId));
+    const promise=Promise.resolve().then(()=>operation({...body,clientCommand:{requestId,path,hash}})).then(jobs=>{
+      const frame=eventFrame('accepted',{requestId,job:summaryFields(jobs[0],['id','conversationId','agentId','status','createdAt','events','files','toolCount'])});
+      for(const client of eventClients)client.send(frame);
+      return jobs;
+    }).finally(()=>pendingCommands.delete(requestId));
     pendingCommands.set(requestId,{promise,hash,path});return promise;
   }
   const limits = new Map();
@@ -338,6 +342,7 @@ export function createApp(options = {}) {
     },
     async fetch(req, server) {
       const url = new URL(req.url); const pathname = url.pathname;
+      const client = desktopClient(req);
       const workspaceId = url.searchParams.get('workspace') || 'default';
       if (!authorize(req.headers.get('authorization'), user, password)) {
         if (rateLimited(`auth:${server?.requestIP(req)?.address || 'local'}`, 20)) return response({ error: 'Too many sign-in attempts. Try again in one minute.' }, 429);
@@ -349,7 +354,7 @@ export function createApp(options = {}) {
       }
       try {
         if (!options.workspaceId && pathname === '/api/desktop' && req.method === 'POST') {
-          return response(desktop.exchange(await json(req,1_510_000)));
+          return response(desktop.exchange(await json(req,1_510_000),client));
         }
         if(!options.workspaceId && pathname.startsWith('/api/oddy')){
           if(pathname==='/api/oddy/events' && req.method==='GET'){
@@ -554,7 +559,7 @@ export function createApp(options = {}) {
         if (definitionMatch) {
           const [,collection,id,action]=definitionMatch, items=store.state[collection], existing=items.find(item=>item.id===id);
           if (id && !existing) return response({error:'Definition not found.'},404);
-          if (collection==='workflows' && id && action==='run' && req.method==='POST') return response(runtime.launchWorkflow(existing,await json(req)),201);
+          if (collection==='workflows' && id && action==='run' && req.method==='POST') return response(runtime.launchWorkflow(existing,{...await json(req),desktopClient:client}),201);
           if (!action && (req.method==='POST' && !id || req.method==='PUT' && id)) {
             const input={...await json(req,collection==='skills' ? 7_200_000 : 30_000),id:id || randomUUID()};
             if(collection==='skills' && existing && input.files===undefined)input.files=existing.files;
@@ -612,7 +617,7 @@ export function createApp(options = {}) {
         const roomWorkAction=pathname.match(/^\/api\/rooms\/([a-f0-9-]{36})\/(decision|publish|handoff|start)$/);
         if(roomWorkAction&&req.method==='POST'){
           const [,id,action]=roomWorkAction,input=await json(req,600_000);
-          if(action==='start')return response(runtime.startRoomStage(id,input),201);
+          if(action==='start')return response(runtime.startRoomStage(id,input,[],client),201);
           if(action==='decision')return response(runtime.decideRoom(id,input));
           if(action==='publish'){if(Object.keys(input).length)throw new Error('Publication uses only the approved room versions.');return response(runtime.publishRoom(id));}
           return response(await runtime.handoffRoom(id,input),201);
@@ -622,18 +627,18 @@ export function createApp(options = {}) {
           const room = updateRoom(store.state,roomAction[1],await json(req)); runtime.changed(); return response(room);
         }
         if (roomAction && req.method === 'POST' && roomAction[2]) {
-          if (roomAction[2] === 'messages') return response({jobs:await acceptMessage(await json(req),pathname,body=>runtime.messageRoom(roomAction[1],body))},201);
+          if (roomAction[2] === 'messages') return response({jobs:await acceptMessage({...await json(req),desktopClient:client},pathname,body=>runtime.messageRoom(roomAction[1],body))},201);
           await runtime.cancelRoom(roomAction[1]); return response({ok:true});
         }
         if (pathname === '/api/jobs' && req.method === 'POST') {
           const input = await json(req);
           const room = store.state.conversations.find(c=>c.id===input.conversationId && c.kind==='room');
-          const jobs=await acceptMessage(input,pathname,body=>room?runtime.messageRoom(room.id,body):[runtime.submit(body)]);return response(jobs[0],201);
+          const jobs=await acceptMessage({...input,desktopClient:client},pathname,body=>room?runtime.messageRoom(room.id,body):[runtime.submit(body)]);return response(jobs[0],201);
         }
         const jobAction = pathname.match(/^\/api\/jobs\/([a-f0-9-]{36})\/(answer|respond|cancel|retry|permissions)$/);
         if (jobAction && req.method === 'POST') {
           const [, id, action] = jobAction;
-          if (action === 'respond') return response(runtime.respondToResult(id,await json(req)),201);
+          if (action === 'respond') return response(runtime.respondToResult(id,{...await json(req),desktopClient:client}),201);
           if (action === 'permissions') { runtime.setInteractionMode(id,(await json(req)).interactionMode); return response({ ok:true }); }
           if (action === 'answer') { runtime.answer(id, await json(req)); return response({ ok: true }); }
           if (action === 'cancel') {
@@ -643,9 +648,9 @@ export function createApp(options = {}) {
             void runtime.cancel(id).catch(()=>{job.error='Could not finish stopping this task. Check its current status before retrying.';runtime.changed();});
             return response({accepted:true,jobId:id,status:job.status},202);
           }
-          return response(runtime.retry(id), 201);
+          return response(runtime.retry(id,client), 201);
         }
-        if (pathname === '/api/schedules' && req.method === 'POST') return response(runtime.schedule(await json(req)), 201);
+        if (pathname === '/api/schedules' && req.method === 'POST') return response(runtime.schedule({...await json(req),desktopClient:client}), 201);
         const scheduleMatch = pathname.match(/^\/api\/schedules\/([a-f0-9-]{36})$/);
         if (scheduleMatch && ['PATCH','DELETE'].includes(req.method)) {
           const index = store.state.schedules.findIndex(s => s.id === scheduleMatch[1]);
@@ -653,7 +658,7 @@ export function createApp(options = {}) {
           if (req.method === 'DELETE') store.state.schedules.splice(index, 1);
           else {
             const input = await json(req);
-            if ('prompt' in input) runtime.schedule(input, scheduleMatch[1]);
+            if ('prompt' in input) runtime.schedule({...input,desktopClient:client}, scheduleMatch[1]);
             else { if (typeof input.enabled !== 'boolean') throw new Error('Choose enabled or paused.'); store.state.schedules[index].enabled = input.enabled; }
           }
           runtime.changed(); return response({ ok: true });
@@ -752,6 +757,7 @@ export function createApp(options = {}) {
           await runtime.providers.get(agent.id).request('account/login/complete',{loginId:login.loginId,code:textInput((await json(req)).code,4000)});
           logins.delete(agent.id); await runtime.refreshAccount(agent.id); return response({ok:true});
         }
+        if (client && pathname.startsWith('/api/browser/')) return response({error:'Use the browser on this Mac.'},409);
         if (pathname === '/api/browser/frame' && req.method === 'GET') return response(await browser.frame());
         if (pathname === '/api/browser/takeover' && req.method === 'POST') {
           const { enabled } = await json(req); if (typeof enabled !== 'boolean') throw new Error('Choose browser control mode.');

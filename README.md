@@ -54,7 +54,7 @@ bun start
 
 Open **http://127.0.0.1:4317**, sign in with the credentials saved in `.env`, connect your provider, and create your first agent.
 
-Terminal commands run on the host with the server user’s permissions. Use a dedicated ordinary user for deployment. [Full setup, authentication, and VPS guide →](docs/SETUP.md)
+Web terminal commands run with the server user’s permissions. Use a dedicated ordinary user for deployment. [Odwyn Desktop on macOS](desktop/README.md) uses the Mac’s shell, folders, and default browser with native approval. [Full setup, authentication, and VPS guide →](docs/SETUP.md)
 
 ## Optional local conversation memory
 

@@ -23,9 +23,9 @@ test('minimized agents float as staggered circles, preserve dragging, and respec
   try {
     await page.goto(server.url.href+'#chat');
     expect(await page.locator('.sidebar-agent .agent-avatar').first().evaluate(node=>getComputedStyle(node).animationName)).toBe('agent-breathe');
-    await page.locator('[data-mascot-toggle]').click();
+    await page.locator('#conversation-menu-open').click();await page.locator('[data-mascot-toggle]').click();
     expect(await page.locator('.sidebar-agent .agent-avatar').first().evaluate(node=>getComputedStyle(node).animationPlayState)).toBe('paused');
-    await page.locator('[data-mascot-toggle]').click();await page.locator('#conversation-menu-open').click();await page.locator('#minimize-agent').click();
+    await page.locator('#conversation-menu-open').click();await page.locator('[data-mascot-toggle]').click();await page.locator('#conversation-menu-open').click();await page.locator('#minimize-agent').click();
     await page.getByRole('heading',{name:'Your agents are minimized'}).waitFor();
     const slots=page.locator('.agent-slot');expect(await slots.count()).toBe(5);
     const boxes=await slots.evaluateAll(nodes=>nodes.map(node=>({x:node.offsetLeft,y:node.offsetTop,width:node.offsetWidth,height:node.offsetHeight})));

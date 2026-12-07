@@ -81,13 +81,13 @@ test('create and switch homes, preserve drafts, link settings, and scope downloa
       await page.setViewportSize({width,height:900});
       if(width===320)await page.waitForFunction(()=>document.documentElement.classList.contains('sidebar-collapsed'));
       expect(await page.locator('.topbar').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
-      if(!await page.locator('#workspace-home').isVisible()) await page.locator('#conversation-menu-open').click();
+      if(!await page.locator('#workspace-home').isVisible()) await page.locator('#chat-workspace-open').click();
       expect(await page.locator('#workspace-home').isVisible()).toBe(true);
       await page.locator('#workspace-home').focus();await page.keyboard.press('Enter');await page.locator('#workspace-menu').waitFor({state:'visible'});
       expect(await page.locator('#workspace-home').getAttribute('aria-expanded')).toBe('true');
       const bounds=await page.locator('#workspace-menu').boundingBox();expect(bounds.x).toBeGreaterThanOrEqual(0);expect(bounds.x+bounds.width).toBeLessThanOrEqual(width);
       await page.keyboard.press('Escape');expect(await page.locator('#workspace-menu').isVisible()).toBe(false);
-      await page.locator('#conversation-menu-open').click();
+      if(!await page.locator('#new-room-top').isVisible())await page.locator('#chat-workspace-open').click();
       expect(await page.locator('#new-room-top').isVisible()).toBe(true);
       await page.keyboard.press('Escape');
       if(width===320)await page.screenshot({path:'/tmp/odwyn-workspace-mobile.png'});

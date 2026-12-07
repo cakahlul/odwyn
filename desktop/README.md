@@ -1,6 +1,6 @@
 # Odwyn Desktop
 
-The Tauri client opens the Odwyn UI served by your server. Jobs, provider sign-in, history, and files live on that server.
+The Tauri client opens the Odwyn UI served by your server. The server handles AI providers, chat history, and attachments. Desktop tasks use the Mac for shell commands, local files, and browser actions. Web sessions use the server’s tools. Scheduled tasks created in Desktop use the Mac when Computer Control is connected and you approve their actions.
 
 ## Run on macOS
 
@@ -22,8 +22,8 @@ From the repository root, run `bun test desktop/test` for the desktop sign-in an
 
 ## Computer Control
 
-On macOS 14 or later, sign in to an updated Odwyn server. **Computer → This Mac** shows your Mac connection status. To enable it, choose **Server → Toggle Computer Control → Enable** in the macOS menu bar. This works with a local server or a remote HTTPS server. Start a new chat task and explicitly ask the agent to use your Mac. For example, “Open example.com in my Mac browser and tell me what the window says.”
+Computer Control connects automatically after sign-in to an updated Odwyn server. **Computer → This Mac** shows your connection status. This works with a local server or a remote HTTPS server. Start a chat task in Odwyn Desktop. You can ask about any folder your macOS user can access, specify an absolute working directory, or leave it at your home folder. For example, “Open example.com in my Mac browser and tell me what the window says.”
 
-Approve each action in the native Mac dialog. macOS may ask for **Screen & System Audio Recording** to capture a window and **Accessibility** to send input. Grant the permissions in System Settings and reopen Odwyn Desktop if macOS asks. The agent can list apps, open an app or an address in your default browser, capture the foreground app window, click, scroll, type, and press keys. Leave the target window in front while the agent works.
+Approve each action in the native Mac dialog. Window capture requires macOS 14 or later. macOS may ask for **Screen & System Audio Recording** to capture a window and **Accessibility** to send input. Grant the permissions in System Settings and reopen Odwyn Desktop if macOS asks. The agent can list apps, open an app or an address in your default browser, capture the foreground app window, click, scroll, type, and press keys. Leave the target window in front while the agent works.
 
-Approved window screenshots pass through your connected Odwyn server to your AI provider. Use the same menu item to turn control off. Disconnecting or quitting closes the desktop session.
+Commands run non-interactively. Approved command output and screenshots pass through your Odwyn server to your AI provider. Approved local attachments can be up to 1 MiB. Desktop workflow browser blocks support opening an address. Use **Server → Toggle Computer Control** to pause or reconnect local tools. Local shell commands and browser requests follow the Mac’s network and VPN settings. Disconnecting or quitting closes the desktop session. Desktop tasks need an active session when they use local tools. The launcher currently supports macOS.

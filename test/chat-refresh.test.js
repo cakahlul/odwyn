@@ -176,7 +176,7 @@ test('Oddy streams replies directly without refreshing its conversation or works
   let reads=0;page.on('request',request=>{if(request.method()==='GET'&&['/api/state','/api/oddy'].includes(new URL(request.url()).pathname))reads++;});
   try{
     await page.goto(server.url.href);
-    if(!await page.locator('#oddy-open').isVisible())await page.locator('#conversation-menu-open').click();
+    if(!await page.locator('#oddy-open').isVisible())await page.locator('#chat-workspace-open').click();
     await page.locator('#oddy-open').click();await page.locator('#oddy-prompt').fill('Stream this reply');
     await page.waitForFunction(()=>!document.querySelector('#oddy-send').disabled);await page.locator('#oddy-send').click();
     await page.waitForFunction(()=>document.querySelector('#oddy-prompt').value==='');
@@ -205,14 +205,21 @@ for(const roomMode of [false,true,'broadcast'])for(const sseFirst of [false,true
   try{
     await page.goto(server.url.href+(room?`#chat/${room.id}`:'#chat'));
     if(roomMode===true){await page.locator('#conversation-menu-open').click();await page.locator('#reply-agent').selectOption(primary);await page.keyboard.press('Escape');}
-    if(!sseFirst)await page.route('**/api/state?*',route=>route.fulfill({status:204}));
+    if(!sseFirst){
+      await page.addInitScript(()=>{window.EventSource=class extends EventSource{
+        addEventListener(type,...rest){if(type!=='accepted')super.addEventListener(type,...rest);}
+      };});
+      await page.reload();await page.locator('#prompt').waitFor();
+      if(roomMode===true){await page.locator('#conversation-menu-open').click();await page.locator('#reply-agent').selectOption(primary);await page.keyboard.press('Escape');}
+      await page.route('**/api/state?*',route=>route.fulfill({status:204}));
+    }
     const path=room?`**/api/rooms/${room.id}/messages`:'**/api/jobs';
     await page.route(path,async route=>{requests.push(route.request().postDataJSON());if(requests.length===1){await route.fetch();await gate;await route.abort('failed');}else await route.continue();});
     await page.locator('#prompt').fill('Exactly once');await page.locator('#send-button').click();
     await page.locator('.message-user').filter({hasText:'Exactly once'}).waitFor();
     // A newer draft must remain editable while acceptance is uncertain.
     await page.locator('#prompt').fill('My next message');
-    if(sseFirst)await page.locator('.working-row').waitFor();
+    if(sseFirst)await page.waitForFunction(()=>document.querySelector('#composer').getAttribute('aria-busy')==='false');
     release();
     if(!sseFirst)await page.getByRole('button',{name:'Retry',exact:true}).click();
     await page.waitForFunction(()=>document.querySelector('#composer').getAttribute('aria-busy')==='false');
@@ -326,7 +333,7 @@ test('conversation drafts stay separate across rooms and a new chat',async()=>{
   for(const room of rooms)room.messages.push({id:crypto.randomUUID(),role:'user',text:'Room history',agentId:primary.id,at:new Date().toISOString()});app.runtime.changed();
   const browser=await chromium.launch(),page=await newPageWithoutTutorials(browser,{httpCredentials:{username:'owner',password:'test-password-long-enough'},viewport:{width:390,height:844}});page.setDefaultTimeout(5000);
   const openRoom=async id=>{
-    if(!await page.locator('#search-open').isVisible())await page.locator('#conversation-menu-open').click();
+    if(!await page.locator('#search-open').isVisible())await page.locator('#chat-workspace-open').click();
     await page.locator('#search-open').click();await page.locator('#search-dialog [data-conversation="'+id+'"]:visible').first().click();
   };
   try{

@@ -61,3 +61,32 @@ test('SSE replays retained events and resets an unknown server epoch',async()=>{
   reader=await connect('old-server:0');expect(new TextDecoder().decode((await reader.read()).value)).toContain('"reset":true');
  }finally{await reader?.cancel();await app.close();rmSync(directory,{recursive:true,force:true});}
 },5000);
+
+test('message acceptance reaches SSE with its persisted request ID before provider work',async()=>{
+  const directory=mkdtempSync(join(tmpdir(),'odwyn-receipt-'));
+  const codex=Object.assign(new EventEmitter(),{request:async()=>({account:null}),stop(){}});
+  const origin='https://assistant.test';
+  const app=createApp({directory,user:'owner',password:'test-password-long-enough',origin,codex,browser:{close:async()=>{}}});
+  const headers={authorization:'Basic '+Buffer.from('owner:test-password-long-enough').toString('base64'),origin,'content-type':'application/json'};
+  const requestId=crypto.randomUUID();
+  const post=()=>app.fetch(new Request(origin+'/api/jobs',{method:'POST',headers,body:JSON.stringify({requestId,prompt:'Receipt fixture'})}));
+  let reader;
+  try {
+    await Bun.sleep(60);
+    reader=(await app.fetch(new Request(origin+'/api/events',{headers}))).body.getReader();
+    await reader.read();
+    const responsePromise=post();
+    const {value}=await reader.read();
+    const frame=new TextDecoder().decode(value);
+    expect(frame).toContain('event: accepted');
+    const payload=JSON.parse(frame.split('\n').find(line=>line.startsWith('data: ')).slice(6));
+    const response=await responsePromise;
+    expect(response.status).toBe(201);
+    const job=await response.json();
+    expect(payload).toMatchObject({requestId,job:{id:job.id,conversationId:job.conversationId,status:'queued'}});
+    expect(await (await post()).json()).toMatchObject({id:job.id});
+    expect(app.runtime.state.jobs).toHaveLength(1);
+  } finally {
+    await reader?.cancel();await app.close();rmSync(directory,{recursive:true,force:true});
+  }
+},5000);

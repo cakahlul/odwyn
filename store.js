@@ -295,6 +295,7 @@ export function createJob(state, input, recordMessage = true) {
     state.conversations.unshift(conversation);
   }
   const job = { id: randomUUID(), agentId: agent.id, conversationId: conversation.id, prompt, attachments, interactionMode, status: 'queued', createdAt: now, events: [], toolCount: 0, files: [], scheduleId: input.scheduleId || null };
+  if (input.desktopClient) job.desktopClient = input.desktopClient;
   if(replyTo)job.replyTo=replyTo;
   if(input.clientCommand)job.command={...input.clientCommand,ordinal:input.commandOrdinal||0};
   conversation.lastAgentId = agent.id;
@@ -321,7 +322,7 @@ export function enqueueSchedules(state, now = new Date(), submit = input=>create
   for (const schedule of state.schedules) {
     if (!schedule.enabled || new Date(schedule.nextAt) > now) continue;
     if (state.jobs.some(j => j.scheduleId === schedule.id && ['queued','running','waiting','takeover','stopping','interrupted'].includes(j.status))) continue;
-    try { submit({ prompt: schedule.prompt, agentId: schedule.agentId, interactionMode: schedule.interactionMode, scheduleId: schedule.id }); delete schedule.error; }
+    try { submit({ prompt: schedule.prompt, agentId: schedule.agentId, interactionMode: schedule.interactionMode, scheduleId: schedule.id, desktopClient:schedule.desktopClient }); delete schedule.error; }
     catch(error) { schedule.enabled=false; schedule.error=error.message; count++; continue; }
     schedule.lastAt = now.toISOString();
     if (schedule.intervalMinutes) schedule.nextAt = new Date(now.valueOf() + schedule.intervalMinutes * 60_000).toISOString();

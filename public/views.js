@@ -1,13 +1,7 @@
 import {renderRoomWork} from './room-work-ui.js';
-import { workspaceUrl, $, esc, icon, mascot, badge, date, richText, activeStatuses } from './ui.js';
+import { workspaceUrl, $, esc, icon, badge, date, richText, activeStatuses } from './ui.js';
 import { defaults, agentColor, resolveProfile, avatarSvg } from './profile.js';
 import { roomCompletion } from './room-policy.js';
-
-const suggestions = [
-  ['globe','Research a topic','Find information and include sources.','Research the best places to visit in Yogyakarta for a relaxed weekend. Use the browser and include your sources.'],
-  ['folder','Compare options','Compare prices, features, or availability.','Help me compare options for a new desk. Ask me about budget and size before browsing.'],
-  ['clock','Monitor a website','Schedule a recurring check.','Help me set up a recurring check of my KPI dashboard. Ask for the website and schedule first.'],
-];
 
 export function recentConversations(state) {
   const activity = new Map(state.conversations.map(c => [c.id,c.messages.reduce((latest,m)=>Math.max(latest,Date.parse(m.at)),Date.parse(c.activityAt||c.createdAt))]));
@@ -74,17 +68,11 @@ export function renderChat(state, conversationId) {
   const latest = roundJobs.find(j=>j.pendingSend) || roundJobs.find(j=>activeStatuses.includes(j.status) && j.status !== 'queued') || roundJobs.find(j=>j.status === 'queued') || (conversation?.kind === 'room' && roundJobs.find(j=>j.error)) || jobs[0];
   if(!conversation&&conversationId)return '<p class="loading-state" role="status">Loading conversation…</p>';
   if (!conversation) {
-    const recent = recentConversations(state).slice(0,3);
-    const rows = recent.length ? recent.map(c=> {
-      const job = state.jobs.find(j=>j.conversationId === c.id);
-      return `<button class="suggestion recent-conversation" data-conversation="${esc(c.id)}">${icon('chat')}<span class="suggestion-copy"><strong>${esc(c.title)}</strong><small><time datetime="${esc(c.activityAt)}">${esc(date(c.activityAt))}</time></small></span>${job ? badge(job.status) : ''}<span class="suggestion-arrow">${icon('arrow-up-right')}</span></button>`;
-    }).join('') : suggestions.map(([symbol,title,description,prompt])=>`<button class="suggestion" data-prompt="${esc(prompt)}">${icon(symbol)}<span class="suggestion-copy"><strong>${title}</strong><small>${description}</small></span><span class="suggestion-arrow">${icon('arrow-up-right')}</span></button>`).join('');
-    const paused = document.body.classList.contains('mascot-paused') || profile.character&&profile.character!=='legacy'&&!$('#character-live').checked;
-    return `<div class="welcome"><div class="welcome-title"><div><span class="welcome-kicker">${esc(profile.name)}</span><h1 aria-label="Message ${esc(profile.name)}">What’s on your mind?</h1><p>${esc(profile.specialization || 'A question, a plan, or something to get done.')}</p></div><button type="button" class="mascot-stage" data-mascot-toggle aria-label="Animate agent avatar" aria-pressed="${!paused}" title="${paused ? 'Resume' : 'Pause'} avatar animation">${state.customization ? avatarSvg(profile,'mascot') : mascot}<i class="mascot-spark spark-one" aria-hidden="true"></i><i class="mascot-spark spark-two" aria-hidden="true"></i><i class="mascot-spark spark-three" aria-hidden="true"></i></button></div><section class="suggestions" aria-label="${recent.length ? 'Recent conversations' : 'Example tasks'}"><h2 class="suggestions-heading">${recent.length ? 'Recent conversations' : 'Example tasks'}</h2>${rows}</section></div>`;
+    return `<div class="welcome chat-welcome"><h1>Start a conversation</h1><button type="button" class="text-button" data-open-agent-history>${icon('history')} Agent conversation history</button></div>`;
   }
   if(conversation.messagesLoaded===false&&conversation.messageCount)return '<p class="loading-state" role="status">Loading conversation…</p>';
   if (conversation.kind === 'room' && !conversation.messages.length) return '<div class="room-welcome"><span class="eyebrow">Your room</span><h2>Start the conversation</h2><p>Send a message to everyone, or @mention an agent to bring them in.</p></div>'+renderRoomWork(state,conversation);
-  const browsing = jobs.find(job => job.id === state.runtime.activeJobId && (job.browserUsed || job.events.some(event=>/^(Reading page|navigate|click|fill|type|press|scroll|select|tab|new tab|back|screenshot|save screenshot|wait|upload|dialog)$/.test(event.label))));
+  const browsing = !/^OdwynDesktop\//.test(navigator.userAgent) && jobs.find(job => job.id === state.runtime.activeJobId && (job.browserUsed || job.events.some(event=>/^(Reading page|navigate|click|fill|type|press|scroll|select|tab|new tab|back|screenshot|save screenshot|wait|upload|dialog)$/.test(event.label))));
   const waiting = jobs.filter(job => job.pending);
   const workingAgent = state.agents.find(a => a.id === latest?.agentId);
   const workingProfile = workingAgent?.customization || profile;

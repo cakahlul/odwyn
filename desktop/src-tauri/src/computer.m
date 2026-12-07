@@ -3,6 +3,12 @@
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <WebKit/WebKit.h>
 #import <objc/runtime.h>
+#import <fcntl.h>
+#import <spawn.h>
+#import <sys/stat.h>
+#import <sys/wait.h>
+#import <unistd.h>
+#import <crt_externs.h>
 
 typedef void (^DesktopReply)(NSDictionary *);
 static char computerAssociation;
@@ -12,20 +18,131 @@ static BOOL stringWithin(id value, NSUInteger limit) {
     return [value isKindOfClass:NSString.class] && [value length] > 0 && [value length] <= limit;
 }
 
+static BOOL shellString(id value, NSUInteger limit) {
+    if (!stringWithin(value,limit)) return NO;
+    const char *utf8 = [value UTF8String];
+    return utf8 && strlen(utf8) == [value lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+}
+
+static NSDictionary *shareFile(NSString *path) {
+    const NSUInteger limit = 1024 * 1024;
+    int fd = open(path.fileSystemRepresentation,O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return failure(@"Could not open the local file.");
+    struct stat info;
+    NSMutableData *data = nil;
+    if (fstat(fd,&info) == 0 && S_ISREG(info.st_mode) && info.st_size > 0 && (NSUInteger)info.st_size <= limit) {
+        data = [NSMutableData dataWithCapacity:(NSUInteger)info.st_size];
+        char buffer[8192];
+        while (data.length <= limit) {
+            ssize_t count = read(fd,buffer,sizeof(buffer));
+            if (count == 0) break;
+            if (count < 0) {
+                if (errno == EINTR) continue;
+                data = nil;
+                break;
+            }
+            [data appendBytes:buffer length:(NSUInteger)count];
+        }
+    }
+    close(fd);
+    if (!data.length || data.length > limit) return failure(@"Choose a readable regular file up to 1 MiB.");
+    return @{@"data":[data base64EncodedStringWithOptions:0]};
+}
+
+static pid_t spawnShell(NSString *command, NSString *cwd, int pipes[2][2]) {
+    posix_spawn_file_actions_t files;
+    if (posix_spawn_file_actions_init(&files)) return -1;
+    posix_spawnattr_t attributes;
+    int initialized = posix_spawnattr_init(&attributes);
+    // Keep compatibility with the app’s macOS 14 minimum.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    int setup = initialized || posix_spawn_file_actions_addchdir_np(&files,cwd.fileSystemRepresentation)
+#pragma clang diagnostic pop
+        || posix_spawn_file_actions_addopen(&files,STDIN_FILENO,"/dev/null",O_RDONLY,0)
+        || posix_spawn_file_actions_adddup2(&files,pipes[0][1],STDOUT_FILENO)
+        || posix_spawn_file_actions_adddup2(&files,pipes[1][1],STDERR_FILENO)
+        || posix_spawnattr_setflags(&attributes,POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT)
+        || posix_spawnattr_setpgroup(&attributes,0);
+    pid_t child = -1;
+    char *const arguments[] = {"sh","-c",(char *)command.UTF8String,NULL};
+    if (!setup && posix_spawn(&child,"/bin/sh",&files,&attributes,arguments,*_NSGetEnviron())) child = -1;
+    if (!initialized) posix_spawnattr_destroy(&attributes);
+    posix_spawn_file_actions_destroy(&files);
+    return child;
+}
+
+static NSDictionary *runShell(NSString *command, NSString *cwd, NSUInteger timeoutMs, NSProgress *progress) {
+    if (progress.cancelled) return failure(@"Desktop command cancelled.");
+    int pipes[2][2];
+    if (pipe(pipes[0]) != 0) return failure(@"Could not open the command output pipes.");
+    if (pipe(pipes[1]) != 0) {
+        close(pipes[0][0]); close(pipes[0][1]);
+        return failure(@"Could not open the command output pipes.");
+    }
+    pid_t child = -1;
+    if (fcntl(pipes[0][0],F_SETFL,O_NONBLOCK) == 0 && fcntl(pipes[1][0],F_SETFL,O_NONBLOCK) == 0)
+        child = spawnShell(command,cwd,pipes);
+    close(pipes[0][1]); close(pipes[1][1]);
+    if (child < 0) {
+        close(pipes[0][0]); close(pipes[1][0]);
+        return failure(@"Could not start the shell in the specified Mac folder.");
+    }
+
+    NSMutableData *output[] = {[NSMutableData data],[NSMutableData data]};
+    NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + timeoutMs / 1000.0;
+    BOOL truncated = NO, timedOut = NO, finished = NO;
+    int status = 0;
+    for (;;) {
+        for (int stream = 0; stream < 2; stream++) {
+            char buffer[8192];
+            for (int attempt = 0; attempt < 8; attempt++) {
+                ssize_t count = read(pipes[stream][0],buffer,sizeof(buffer));
+                if (count <= 0) break;
+                NSUInteger keep = MIN((NSUInteger)count,32768 - output[stream].length);
+                [output[stream] appendBytes:buffer length:keep];
+                if (keep < (NSUInteger)count) truncated = YES;
+            }
+        }
+        if (finished) break;
+        siginfo_t info = {0};
+        int waited = waitid(P_PID,child,&info,WEXITED | WNOHANG | WNOWAIT);
+        if (waited < 0 && errno == EINTR) continue;
+        timedOut = !info.si_pid && NSProcessInfo.processInfo.systemUptime >= deadline;
+        if (waited < 0 || info.si_pid || timedOut || progress.cancelled) {
+            if (waited == 0 || errno != ECHILD) kill(-child,SIGKILL);
+            pid_t reaped;
+            do { reaped = waitpid(child,&status,0); } while (reaped < 0 && errno == EINTR);
+            if (reaped < 0) status = -1;
+            finished = YES;
+        } else {
+            usleep(20000);
+        }
+    }
+    close(pipes[0][0]); close(pipes[1][0]);
+    NSString *stdoutText = [[NSString alloc] initWithData:output[0] encoding:NSUTF8StringEncoding];
+    NSString *stderrText = [[NSString alloc] initWithData:output[1] encoding:NSUTF8StringEncoding];
+    return @{@"stdout":stdoutText ?: @"[Non-UTF-8 output]", @"stderr":stderrText ?: @"[Non-UTF-8 output]",
+        @"exitCode":status >= 0 && WIFEXITED(status) ? @(WEXITSTATUS(status)) : NSNull.null,
+        @"signal":status >= 0 && WIFSIGNALED(status) ? [NSString stringWithFormat:@"%d",WTERMSIG(status)] : NSNull.null,
+        @"timedOut":@(timedOut), @"cancelled":@(progress.cancelled), @"truncated":@(truncated)};
+}
+
 @interface OdwynComputer : NSObject
 @property(nonatomic, weak) WKWebView *view;
 @property(nonatomic, copy) NSString *origin;
 @property(nonatomic, copy) NSString *session;
 @property(nonatomic, copy) NSDictionary *snapshot;
+@property(nonatomic, strong) NSProgress *commandProgress;
 @end
 
 @implementation OdwynComputer
 
-- (void)showConnected:(BOOL)connected {
-    [self.view evaluateJavaScript:connected
-        ? @"if (document.documentElement.dataset.odwynComputer !== 'ready') document.documentElement.dataset.odwynComputer = 'ready'"
-        : @"if (document.documentElement.dataset.odwynComputer !== 'off') document.documentElement.dataset.odwynComputer = 'off'"
-        inFrame:nil inContentWorld:[WKContentWorld worldWithName:@"OdwynComputer"]
+- (void)showStatus:(NSString *)status {
+    [self.view callAsyncJavaScript:
+        @"if (document.documentElement && document.documentElement.dataset.odwynComputer !== status) "
+         "document.documentElement.dataset.odwynComputer = status;"
+        arguments:@{@"status":status} inFrame:nil inContentWorld:[WKContentWorld worldWithName:@"OdwynComputer"]
         completionHandler:nil];
 }
 
@@ -52,14 +169,15 @@ static BOOL stringWithin(id value, NSUInteger limit) {
 - (void)stop {
     if (!self.session) return;
     [self send:@{@"phase":@"disconnect"} then:^(__unused NSDictionary *value) {}];
+    [self.commandProgress cancel];
     self.session = nil;
     self.snapshot = nil;
-    [self showConnected:NO];
+    [self showStatus:@"off"];
 }
 
-- (void)again:(NSString *)session {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        if ([self.session isEqualToString:session]) [self poll];
+- (void)again:(NSString *)session after:(int64_t)seconds {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, seconds * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (self.view && [self.session isEqualToString:session]) [self poll];
     });
 }
 
@@ -68,7 +186,7 @@ static BOOL stringWithin(id value, NSUInteger limit) {
     NSMutableDictionary *payload = [result mutableCopy];
     payload[@"phase"] = @"result";
     payload[@"id"] = requestID;
-    [self send:payload then:^(__unused NSDictionary *response) { [self again:session]; }];
+    [self send:payload then:^(__unused NSDictionary *response) { [self again:session after:2]; }];
 }
 
 - (void)poll {
@@ -76,20 +194,17 @@ static BOOL stringWithin(id value, NSUInteger limit) {
     [self send:@{@"phase":@"poll"} then:^(NSDictionary *response) {
         if (![self.session isEqualToString:session]) return;
         if (!response) {
-            [self stop];
-            NSAlert *alert = [NSAlert new];
-            alert.messageText = @"Computer Control disconnected";
-            alert.informativeText = @"Connect to an updated Odwyn server and enable Computer Control again.";
-            [alert runModal];
+            [self showStatus:@"connecting"];
+            [self again:session after:5];
             return;
         }
-        [self showConnected:YES];
-        if (!response[@"action"]) { [self again:session]; return; }
+        [self showStatus:@"ready"];
+        if (!response[@"action"]) { [self again:session after:2]; return; }
         if (stringWithin(response[@"id"],36) && stringWithin(response[@"jobId"],36)
             && [response[@"action"] isKindOfClass:NSDictionary.class]) {
             [self approve:response[@"action"] request:response[@"id"] job:response[@"jobId"] session:session];
         } else {
-            [self again:session];
+            [self again:session after:2];
         }
     }];
 }
@@ -288,9 +403,19 @@ static BOOL post(CGEventRef down, CGEventRef up, pid_t pid) {
     return success ? @{} : failure(@"Could not send input to the target app.");
 }
 
+- (void)watchCommand:(NSString *)requestID progress:(NSProgress *)progress {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (self.commandProgress != progress || progress.cancelled) return;
+        [self send:@{@"phase":@"status", @"id":requestID} then:^(NSDictionary *response) {
+            if (![response[@"ok"] isEqual:@YES]) [progress cancel];
+            else [self watchCommand:requestID progress:progress];
+        }];
+    });
+}
+
 - (void)approve:(NSDictionary *)action request:(NSString *)requestID job:(NSString *)job session:(NSString *)session {
     NSString *name = action[@"action"], *reason = action[@"reason"];
-    if (!stringWithin(name,16) || !stringWithin(reason,300)) {
+    if (!stringWithin(name,16) || !stringWithin(reason,[name isEqual:@"terminal"] ? 1000 : 300)) {
         [self report:failure(@"Invalid Mac request.") request:requestID session:session]; return;
     }
     NSDictionary *snapshot = self.snapshot;
@@ -298,8 +423,19 @@ static BOOL post(CGEventRef down, CGEventRef up, pid_t pid) {
     NSURL *url = nil;
     NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
     NSString *detail = nil;
+    NSString *command = action[@"command"], *cwd = action[@"cwd"] ?: NSHomeDirectory(), *path = action[@"path"];
+    NSNumber *timeout = action[@"timeoutMs"];
+    BOOL terminal = [name isEqualToString:@"terminal"];
+    BOOL share = [name isEqualToString:@"send_file"];
     BOOL input = [@[@"click",@"scroll",@"key",@"type"] containsObject:name];
-    if ([name isEqualToString:@"apps"]) {
+    if (terminal && shellString(command,20000) && shellString(cwd,2000) && [cwd hasPrefix:@"/"]
+        && [timeout isKindOfClass:NSNumber.class] && timeout.integerValue >= 1 && timeout.integerValue <= 120000) {
+        cwd = cwd.stringByResolvingSymlinksInPath;
+        detail = [NSString stringWithFormat:@"Run this command in %@? Output is shared with your server and AI provider.",cwd];
+    } else if (share && shellString(path,2000) && [path hasPrefix:@"/"]) {
+        path = path.stringByResolvingSymlinksInPath;
+        detail = [NSString stringWithFormat:@"Share this file with your connected server?\n%@",path];
+    } else if ([name isEqualToString:@"apps"]) {
         detail = @"Share the list of apps with your Odwyn agent.";
     } else if ([name isEqualToString:@"open_app"] && stringWithin(action[@"bundleId"],200)) {
         url = [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:action[@"bundleId"]];
@@ -330,6 +466,16 @@ static BOOL post(CGEventRef down, CGEventRef up, pid_t pid) {
     NSAlert *alert = [NSAlert new];
     alert.messageText = @"Allow Odwyn to use your Mac?";
     alert.informativeText = [NSString stringWithFormat:@"%@\n\nAgent’s reason: %@",detail,reason];
+    if (terminal) {
+        NSScrollView *scroll = [NSTextView scrollablePlainDocumentContentTextView];
+        scroll.frame = NSMakeRect(0,0,500,160);
+        NSTextView *preview = (NSTextView *)scroll.documentView;
+        preview.string = command;
+        preview.font = [NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightRegular];
+        preview.editable = NO;
+        scroll.hasVerticalScroller = YES;
+        alert.accessoryView = scroll;
+    }
     [alert addButtonWithTitle:@"Don’t Allow"];
     [alert addButtonWithTitle:@"Allow Once"];
     if (@available(macOS 14.0, *)) [NSApp activate];
@@ -348,9 +494,20 @@ static BOOL post(CGEventRef down, CGEventRef up, pid_t pid) {
     }
     [self send:@{@"phase":@"start", @"id":requestID} then:^(NSDictionary *response) {
         if (![self.session isEqualToString:session]) return;
-        if (![response[@"ok"] isEqual:@YES]) { [self again:session]; return; }
+        if (![response[@"ok"] isEqual:@YES]) { [self again:session after:2]; return; }
         DesktopReply finish = ^(NSDictionary *result) { [self report:result request:requestID session:session]; };
-        if ([name isEqualToString:@"screenshot"]) {
+        if (terminal || share) {
+            NSProgress *progress = [NSProgress discreteProgressWithTotalUnitCount:1];
+            self.commandProgress = progress;
+            [self watchCommand:requestID progress:progress];
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+                NSDictionary *result = terminal ? runShell(command,cwd,timeout.unsignedIntegerValue,progress) : shareFile(path);
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (self.commandProgress == progress) self.commandProgress = nil;
+                    finish(result);
+                });
+            });
+        } else if ([name isEqualToString:@"screenshot"]) {
             [self capture:window job:job session:session then:finish];
         } else if ([name isEqualToString:@"apps"]) {
             finish(@{@"apps":apps()});
@@ -371,36 +528,24 @@ static BOOL post(CGEventRef down, CGEventRef up, pid_t pid) {
 }
 @end
 
-void odwyn_toggle_computer(void *handle, const char *origin) {
-    if (@available(macOS 14.0, *)) {
-        // ScreenCaptureKit is weak-linked so older Macs can still sign in.
-    } else {
-        NSAlert *alert = [NSAlert new];
-        alert.messageText = @"Computer Control requires macOS 14 or later";
-        [alert runModal];
-        return;
-    }
+void odwyn_start_computer(void *handle, const char *origin) {
     WKWebView *view = (__bridge WKWebView *)handle;
     OdwynComputer *computer = objc_getAssociatedObject(view, &computerAssociation);
-    if (computer.session) {
-        [computer stop];
-        NSAlert *alert = [NSAlert new];
-        alert.messageText = @"Computer Control is off";
-        [alert runModal];
-        return;
-    }
-    NSAlert *alert = [NSAlert new];
-    alert.messageText = @"Enable Computer Control?";
-    alert.informativeText = @"Agents on this Odwyn server can ask to open apps and control their windows. Each action needs your approval on this Mac. Approved screenshots go to your server and AI provider.";
-    [alert addButtonWithTitle:@"Cancel"];
-    [alert addButtonWithTitle:@"Enable"];
-    if ([alert runModal] != NSAlertSecondButtonReturn) return;
+    if (computer.session) return;
     computer = [OdwynComputer new];
     computer.view = view;
     computer.origin = [NSString stringWithUTF8String:origin];
     computer.session = NSUUID.UUID.UUIDString.lowercaseString;
     objc_setAssociatedObject(view, &computerAssociation, computer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [computer showStatus:@"connecting"];
     [computer poll];
+}
+
+void odwyn_toggle_computer(void *handle, const char *origin) {
+    WKWebView *view = (__bridge WKWebView *)handle;
+    OdwynComputer *computer = objc_getAssociatedObject(view, &computerAssociation);
+    if (computer.session) [computer stop];
+    else odwyn_start_computer(handle,origin);
 }
 
 void odwyn_stop_computer(void *handle) {

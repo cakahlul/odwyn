@@ -17,6 +17,10 @@ test('original GLBs contain five authored states and matching static portraits',
   const json=JSON.parse(bytes.subarray(20,20+bytes.readUInt32LE(12)).toString());
   expect(json.animations.map(clip=>clip.name)).toEqual(['idle','acknowledge','working','waiting','completion']);
   expect(json.animations.every(clip=>clip.channels.length>0)).toBe(true);
+  const idle=json.animations[0].channels.map(({target})=>[json.nodes[target.node].name,target.path]);
+  const signature={moro:['moro-body','scale'],nori:['nori-head','rotation'],tavi:['tavi-body','rotation']};
+  expect(idle).toContainEqual(signature[id]);
+  expect(idle.some(([name,path])=>name.startsWith(id+'-eye-')&&path==='scale')).toBe(true);
   expect(json.materials.every(material=>material.pbrMetallicRoughness)).toBe(true);
   expect(readFileSync(join(import.meta.dir,'../public',character.portrait)).subarray(1,4).toString()).toBe('PNG');
   expect(validateProfile({...defaults,character:id}).character).toBe(id);
@@ -44,11 +48,11 @@ test('character motion is lazy, optional and static without WebGL or with reduce
    if(mode==='reduced')await page.emulateMedia({reducedMotion:'reduce'});
    await page.goto(server.url.href+'#chat/'+job.conversationId);await page.locator('.working-portrait img').waitFor();
    if(mode==='on'){
-    await page.locator('.character-live canvas').waitFor();
+    await page.locator('#chat-character.character-live canvas').waitFor();
     const canvas=await page.locator('.character-canvas').elementHandle();
     for(let n=0;n<4;n++)app.runtime.event(job,'Progress','Working '+n);
     await page.waitForTimeout(150);
-    expect(await canvas.evaluate(node=>node.isConnected)).toBe(true);expect(await page.locator('.character-canvas').count()).toBe(1);
+    expect(await canvas.evaluate(node=>node.parentElement.id)).toBe('chat-character');expect(await page.locator('.character-canvas').count()).toBe(1);
     await page.locator('#prompt').fill('Unsent while working');
     expect(await page.locator('#prompt').inputValue()).toBe('Unsent while working');
     await page.waitForFunction(()=>document.querySelector('.character-canvas')?.dataset.state==='working');
@@ -59,6 +63,23 @@ test('character motion is lazy, optional and static without WebGL or with reduce
     await page.waitForTimeout(1200);await page.waitForFunction(()=>document.querySelector('.character-canvas')?.dataset.state==='idle');
     await page.evaluate(()=>{document.dispatchEvent(new CustomEvent('chat-connection',{detail:false}));document.dispatchEvent(new CustomEvent('chat-connection',{detail:true}));document.dispatchEvent(new Event('visibilitychange'));});
     await page.waitForTimeout(100);expect(await page.locator('.character-canvas').getAttribute('data-state')).toBe('idle');
+    let accept;
+    const gate=new Promise(resolve=>{accept=resolve;});
+    await page.route('**/api/jobs',async route=>{await gate;await route.continue();});
+    try {
+      await page.evaluate(()=>{window.acknowledgements=0;new MutationObserver(()=>{
+        if(document.querySelector('#chat-character canvas')?.dataset.state==='acknowledge')window.acknowledgements++;
+      }).observe(document.querySelector('#chat-character canvas'),{attributeFilter:['data-state']});});
+      await page.locator('#prompt').fill('Acknowledge accepted messages');
+      await page.locator('#send-button').click();
+      await page.locator('.message-user').filter({hasText:'Acknowledge accepted messages'}).waitFor();
+      expect(await page.evaluate(()=>window.acknowledgements)).toBe(0);
+      accept();
+      await page.waitForFunction(()=>window.acknowledgements===1);
+      await page.waitForFunction(()=>document.querySelector('#chat-character canvas')?.dataset.state==='idle');
+      expect(await canvas.evaluate(node=>node.parentElement.id)).toBe('chat-character');
+      expect(await page.evaluate(()=>window.acknowledgements)).toBe(1);
+    }finally{accept();}
     await page.emulateMedia({reducedMotion:'reduce'});await page.locator('.character-canvas').waitFor({state:'detached'});
    }else{
     if(mode==='no-webgl')await page.waitForFunction(()=>document.querySelector('#character-motion-status').textContent.startsWith('Using a static portrait'));

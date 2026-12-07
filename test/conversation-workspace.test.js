@@ -56,9 +56,9 @@ test('persistent roster restores drafts, updates previews and keeps menus keyboa
     await page.locator('#agent-roster [data-agent=rei]').filter({hasText:'Research, with sources'}).waitFor();
     expect(await page.locator('#agent-roster [data-agent=rei]').evaluate(node=>node===document.activeElement)).toBe(true);
     await page.screenshot({path:join(artifacts,'conversation-workspace-desktop.png'),animations:'disabled'});
-    await page.locator('#conversation-menu-open').focus();await page.keyboard.press('Enter');
+    await page.locator('#chat-workspace-open').focus();await page.keyboard.press('Enter');
     expect(await page.locator('#new-room-top').isVisible()).toBe(true);
-    await page.keyboard.press('Escape');expect(await page.locator('#conversation-menu-open').evaluate(node=>node===document.activeElement)).toBe(true);
+    await page.keyboard.press('Escape');expect(await page.locator('#chat-workspace-open').evaluate(node=>node===document.activeElement)).toBe(true);
     await chatAction(page,'#browser-toggle');await page.locator('#browser-panel').waitFor({state:'visible'});
     await page.screenshot({path:join(artifacts,'conversation-workspace-computer.png'),animations:'disabled'});
     await page.locator('#browser-close').click();expect(await page.locator('#conversation-menu-open').evaluate(node=>node===document.activeElement)).toBe(true);
