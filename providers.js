@@ -120,11 +120,12 @@ export class AIProvider extends EventEmitter {
         this.cancelLogin(); this.emit('notification',{method:'account/login/completed',params:{success:false,error:'Sign-in expired. Connect again.'}});
       }, 5 * 60_000);
       try {
-        login.stream = (this.query || query)({prompt:(async function* () {})(),options:{
+        login.stream = (this.query || query)({prompt:(async function* () { await new Promise(done=>controller.signal.addEventListener('abort',done,{once:true})); })(),options:{
           cwd:this.workspace, pathToClaudeCodeExecutable:Bun.which(this.claudeCommand) || this.claudeCommand,
           abortController:controller, tools:[], settingSources:[], mcpServers:{}, strictMcpConfig:true,
           settings:{disableAllHooks:true}, env:{...this.env,CLAUDECODE:undefined},
         }});
+        // The prompt stays open until cancel/abort: ending it closes the CLI's stdin and kills the pending sign-in.
         // ponytail: OAuth controls exist in the pinned SDK runtime; check them when upgrading the SDK.
         const result = await login.stream.claudeAuthenticate(true), url = new URL(result.manualUrl);
         if (this.login !== login) throw new Error('Sign-in cancelled.');
