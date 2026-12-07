@@ -505,6 +505,7 @@ export function createApp(options = {}) {
             }catch(error){if(!pending.url)throw error;}
             if(!pending.url)throw Error('This MCP server did not offer a sign-in page.');
             pending.credentials=existing.apiKey;connectionLogins.set(pending.state,pending);
+            if(client){runtime.changed();return response({authorizationUrl:pending.url,external:true});}
             await browser.action({action:'navigate',url:pending.url},()=>!runtime.activeJobs().length);
             runtime.changed();
             return response({authorizationUrl:pending.url,browser:true});
