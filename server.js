@@ -18,6 +18,7 @@ import { imageMime } from './files.js';
 import { createDesktopControl, desktopClient } from './desktop-control.js';
 import {createConversationReports,reportHtml} from './conversation-reports.js';
 import {validateConnection,publicConnection,connectionSecrets,executeConnection,mcpOAuthProvider} from './connections.js';
+import {auth as mcpAuth} from '@modelcontextprotocol/sdk/client/auth.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {SSEClientTransport} from '@modelcontextprotocol/sdk/client/sse.js';
 
@@ -496,8 +497,13 @@ export function createApp(options = {}) {
             for(const [state,pending] of connectionLogins)if(pending.expires<Date.now()||pending.id===id)connectionLogins.delete(state);
             const pending={id,state:randomUUID(),expires:Date.now()+10*60_000};
             const authProvider=mcpOAuthProvider(existing,connectionRedirect,()=>runtime.changed(),pending);
-            try{await executeConnection(existing,{}, {authProvider});return response({connected:true});}
-            catch(error){if(!pending.url)throw error;}
+            try{
+              await executeConnection(existing,{}, {authProvider});
+              // Some servers accept anonymous connections; only report success when tokens were really saved.
+              if(connectionSecrets(existing).oauth?.tokens)return response({connected:true});
+              if(await mcpAuth(authProvider,{serverUrl:existing.url})==='AUTHORIZED')return response({connected:true});
+            }catch(error){if(!pending.url)throw error;}
+            if(!pending.url)throw Error('This MCP server did not offer a sign-in page.');
             pending.credentials=existing.apiKey;connectionLogins.set(pending.state,pending);
             await browser.action({action:'navigate',url:pending.url},()=>!runtime.activeJobs().length);
             runtime.changed();
