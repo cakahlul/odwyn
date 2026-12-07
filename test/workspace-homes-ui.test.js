@@ -1,4 +1,4 @@
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import {test,expect} from 'bun:test';
 import {chromium} from 'playwright';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -21,7 +21,7 @@ test('create and switch homes, preserve drafts, link settings, and scope downloa
   try {
     await page.goto(server.url.href);await page.locator('#workspace-home:not([disabled])').waitFor();
     expect(await page.locator('#workspace-current-name').textContent()).toBe('Default');
-    await page.locator('#new-chat').click();
+    await chatAction(page,'#new-chat');
     await page.locator('#prompt').fill('Home draft');
     await page.locator('#workspace-home').click();await page.locator('#new-workspace').click();await page.locator('#workspace-home-name').fill('Research');
     await page.locator('#workspace-create-form button').click();
@@ -34,7 +34,7 @@ test('create and switch homes, preserve drafts, link settings, and scope downloa
       await fetch('/api/provider'+location.search+'&scope=global',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({type:'codex',model:'gpt-6.1-sol'})});
     },{...defaults,name:'Research agent'});
     await page.reload();await page.locator('#workspace-home:not([disabled])').waitFor();
-    await page.locator('#tools-open').click();await page.locator('[data-view="workflows"]').click();
+    await chatAction(page,'#tools-open');await page.locator('[data-view="workflows"]').click();
     await page.locator('[data-workflow-new]').click();
     const reviewer=await page.evaluate(async profile=>(await(await fetch('/api/agents'+location.search,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(profile)})).json()),{...defaults,name:'Reviewer'});
     await page.locator(`#reply-agent option[value="${reviewer.id}"]`).waitFor({state:'attached'});
@@ -55,7 +55,7 @@ test('create and switch homes, preserve drafts, link settings, and scope downloa
     expect(await page.evaluate(async()=>(await(await fetch('/api/workflows'+location.search)).json()).map(w=>w.name))).toEqual(['feature delivery']);
     expect(await page.evaluate(async()=>(await(await fetch('/api/workflows')).json()).length)).toBe(0);
     await page.reload();await page.locator('.workflow-row h3').filter({hasText:'feature delivery'}).waitFor();
-    await page.locator('#new-chat').click();
+    await chatAction(page,'#new-chat');
     await page.locator('#prompt').fill('Research draft');
     const uploaded=await page.evaluate(async()=>{
       const form=new FormData();form.append('file',new File(['Research file'],'research.txt'));
@@ -63,7 +63,7 @@ test('create and switch homes, preserve drafts, link settings, and scope downloa
     });
     expect(await page.evaluate(async fileId=>(await fetch('/api/files/'+fileId)).status,uploaded.id)).toBe(404);
     expect(await page.evaluate(async fileId=>(await fetch('/api/files/'+fileId+location.search)).text(),uploaded.id)).toBe('Research file');
-    await page.locator('#settings-open').click();await page.locator('[data-settings-section=sharing]').click();
+    await chatAction(page,'#settings-open');await page.locator('[data-settings-section=sharing]').click();
     await page.locator('[data-share-setting=appearance]').check();
     await page.locator('#toast').filter({hasText:'Shared.'}).waitFor();
     await page.locator('[data-share-setting=provider]').check();
@@ -92,7 +92,7 @@ test('create and switch homes, preserve drafts, link settings, and scope downloa
       await page.keyboard.press('Escape');
       if(width===320)await page.screenshot({path:'/tmp/odwyn-workspace-mobile.png'});
     }
-    await page.locator('#settings-open').click();await page.locator('[data-settings-section=workspaces]').click();
+    await chatAction(page,'#settings-open');await page.locator('[data-settings-section=workspaces]').click();
     await page.locator('#workspace-manage-home').selectOption('default');expect(await page.locator('#workspace-delete').isDisabled()).toBe(true);
     await page.locator('#workspace-manage-home').selectOption(id);await page.locator('#workspace-rename-name').fill('Research lab');await page.locator('#workspace-rename-name').press('Enter');
     await page.locator('#toast').filter({hasText:'Workspace renamed.'}).waitFor();

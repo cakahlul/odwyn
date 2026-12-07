@@ -8,7 +8,7 @@ export function setBrowserVisible(visible, {activity = false} = {}) {
   if(visible&&!activity&&getState?.()?.runtime.takeover){openTakeover();return;}
   document.body.classList.toggle('browser-closed', !visible);
   const toggle = $('#browser-toggle'), panel = $('#browser-panel');
-  if (!visible && panel.contains(document.activeElement)) toggle.focus();
+  if (!visible && panel.contains(document.activeElement)) (toggle.getClientRects().length?toggle:$('#conversation-menu-open')).focus();
   panel.inert = !visible;
   toggle.setAttribute('aria-expanded', String(visible));
   toggle.title = visible ? 'Hide browser panel' : 'Open browser panel';
@@ -29,7 +29,7 @@ function openTakeover(){
 function minimizeTakeover(){
   $('#browser-takeover-dialog').close();
   $('#browser-toggle').setAttribute('aria-expanded','false');
-  $('#browser-toggle').focus();
+  $('#conversation-menu-open').focus();
 }
 
 function updateConversationFrame() {

@@ -1,4 +1,4 @@
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import {test,expect} from 'bun:test';
 import {EventEmitter} from 'node:events';
 import {randomUUID} from 'node:crypto';
@@ -38,7 +38,7 @@ test('owner configures room roles and sees version-specific review progress on d
   const finish=async()=>{const job=runtime.active;runtime.providers.get(job.agentId).emit('notification',{method:'turn/completed',params:{threadId:job.threadId,turn:{id:job.turnId,status:'completed'}}});await runtime.drain();};
   try{
     await page.goto(server.url.href+'#chat');await page.getByRole('heading',{name:'Message Lead',exact:true}).waitFor();
-    if(!await page.locator('#search-dialog').evaluate(node=>node.open))await page.locator('#menu-button').click();await page.locator('#new-room').click();
+    if(!await page.locator('#search-dialog').evaluate(node=>node.open))await chatAction(page,'#menu-button');await page.locator('#new-room').click();
     await page.locator('#room-name').fill('Feature review');
     for(const id of [engineer,observer])await page.locator(`#room-agent-options input[value="${id}"]`).check();
     await page.locator('#room-governance').focus();await page.keyboard.press('Space');

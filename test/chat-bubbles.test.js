@@ -1,4 +1,4 @@
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import { test, expect } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
@@ -58,7 +58,7 @@ test('private and group bubbles identify senders, color safe mentions, and fit m
     app.runtime.state.customization={...first.customization,overrideWorkspace:false};app.runtime.state.appearance={palette:'paper',motion:'reduced'};app.runtime.changed();
     await page.locator('#prompt').fill('');
     await page.screenshot({path:join(artifacts,'private-chat-bubbles.png')});
-    if(!await page.locator('#search-dialog').evaluate(node=>node.open)) await page.locator('#menu-button').click();
+    if(!await page.locator('#search-dialog').evaluate(node=>node.open)) await chatAction(page,'#menu-button');
     await page.locator('#room-list [data-conversation="room"]').click();await page.locator('#messages.room-messages').waitFor();
     expect(await page.locator('.message-assistant .message-meta strong').allTextContents()).toEqual(['Oddy','Rei','Kai Chen']);expect(await page.locator('.room-messages .message-avatar').count()).toBe(3);
     expect(await page.locator('.message-assistant .message-avatar').first().isVisible()).toBe(true);
@@ -116,7 +116,7 @@ test('private and group bubbles identify senders, color safe mentions, and fit m
       });
     });
     for(const contrast of contrasts)expect(contrast).toBeGreaterThanOrEqual(4.5);
-    await page.locator('.copy-message').focus();expect(await page.locator('.copy-message').evaluate(node=>getComputedStyle(node).opacity)).toBe('1');
+    await page.locator('[data-message-actions]').first().click();await page.locator('.copy-message').first().focus();expect(await page.locator('.copy-message').first().evaluate(node=>getComputedStyle(node).opacity)).toBe('1');
     await page.evaluate(()=>{
       document.querySelector('#messages').lastElementChild.querySelector('.message-text').textContent='A long conversation. '.repeat(300);
     });

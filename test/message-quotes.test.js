@@ -84,7 +84,7 @@ for(const roomMode of [false,true])test(`${roomMode?'room':'chat'} quote control
   const endpoint=roomMode ? `**/api/rooms/${conversation.id}/messages` : '**/api/jobs';
   try{
     await page.goto(server.url.href+'#chat/'+conversation.id);
-    const quote=page.locator(`[data-quote="${source.id}"]`);await quote.click();
+    const quote=page.locator(`[data-quote="${source.id}"]`);await page.locator(`[data-message-id="${source.id}"] [data-message-actions]`).click();await quote.click();
     expect(await page.locator('#quoted-message').innerText()).toContain(source.text);
     await page.getByRole('button',{name:'Remove quote',exact:true}).click();expect(await page.locator('#quoted-message').isVisible()).toBe(false);
     const excerpt='Original draft';
@@ -112,7 +112,7 @@ for(const roomMode of [false,true])test(`${roomMode?'room':'chat'} quote control
     const failure=new Promise(resolve=>{releaseFailure=resolve;});
     await page.route(endpoint,async route=>{await failure;await route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:'Temporary test failure'})});});
     await page.locator('#send-button').click();
-    const pendingQuote=page.locator('.message-user').filter({hasText:prompt}).locator('.quote-message');await pendingQuote.waitFor();expect(await pendingQuote.isDisabled()).toBe(true);releaseFailure();
+    const pendingArticle=page.locator('.message-user').filter({hasText:prompt});await pendingArticle.locator('[data-message-actions]').click();const pendingQuote=pendingArticle.locator('.quote-message');await pendingQuote.waitFor();expect(await pendingQuote.isDisabled()).toBe(true);releaseFailure();
     await page.locator('#toast').filter({hasText:'Temporary test failure'}).waitFor();
     expect(await page.locator('#prompt').inputValue()).toBe(prompt);expect(await page.locator('#quoted-message').isVisible()).toBe(true);
     await page.unroute(endpoint);await page.locator('#send-button').click();

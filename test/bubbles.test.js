@@ -48,7 +48,7 @@ test('minimized agents float as staggered circles, preserve dragging, and respec
     expect(await page.evaluate(id=>JSON.parse(localStorage.getItem('odwyn-bubble-positions'))[id],id)).toEqual(saved);
     await page.emulateMedia({reducedMotion:'reduce'});
     expect(await page.locator('.sidebar-agent .agent-avatar').first().evaluate(node=>getComputedStyle(node).animationName)).toBe('none');
-    await page.locator('#new-chat').hover();expect(await page.locator('#new-chat').evaluate(node=>getComputedStyle(node).transform)).toBe('none');
+    await page.locator('#conversation-menu-open').click();await page.locator('#new-chat').hover();expect(await page.locator('#new-chat').evaluate(node=>getComputedStyle(node).transform)).toBe('none');
     expect(await page.locator('.bubble-avatar').first().evaluate(node=>getComputedStyle(node).animationName)).toBe('none');
     for (const width of [320,768,1024]) {
       await page.setViewportSize({width,height:700});

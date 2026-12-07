@@ -1,4 +1,4 @@
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import { test, expect } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
@@ -20,7 +20,7 @@ test('workspace themes preview, customize, validate, persist and reset without c
   const artifacts=resolve(import.meta.dir,'../artifacts');mkdirSync(artifacts,{recursive:true});
   const request=async(path,appearance)=>{const response=await app.fetch(new Request(new URL(path,server.url),{method:'PUT',headers:{authorization:'Basic '+Buffer.from('owner:test-password-long-enough').toString('base64'),origin:server.url.origin,'content-type':'application/json'},body:JSON.stringify(path==='/api/preferences' ? {text:'Keep my preferences',appearance} : appearance)}));return response;};
   const setRange=async(key,value)=>page.locator(`#appearance-${key}`).evaluate((node,value)=>{node.value=value;node.dispatchEvent(new Event('input',{bubbles:true}));},value);
-  const openSettings=async()=>{await page.locator('#settings-open').click();};
+  const openSettings=async()=>{await chatAction(page,'#settings-open');};
   try{
     const base={palette:'graphite',motion:'reduced'};
     for(const path of ['/api/appearance','/api/preferences'])for(const bad of [{...base,navigation:'invalid'},{...base,dockSize:74},{...base,dockSize:126},{...base,dockSize:'100'},{...base,dockAutoHide:'true'},{...base,opacity:59},{...base,blur:33},{...base,depth:'90'},{...base,radius:3},{...base,customColors:{paper:'url(x)'}},{...base,customColors:{ink:'#ffffff'}},{...base,customColors:{paper:'#ffffff',surface:'#000000'}}])expect((await request(path,bad)).status).toBe(400);
@@ -74,8 +74,8 @@ test('workspace themes preview, customize, validate, persist and reset without c
     await page.locator('#sidebar-collapse').focus();await page.keyboard.press('Enter');
     expect(await page.locator('#sidebar-collapse').getAttribute('aria-expanded')).toBe('false');
     expect((await page.locator('#view').boundingBox()).width).toBeGreaterThan(expanded.width);
-    await page.locator('#settings-open').focus();
-    expect(await page.locator('#settings-open .dock-tooltip').evaluate(node=>getComputedStyle(node).visibility)).toBe('visible');
+    await page.locator('#conversation-menu-open').focus();
+    expect(await page.locator('#conversation-menu-open').evaluate(node=>node===document.activeElement)).toBe(true);
     await page.screenshot({path:join(artifacts,'workspace-sidebar-collapsed.png'),animations:'disabled'});
     await page.reload();await page.locator('#messages').waitFor();
     expect(await page.locator(':root').evaluate(node=>node.classList.contains('sidebar-collapsed'))).toBe(true);
@@ -119,9 +119,9 @@ test('workspace themes preview, customize, validate, persist and reset without c
     expect(await page.locator(':root').getAttribute('data-navigation')).toBe('dock');
     expect(app.runtime.state.appearance.navigation).toBe('dock');
     expect(await page.locator('#dock-size').inputValue()).toBe('125');
-    await page.locator('#prompt').focus();await page.mouse.move(500,200);
+    await chatAction(page,'.workspace-dock [data-view=home]');await page.locator('.home').waitFor();await page.mouse.move(500,200);
     await page.waitForFunction(()=>document.querySelector('.workspace-dock').getBoundingClientRect().top>=innerHeight);
-    const contentBounds = target => target.locator('.agent-workspace, .composer-area').evaluateAll(nodes=>nodes.map(node=>{const {x,y,width,height}=node.getBoundingClientRect();return {x,y,width,height};}));
+    const contentBounds = target => target.locator('.agent-workspace').evaluateAll(nodes=>nodes.map(node=>{const {x,y,width,height}=node.getBoundingClientRect();return {x,y,width,height};}));
     const sidesReachContent = target => target.evaluate(()=>{const main=document.querySelector('.agent-workspace').getBoundingClientRect();return [main.left+2,main.right-2].every(x=>document.elementFromPoint(x,main.bottom-20)?.closest('.agent-workspace'));});
     const hiddenContent = await contentBounds(page);
     const iconBackground = await page.locator('.dock-icon').first().evaluate(node=>getComputedStyle(node).backgroundColor);
@@ -134,14 +134,14 @@ test('workspace themes preview, customize, validate, persist and reset without c
     expect(await page.locator('.dock-icon').first().evaluate(node=>getComputedStyle(node).backgroundColor)).toBe(iconBackground);
     expect(await page.locator('.workspace-dock').evaluate(node=>getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
     await page.screenshot({path:join(artifacts,'workspace-dock-large-revealed.png'),animations:'disabled'});
-    await page.locator('#prompt').focus();await page.mouse.move(500,200);
+    await page.locator('.home .home-agent').first().focus();await page.mouse.move(500,200);
     await page.waitForFunction(()=>document.querySelector('.workspace-dock').getBoundingClientRect().top>=innerHeight);
     const handle = await page.locator('.dock-reveal-button').boundingBox();
     await page.mouse.move(handle.x+handle.width/2,handle.y+handle.height-1);
     await page.waitForFunction(()=>document.querySelector('.workspace-dock').getBoundingClientRect().bottom<=innerHeight);
     const touch = await browser.newContext({httpCredentials:{username:'owner',password:'test-password-long-enough'},viewport:{width:320,height:700},hasTouch:true,isMobile:true});
     try {
-      const mobile = await newPageWithoutTutorials(touch);mobile.setDefaultTimeout(5000);await mobile.goto(server.url.href+'#chat/theme-chat');await mobile.locator('#messages').waitFor();
+      const mobile = await newPageWithoutTutorials(touch);mobile.setDefaultTimeout(5000);await mobile.goto(server.url.href+'#home');await mobile.locator('.home').waitFor();
       // Mobile navigation stays reachable even when desktop dock auto-hide is saved.
       expect(await mobile.locator('.workspace-dock').isVisible()).toBe(true);
       expect(await mobile.locator('.dock-reveal-button').isVisible()).toBe(false);
@@ -149,7 +149,7 @@ test('workspace themes preview, customize, validate, persist and reset without c
       expect(mobileDock.x).toBe(0);expect(mobileDock.width).toBe(320);
       expect(mobileDock.y+mobileDock.height).toBe(700);
       await mobile.screenshot({path:join(artifacts,'workspace-dock-autohide-mobile.png'),animations:'disabled'});
-      await mobile.locator('#prompt').tap();
+      await mobile.locator('.home').tap();
     } finally { await touch.close(); }
     await openSettings();await page.locator('#dock-size').fill('75');await page.locator('#dock-auto-hide').uncheck();
     await page.locator('#preferences-form > .form-footer button.primary-button').click();await page.locator('#settings-dialog').waitFor({state:'hidden'});
@@ -157,7 +157,7 @@ test('workspace themes preview, customize, validate, persist and reset without c
     expect(await page.locator('.dock-reveal-button').isVisible()).toBe(false);
     const fixedContent = await page.locator('.agent-workspace').boundingBox(), fixedDock = await page.locator('.workspace-dock').boundingBox();
     expect(fixedContent.y+fixedContent.height).toBeLessThanOrEqual(fixedDock.y);
-    await page.locator('#agents-open').click();await page.locator('.agent-menu summary').first().click();await page.getByRole('button',{name:'Customize agent',exact:true}).first().click();
+    await chatAction(page,'#agents-open');await page.locator('.agent-menu summary').first().click();await page.getByRole('button',{name:'Customize agent',exact:true}).first().click();
     await page.locator('[data-custom-step="0"]').click();await page.getByText('Colors & expression',{exact:true}).click();
     for(const [key,value] of Object.entries({bodyColor:'#81ae76',eyeColor:'#abcdef',mouthColor:'#234567'})){
       const color=page.locator(`#agent-${key}`),hex=page.locator(`[data-color-for="agent-${key}"]`);

@@ -1,3 +1,4 @@
+import {setupCharacters} from './characters-ui.js';
 import {renderConnections,setupConnections} from './connections-ui.js';
 import {renderAudit,setupAudit} from './audit-ui.js';
 import {setupChatComposer} from './chat-composer.js';
@@ -59,6 +60,10 @@ function syncConversationMenu() {
   menu.setAttribute('popover','auto');
   positionWorkspacePicker();
 }
+for(const id of ['new-chat','browser-toggle','composer-options'])$('#conversation-menu').append($('#'+id));
+$('#composer-options').innerHTML=icon('settings')+'<span>Message options</span>';
+$('#chat-back').onclick=()=>view==='chat'?$('#search-open').click():navigate('home');
+$('#conversation-menu').addEventListener('click',event=>{const button=event.target.closest('[data-chat-nav]');if(button)$('#'+button.dataset.chatNav).click();});
 syncConversationMenu();
 mobileLayout.addEventListener('change',syncConversationMenu);
 $('#conversation-menu').addEventListener('click',event => {
@@ -89,6 +94,22 @@ for (const key of ['language','detail']) $(`#global-${key}`).innerHTML = Object.
 let state = null, conversationId = null, view = 'home', filter = 'all', signature = '', busy = false, attachments = [], pendingAttachments = [], providerAgentId = null, providerGlobal = false, providerAdding = false;
 let workspace = null, agentId = localStorage.getItem(storageKey('odwyn-agent')), switching = false, dockSignature = '', rosterSignature = '';
 const drafts = new Map(JSON.parse(sessionStorage.getItem(storageKey('odwyn-drafts')) || '[]'));
+const agentViews=new Map(JSON.parse(sessionStorage.getItem(storageKey('odwyn-agent-views')) || '[]'));
+const draftKey=(id=conversationId,owner=agentId)=>id||'new:'+owner;
+for(const [key,draft] of [...drafts])if(key!==draft.conversationId && !key.startsWith('new:')){
+  drafts.delete(key);drafts.set(draftKey(draft.conversationId,key),{...draft,ownerAgentId:key});agentViews.set(key,{view:draft.view,conversationId:draft.conversationId,filter:draft.filter});
+}
+function persistDrafts(){sessionStorage.setItem(storageKey('odwyn-drafts'),JSON.stringify([...drafts]));sessionStorage.setItem(storageKey('odwyn-agent-views'),JSON.stringify([...agentViews]));}
+function reconcileConversationDraft(pending,id){
+  const key=draftKey(pending.conversationId,pending.ownerAgentId),draft=drafts.get(key);
+  if(draft && key!==id){
+    drafts.delete(key);draft.conversationId=id;drafts.set(id,draft);
+    const last=agentViews.get(pending.ownerAgentId);if(last?.conversationId===pending.conversationId)last.conversationId=id;
+    if(pending.ownerAgentId===agentId)recoveredConversationId=id;
+    persistDrafts();
+  }
+}
+
 const closedAgents = new Set(JSON.parse(localStorage.getItem(storageKey('odwyn-closed-agents')) || '[]'));
 const bubblePositions = JSON.parse(localStorage.getItem(storageKey('odwyn-bubble-positions')) || '{}');
 let transitionAgentId = null, drag = null, suppressBubbleClick = null;
@@ -108,6 +129,7 @@ const currencyNames = new Intl.DisplayNames(['en'],{type:'currency'});
 $('#preferred-currency').innerHTML = currencies.map(code=>`<option value="${code}">${code === 'source' ? 'Original currency' : `${code} · ${esc(currencyNames.of(code))}`}</option>`).join('');
 hydrateIcons(); setupBrowser(() => state);
 const visitTutorial=setupTutorials();
+const characterMotion=setupCharacters(()=>({state,view,conversationId}));
 setupWorkspaceSettings(refresh);
 setupKnowledge(() => state,refresh);
 setupConversationReports(()=>view==='chat'?workspace?.conversations.find(c=>c.id===conversationId):null);
@@ -124,8 +146,7 @@ function selectState() {
   } else if(pendingSend){
     const accepted=workspace.jobs.find(job=>job.id===pendingSend.jobId || job.requestId===pendingSend.id);
     if(accepted){
-      const draft=drafts.get(pendingSend.ownerAgentId);
-      if(draft?.conversationId===pendingSend.conversationId && draft.conversationId!==accepted.conversationId){draft.conversationId=accepted.conversationId;if(pendingSend.ownerAgentId===agentId)recoveredConversationId=accepted.conversationId;sessionStorage.setItem(storageKey('odwyn-drafts'),JSON.stringify([...drafts]));}
+      reconcileConversationDraft(pendingSend,accepted.conversationId);
       pendingSend.accepted=true;
       pendingSend.job=accepted;pendingSend.jobId=accepted.id;
       if(conversationId===pendingSend.conversationId && conversationId!==accepted.conversationId){
@@ -241,9 +262,13 @@ function renderMentions() {
   const room = currentRoom(), prompt = $('#prompt');
   const highlights = $('#prompt-highlights');
   highlights.style.width = prompt.clientWidth + 'px';
-  highlights.textContent = prompt.value;
-  colorMentions(highlights,workspace?.agents.filter(a=>!room || room.memberIds.includes(a.id)),[...(workspace?.skills || []),...(workspace?.workflows || [])],true);
-  if (prompt.value.endsWith('\n')) highlights.append('\n');
+  const agents=workspace?.agents.filter(a=>!room || room.memberIds.includes(a.id))||[],commands=[...(workspace?.skills||[]),...(workspace?.workflows||[])];
+  const signature=JSON.stringify([prompt.value,agents.map(agent=>[agent.id,agent.customization?.name,agentColor(agent.customization)]),commands.map(item=>item.command)]);
+  if(highlights.mentionSignature!==signature){
+    highlights.textContent=prompt.value;colorMentions(highlights,agents,commands,true);
+    if(prompt.value.endsWith('\n'))highlights.append('\n');
+    highlights.mentionSignature=signature;
+  }
   highlights.scrollTop = prompt.scrollTop;
   highlights.scrollLeft = prompt.scrollLeft;
   const match = prompt.value.slice(0,prompt.selectionStart).match(/(?:^|\s)@([^@\n"]*)$/);
@@ -384,15 +409,13 @@ async function switchAgent(nextId, { closing = false, sharedChat = null, keepDra
   const panel = $('#agent-workspace'); panel.inert = true;
   try {
     saveDraft();
-    const currentDraft = drafts.get(agentId);
     await animateAgent(agentId,false);
     agentId = nextId; localStorage.setItem(storageKey('odwyn-agent'),nextId || 'minimized');
     transitionAgentId = nextId;
-    if (sharedChat || keepDraft) {
-      const previous = keepDraft ? currentDraft : drafts.get(nextId);
-      drafts.set(nextId,{...previous,view:'chat',conversationId:sharedChat,...(keepDraft || previous?.conversationId === sharedChat ? {} : {prompt:'',attachments:[],mode:'confirm',height:''})});
-      sessionStorage.setItem(storageKey('odwyn-drafts'),JSON.stringify([...drafts]));
-    }
+    const previous=agentViews.get(nextId);
+    view=sharedChat||keepDraft?'chat':previous?.view||'chat';
+    conversationId=sharedChat||keepDraft?sharedChat:previous?.conversationId||null;
+    filter=previous?.filter||'all';
     selectState(); const draft = restoreDraft();
     signature = ''; render(); setNavigation(false);
     $('#view').scrollTo({top:draft?.scroll || 0,behavior:'instant'}); panel.scrollTo({top:draft?.mainScroll || 0,behavior:'instant'});
@@ -413,16 +436,17 @@ function closeAgent(id) {
 
 function saveDraft() {
   if (!agentId) return;
-  drafts.set(agentId, { view, conversationId, filter, replyTo:quoteDrafts.get(conversationId) || null, prompt:$('#prompt').value, height:$('#prompt').style.height, attachments, mode:$('#interaction-mode').value, scroll:$('#view').scrollTop, mainScroll:$('#agent-workspace').scrollTop, paused:document.body.classList.contains('mascot-paused') });
-  sessionStorage.setItem(storageKey('odwyn-drafts'),JSON.stringify([...drafts]));
+  drafts.set(draftKey(), { ownerAgentId:agentId, view, conversationId, filter, recipient:roomRecipients.get(conversationId)||'all', replyTo:quoteDrafts.get(conversationId) || null, prompt:$('#prompt').value, height:$('#prompt').style.height, attachments, mode:$('#interaction-mode').value, scroll:$('#view').scrollTop, mainScroll:$('#agent-workspace').scrollTop, paused:document.body.classList.contains('mascot-paused') });
+  agentViews.set(agentId,{view,conversationId,filter});persistDrafts();
 }
 addEventListener('pagehide',saveDraft);
 addEventListener('workspace-deleted',event=>{if(event.detail===workspaceId)agentId=null;});
 
 function restoreDraft() {
-  const draft = drafts.get(agentId);
-  view = draft?.view || 'chat'; conversationId = draft?.conversationId || null; filter = draft?.filter || 'all'; attachments = draft?.attachments || [];
-  if(draft?.replyTo)quoteDrafts.set(conversationId,draft.replyTo);
+  const draft = drafts.get(draftKey());
+  attachments = draft?.attachments || [];
+  if(draft?.replyTo)quoteDrafts.set(conversationId,draft.replyTo);else quoteDrafts.delete(conversationId);
+  if(conversationId)roomRecipients.set(conversationId,draft?.recipient||'all');
   $('#prompt').value = draft?.prompt || ''; $('#prompt').style.height = draft?.height || '';
   $('#interaction-mode').value = draft?.mode || 'confirm'; renderAttachments();
   document.body.classList.toggle('mascot-paused',!!draft?.paused);
@@ -449,7 +473,7 @@ function setNavigation(open, {focusSearch = true} = {}) {
   if (open) { $('#search-dialog').showModal(); search(); focusTarget.focus(); }
 }
 for (const [buttonId, dialogId] of [['menu-button','search-dialog'],['agents-open','agents-dialog'],['tools-open','tools-dialog']]) {
-  $('#'+dialogId).addEventListener('close', () => $('#'+buttonId).setAttribute('aria-expanded','false'));
+  $('#'+dialogId).addEventListener('close', () => {$('#'+buttonId).setAttribute('aria-expanded','false');if(document.documentElement.dataset.screen==='chat'&&document.activeElement===document.body&&!document.querySelector('dialog[open]'))$('#conversation-menu-open').focus({preventScroll:true});});
   $('#'+buttonId).setAttribute('aria-expanded','false');
 }
 
@@ -458,7 +482,7 @@ function navigate(next = 'chat', id = null) {
   if (next === 'home') id = conversationId;
   const chat = workspace.conversations.find(c => c.id === id), owner = chat?.lastAgentId || chat?.agentId;
   if (!['home','audit'].includes(next) && (owner && id !== conversationId && owner !== agentId || !agentId)) { void switchAgent(owner || workspace.agents[0].id,{sharedChat:id}).then(() => { if (agentId) navigate(next,id); }); return; }
-  view = next; if (next === 'chat') conversationId = id; signature = ''; render();if(refreshing)refreshPending=true;else void refresh();
+  saveDraft();view = next; if (next === 'chat') {conversationId = id;restoreDraft();} signature = ''; render();if(refreshing)refreshPending=true;else void refresh();
   $('#agent-workspace').scrollTop = 0;
   setNavigation(false);
   if (view === 'chat') $('#prompt').focus();
@@ -523,7 +547,10 @@ function render() {
   const conversation = state.conversations.find(c => c.id === conversationId);
   const permissionJob = state.jobs.find(job=>job.conversationId === conversationId && ['running','waiting','takeover'].includes(job.status)) || state.jobs.find(job=>job.conversationId === conversationId && job.status === 'queued');
   if (permissionJob && !$('#interaction-mode').disabled) $('#interaction-mode').value = permissionJob.interactionMode;
-  $('#prompt').placeholder = conversation?.kind === 'room' ? 'Message the room, or @mention an agent…' : conversation ? 'Reply or ask a follow-up…' : 'Describe a task or ask a question…';
+  $('#prompt').placeholder='Message…';
+  $('#chat-back').setAttribute('aria-label',view==='chat'?'Back to conversations':'Back to workspace');
+  const currentJobs=state.jobs.filter(job=>job.conversationId===conversationId),pending=currentJobs.find(job=>job.pending);
+  $('#chat-state').textContent=pending?'Needs your input':currentJobs.some(job=>job.status==='running')?'Working':currentJobs.some(job=>job.status==='queued')?'Queued':currentJobs[0]?.status==='interrupted'?'Interrupted':'';
   $('#main').classList.toggle('chat-start', view === 'chat' && !conversation);
   $('#agent-workspace').classList.toggle('chat-start', view === 'chat' && !conversation);
   $('#page-title').textContent = view === 'chat' ? conversation?.title || 'New conversation' : { home:'Home', audit:'Audit log', runs:'Task runs', routines:'Routines', files:'Files & results', workflows:'Workflows', skills:'Skills', connections:'Connections', knowledge:'Knowledge' }[view];
@@ -589,7 +616,7 @@ function render() {
   updateMemoryStatus();
   updatePendingStops();
   renderActivity(state,conversationId);
-  updateComposerSend();
+  updateComposerSend();void characterMotion.sync();
   if (providerGlobal ? $('#settings-dialog').open : $('#customize-dialog').open && providerAgentId === state.agentId) updateAccount();
 }
 
@@ -642,7 +669,7 @@ function refresh() {
     try {
       const requestedEpoch=eventEpoch,scope=`${view}:${conversationId||''}`,query=new URLSearchParams({view,...(conversationId?{conversationId}:{}),...(state&&loadedScope===scope?{revision:String(state.revision)}:{})});
       const response = await fetch(workspaceUrl(`/api/state?${query}`), {signal:AbortSignal.timeout(10_000)});
-      if (response.status === 204) return;
+      if (response.status === 204) {render();characterMotion.snapshot();return;}
       if (!response.ok) throw new Error('Connection lost. Reload to sign in.');
       const next=await response.json();if(workspace && requestedEpoch===eventEpoch && workspaceEpoch===eventEpoch && next.scope===workspace.scope && next.revision<workspace.revision){refreshPending=true;return;}if(requestedEpoch&&requestedEpoch!==eventEpoch){refreshPending=true;return;}loadedScope=scope;
       if(scope!==`${view}:${conversationId||''}`){refreshPending=true;return;}
@@ -666,7 +693,7 @@ function refresh() {
       workspace = next;workspaceEpoch=eventEpoch;
       if (agentId === 'minimized') agentId = null;
       else if (agentId !== null && !workspace.agents.some(a => a.id === agentId) || !state && agentId === null && localStorage.getItem(storageKey('odwyn-agent')) !== 'minimized') agentId = workspace.agents[0].id;
-      selectState(); render();
+      selectState(); render();characterMotion.snapshot();
     } catch (error) { $('#connection-label').textContent = 'Reconnecting…'; $('.connection').classList.remove('connected'); if (!state) handleError(error); refreshRetry = setTimeout(() => void refresh(), 1000); }
     finally { refreshing = null; if (refreshPending) { refreshPending = false; void refresh(); } }
   })();
@@ -905,7 +932,7 @@ async function search() {
   $('.library-browse').hidden=!!query;$('#search-results').hidden=!query;if(query)$('#search-results').innerHTML='<p role="status">Searching conversations…</p>';
   const agent = workspace.agents.find(a=>a.id === historyAgentId);
   $('#library-title').textContent = agent ? `${agent.customization?.name || defaults.name} conversations` : 'Conversations';
-  const currentId=historyAgentId===agentId?conversationId:drafts.get(historyAgentId)?.conversationId;
+  const currentId=historyAgentId===agentId?conversationId:agentViews.get(historyAgentId)?.conversationId;
   const current=workspace.conversations.find(c=>c.id===currentId&&c.kind!=='room'&&c.agentId===historyAgentId);
   $('#agent-history-latest').hidden=!agent||!current;$('#agent-history-latest').dataset.conversation=current?.id||'';
   const request=++historyRequest,parameters=new URLSearchParams({...query?{q:query}:{},...historyAgentId?{agentId:historyAgentId}:{}});
@@ -1058,7 +1085,7 @@ function restoreUnsentDraft(pending){
   attachments=pending.draftAttachments;$('#interaction-mode').value=pending.interactionMode;
   if(pending.replyTo)quoteDrafts.set(conversationId,pending.replyTo);
   if(pending.roomId){roomRecipients.set(pending.roomId,pending.recipient);$('#reply-agent').value=pending.recipient;}
-  renderAttachments();return true;
+  renderAttachments();saveDraft();return true;
 }
 async function deliverMessage(pending){
   busy=true;pending.delivery='';$('#composer').setAttribute('aria-busy','true');$('#composer-status').textContent='Sending…';saveOutbox();render();
@@ -1067,6 +1094,7 @@ async function deliverMessage(pending){
     const result=await response.json();
     if(!response.ok){const error=new Error(result.error||'Message rejected.');error.status=response.status;throw error;}
     const job=pending.roomId?result.jobs[0]:result;
+    reconcileConversationDraft(pending,job.conversationId);
     pending.job=job;pending.jobId=job.id;
     if(conversationId===pending.conversationId){
       conversationId=job.conversationId;
@@ -1079,6 +1107,7 @@ async function deliverMessage(pending){
     if(!pending.accepted){
       if(error.status>=400 && error.status<500 && error.status!==408){
         if(pendingSend===pending)pendingSend=null;
+        if(!pending.previousConversationId&&conversationId===pending.conversationId){drafts.delete(draftKey());conversationId=null;saveDraft();history.replaceState(null,'','#chat');}
         if(!restoreUnsentDraft(pending)){failedDraft=pending;sessionStorage.setItem(storageKey('odwyn-rejected-draft'),JSON.stringify(pending));}
         handleError(error);
       }else pending.delivery='Delivery uncertain';
@@ -1098,11 +1127,11 @@ function sendChat(redirect=false){
   const id=crypto.randomUUID();
   const payload=JSON.stringify({requestId:id,prompt,replyToMessageId:replyTo?.messageId,replyToSelectedText:replyTo?.selectedText,attachments:attachments.map(file=>file.id),agentId:recipient,conversationId:previousConversationId,interactionMode,...(redirect?{redirect:true}:{})});
   pendingSend={ownerAgentId:agentId,previousConversationId,draftPrompt,draftHeight,draftAttachments:attachments,recipient,replyTo,id,conversationId:conversationId||crypto.randomUUID(),agentId:recipient==='all'?agentId:recipient,text:prompt,attachments:attachments.map(file=>file.id),interactionMode,at:new Date().toISOString(),payload,path:room?`/api/rooms/${room.id}/messages`:'/api/jobs',roomId:room?.id};
-  quoteDrafts.delete(previousConversationId);attachments=[];renderAttachments();
+  drafts.delete(draftKey(previousConversationId));quoteDrafts.delete(previousConversationId);attachments=[];renderAttachments();
   $('#prompt').value='';$('#prompt').style.height='';
   if(room){roomRecipients.delete(room.id);$('#reply-agent').value='all';}
-  conversationId=pendingSend.conversationId;followingLatest=true;selectState();signature='';
-  void deliverMessage(pendingSend);
+  conversationId=pendingSend.conversationId;saveDraft();followingLatest=true;selectState();signature='';
+  void deliverMessage(pendingSend);document.dispatchEvent(new Event('chat-outgoing'));
 }
 $('#composer').onsubmit=event=>{event.preventDefault();sendChat();};
 $('#redirect-room').onclick=()=>sendChat(true);
@@ -1113,7 +1142,7 @@ $('#prompt').onkeydown = event => {
   else if (event.key === 'ArrowDown' && !$('#room-mentions').hidden) { event.preventDefault(); $('#room-mentions button')?.focus(); }
   else if (event.key === 'Escape') $('#room-mentions').hidden = true;
 };
-setupChatComposer({form:$('#composer'),input:$('#prompt'),send:$('#send-button'),onInput:()=>{renderMentions();updateComposerSend();},onFiles:attachFiles});
+setupChatComposer({form:$('#composer'),input:$('#prompt'),send:$('#send-button'),onInput:()=>{saveDraft();renderMentions();updateComposerSend();},onFiles:attachFiles});
 function promptMention(event) {
   const prompt=$('#prompt');if(prompt.selectionStart!==prompt.selectionEnd) return;
   return [...$('#prompt-highlights').querySelectorAll('[data-mention-link]')].find(mention=>event ? [...mention.getClientRects()].some(box=>event.clientX>=box.left && event.clientX<=box.right && event.clientY>=box.top && event.clientY<=box.bottom) : prompt.selectionStart>=Number(mention.dataset.start) && prompt.selectionStart<=Number(mention.dataset.end));
@@ -1242,7 +1271,7 @@ document.addEventListener('click', event => {
     if (action === 'delete') {
       if (confirm(`Delete ${agent.customization?.name || defaults.name}? Its routines will be removed. Chat history and files stay saved.`)) void perform(async () => {
         await api(`/api/agents/${id}`,{},'DELETE');
-        drafts.delete(id); closedAgents.delete(id); delete bubblePositions[id];
+        drafts.delete(draftKey(null,id));agentViews.delete(id); closedAgents.delete(id); delete bubblePositions[id];
         sessionStorage.setItem(storageKey('odwyn-drafts'),JSON.stringify([...drafts])); localStorage.setItem(storageKey('odwyn-closed-agents'),JSON.stringify([...closedAgents])); localStorage.setItem(storageKey('odwyn-bubble-positions'),JSON.stringify(bubblePositions));
         await refresh(); localStorage.setItem(storageKey('odwyn-agent'),agentId || 'minimized');
         toast('Agent deleted. Chat history and files kept.');
@@ -1277,7 +1306,10 @@ document.addEventListener('click', event => {
     return;
   }
   if (target.hasAttribute('data-mascot-toggle')) {
-    const paused = document.body.classList.toggle('mascot-paused');
+    const character=state.customization?.character&&state.customization.character!=='legacy';
+    const paused=character?target.getAttribute('aria-pressed')==='true':document.body.classList.toggle('mascot-paused');
+    if(character){document.body.classList.remove('mascot-paused');$('#character-live').checked=!paused;$('#character-live').dispatchEvent(new Event('change'));}
+    void characterMotion.sync();
     target.setAttribute('aria-pressed',String(!paused));
     target.title = `${paused ? 'Resume' : 'Pause'} avatar animation`;
   }
@@ -1370,7 +1402,7 @@ setupOddy(()=>({view,conversationId:conversationId||'',agentId:agentId||''}));
 const initial=location.hash.slice(1).split('/');
 if(['home','chat','audit','runs','routines','files','workflows','skills','connections','knowledge'].includes(initial[0])){view=initial[0];if(view==='chat')conversationId=initial[1]||null;}
 await refresh();
-if (state && agentId) { restoreDraft(); signature = ''; render(); }
+if (state && agentId) { if(initial[0]==='chat'&&!initial[1]&&recoveredConversationId)conversationId=recoveredConversationId;restoreDraft(); signature = ''; render(); }
 
 if (['home','chat','audit','runs','routines','files','workflows','skills','connections','knowledge'].includes(initial[0]) && (agentId || ['home','audit'].includes(initial[0]))) { view = initial[0]; conversationId = initial[0] === 'home' ? conversationId : initial[1] || (initial[0]==='chat'?recoveredConversationId:null) || null; if(recoveredConversationId && initial[0]==='chat' && !initial[1])history.replaceState(null,'',`#chat/${conversationId}`); signature = ''; render(); }
 if (!initial[0] && state) { view = 'home'; signature = ''; render(); }
@@ -1393,7 +1425,8 @@ updates.onmessage = event => {
   if (refreshing) refreshPending = true;
   else void refresh();
 };
-updates.onerror = () => { $('#connection-label').textContent = 'Reconnecting…'; $('.connection').classList.remove('connected'); };
+updates.onopen=()=>document.dispatchEvent(new CustomEvent('chat-connection',{detail:true}));
+updates.onerror = () => { document.dispatchEvent(new CustomEvent('chat-connection',{detail:false})); $('#chat-state').textContent='Reconnecting';$('#connection-label').textContent = 'Reconnecting…'; $('.connection').classList.remove('connected'); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh(); });
 window.addEventListener('pagehide', event => { if (event.persisted) updates.close(); });
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });

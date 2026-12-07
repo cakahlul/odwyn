@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { createApp } from '../server.js';
-import { newPageWithoutTutorials } from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import { defaults } from '../public/profile.js';
 import { createJob } from '../store.js';
 
@@ -89,7 +89,7 @@ test('Oddy stays reachable in Settings and renders chat, questions and deletion 
       await page.locator('[data-oddy-remove]').click();
     }
     await page.locator('#oddy-close').click();
-    await page.locator('#settings-open').click();
+    await chatAction(page,'#settings-open');
     if(!await page.getByRole('button',{name:'Ask Oddy',exact:true}).isVisible()) await page.locator('#conversation-menu-open').click();
     await page.getByRole('button',{name:'Ask Oddy',exact:true}).click();
     expect(await page.locator('#settings-dialog').evaluate(node=>node.open)).toBe(true);
@@ -139,7 +139,7 @@ test('Oddy stays reachable in Settings and renders chat, questions and deletion 
     expect(oddyProvider).toMatchObject({inherit:false,provider:{model:'my-oddy-model'}});
     expect(app.runtime.state.globalProvider.model).toBe(originalProvider);
     await page.setViewportSize({width:1100,height:800});
-    await page.locator('#new-chat').click();
+    await chatAction(page,'#new-chat');
     const sent=[];
     await page.route('**/api/jobs',async route=>{
       const body=route.request().postDataJSON();sent.push(body);

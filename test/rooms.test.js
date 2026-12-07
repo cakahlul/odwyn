@@ -1,4 +1,4 @@
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import { test, expect } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
@@ -49,7 +49,7 @@ test('conversation rooms create, discuss, target agents, stop, edit, and survive
   };
   try {
     await page.goto(server.url.href+'#chat'); await page.getByRole('heading',{name:'Message Pip',exact:true}).waitFor();
-    if(!await page.locator('#search-dialog').evaluate(node=>node.open)) await page.locator('#menu-button').click();
+    if(!await page.locator('#search-dialog').evaluate(node=>node.open)) await chatAction(page,'#menu-button');
     await page.locator('#new-room').click(); await page.locator('#room-name').fill('Weekend council');
     await page.locator('#room-save').click(); expect(await page.locator('#toast').textContent()).toContain('at least two');
     await page.locator(`#room-agent-options input[value="${scout.id}"]`).check();
@@ -73,7 +73,7 @@ test('conversation rooms create, discuss, target agents, stop, edit, and survive
     expect(room.memberIds).toEqual([primary,scout.id]); expect(room.messages).toHaveLength(0);
     expect(await page.locator('#reply-agent option').evaluateAll(nodes=>nodes.map(n=>n.value))).toEqual(['all',primary,scout.id]);
     expect(await page.locator('#reply-agent').inputValue()).toBe('all');
-    await page.locator('#composer-options').click();
+    await chatAction(page,'#composer-options');
     expect(await page.locator('.permission-picker').isVisible()).toBe(true);
     await page.locator('#interaction-mode').selectOption('safe');
     expect(await page.locator('#schedule-open').isVisible()).toBe(true);
@@ -126,7 +126,7 @@ test('conversation rooms create, discuss, target agents, stop, edit, and survive
     const automatic = app.runtime.state.jobs.slice(0,2);
     expect(automatic.every(j=>j.roomCycle===2)).toBe(true);
     expect(await page.locator('#send-button').isDisabled()).toBe(true);
-    await page.locator('#composer-options').click();
+    await chatAction(page,'#composer-options');
     expect(await page.locator('.permission-picker').isVisible()).toBe(true);
     await page.keyboard.press('Escape');
     await page.locator('#prompt').fill('@Sc');
@@ -185,16 +185,16 @@ test('conversation rooms create, discuss, target agents, stop, edit, and survive
     expect(await page.locator('#room-heading').textContent()).toBe('Weekend planning');
     if(!await page.locator('#close-conversation').isVisible())await page.locator('#conversation-menu-open').click();
     await page.locator('#close-conversation').click(); await page.waitForFunction(()=>document.querySelector('#room-details-open').hidden);
-    if(!await page.locator('#search-dialog').evaluate(node=>node.open)) await page.locator('#menu-button').click();
+    if(!await page.locator('#search-dialog').evaluate(node=>node.open)) await chatAction(page,'#menu-button');
     await page.locator('#room-list [data-conversation]').click(); await page.locator('#room-details-open').waitFor({state:'visible'});
     await page.waitForFunction(()=>!document.querySelector('#minimize-agent').disabled);
-    await page.locator('#new-chat').click(); expect(await page.locator('#room-details-open').isVisible()).toBe(false);
+    await chatAction(page,'#new-chat'); expect(await page.locator('#room-details-open').isVisible()).toBe(false);
     expect(await page.locator('#agent-dock').evaluate(node=>node.hidden)).toBe(false);
     expect(await page.locator('#reply-agent option[value=all]').count()).toBe(0);
     const ordinary=await request('/api/jobs',{prompt:'Original chat title',agentId:primary}); await app.runtime.drain();
     await attach(app.runtime.state.jobs.find(j=>j.id===ordinary.id),'answer.png');
     complete(first,app.runtime.state.jobs.find(j=>j.id===ordinary.id),'Saved chat answer');
-    await page.locator("#menu-button").click();await page.locator(`#history [data-conversation="${ordinary.conversationId}"]`).click();
+    await chatAction(page,'#menu-button');await page.locator(`#history [data-conversation="${ordinary.conversationId}"]`).click();
     await page.locator('#page-title').filter({hasText:'Original chat title'}).waitFor();
     await page.waitForFunction(()=>document.querySelector('.answer-file img')?.naturalWidth===1);
     await page.locator('#page-title').click(); await page.locator('#conversation-name').fill('Weekend notes');
@@ -213,7 +213,7 @@ test('conversation rooms create, discuss, target agents, stop, edit, and survive
     expect(app.runtime.state.conversations.some(c=>c.id===ordinary.conversationId)).toBe(false);
     expect(app.runtime.state.jobs.some(j=>j.conversationId===ordinary.conversationId)).toBe(false);
     expect(await page.locator(`#history [data-conversation="${ordinary.conversationId}"]`).count()).toBe(0);
-    if(!await page.locator('#search-dialog').evaluate(node=>node.open)) await page.locator('#menu-button').click();
+    if(!await page.locator('#search-dialog').evaluate(node=>node.open)) await chatAction(page,'#menu-button');
     await page.locator(`#room-list [data-conversation="${room.id}"]`).click(); await page.locator('#room-details-open').click();
     const dependent=await request('/api/rooms',{title:'Dependent stage',memberIds:room.memberIds});
     app.runtime.state.conversations.find(c=>c.id===dependent.id).handoff={sourceRoomId:room.id};app.runtime.changed();
@@ -228,7 +228,7 @@ test('conversation rooms create, discuss, target agents, stop, edit, and survive
     await page.getByRole('heading',{name:/^Message /,level:1}).waitFor();
     expect(app.runtime.state.conversations.some(c=>c.id===room.id)).toBe(false);
     expect(app.runtime.state.jobs.some(j=>j.conversationId===room.id)).toBe(false);
-    if(!await page.locator('#search-dialog').evaluate(node=>node.open)) await page.locator('#menu-button').click();
+    if(!await page.locator('#search-dialog').evaluate(node=>node.open)) await chatAction(page,'#menu-button');
     expect(await page.locator('#room-list [data-conversation]').count()).toBe(0);
     expect(app.runtime.state.agents).toHaveLength(3);
     await page.reload(); await page.getByRole('heading',{name:/^Message /,level:1}).waitFor();

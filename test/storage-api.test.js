@@ -45,3 +45,17 @@ test('durable message request IDs prevent duplicates and reject different conten
   expect(app.runtime.state.conversations[0].messages[0].requestId).toBe(body.requestId);
  }finally{await app.close();rmSync(directory,{recursive:true,force:true});}
 });
+
+test('a scoped snapshot includes streamed text before the batched message save',async()=>{
+ const directory=mkdtempSync(join(tmpdir(),'odwyn-stream-snapshot-'));
+ const codex=Object.assign(new EventEmitter(),{request:async()=>({account:null}),stop(){}});
+ const app=createApp({directory,user:'owner',password:'test-password-long-enough',origin:'https://odwyn.test',codex,browser:{close:async()=>{}}});
+ try{
+  const job=createJob(app.runtime.state,{prompt:'First reply'});Object.assign(job,{status:'running',threadId:'snapshot-thread',turnId:'snapshot-turn'});app.runtime.conversation(job);app.runtime.active=job;app.runtime.changed();
+  codex.emit('notification',{method:'item/agentMessage/delta',params:{threadId:job.threadId,turnId:job.turnId,itemId:'snapshot-item',delta:'Visible before the save timer.'}});
+  expect(app.runtime.saveTimer).toBeTruthy();
+  const response=await app.fetch(new Request('https://odwyn.test/api/state?view=chat&conversationId='+job.conversationId,{headers:{authorization:'Basic '+Buffer.from('owner:test-password-long-enough').toString('base64')}}));
+  const snapshot=await response.json();expect(snapshot.revision).toBe(app.runtime.revision);
+  expect(snapshot.conversations.find(row=>row.id===job.conversationId).messages.at(-1).text).toBe('Visible before the save timer.');
+ }finally{await app.close();rmSync(directory,{recursive:true,force:true});}
+});

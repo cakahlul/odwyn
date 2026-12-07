@@ -1,4 +1,4 @@
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import { test, expect } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -196,7 +196,7 @@ test('image picker and paste show removable previews; image-only sends persist i
     await page.locator('.message-assistant .file-chip[download]').waitFor();
     expect(await page.locator('.message-user [download]').count()).toBe(0);
     expect(await page.locator('.message-assistant .file-chip[download]').getAttribute('download')).toBe('agent-result.md');
-    await page.locator("#tools-open").click();await page.locator('[data-view="files"]').first().click();
+    await chatAction(page,'#tools-open');await page.locator('[data-view="files"]').first().click();
     await page.locator('.file-list').waitFor();
     expect(await page.locator('.file-row [download]').count()).toBe(app.runtime.state.files.length);
     await page.getByRole('button',{name:'View agent-result.md',exact:true}).click();

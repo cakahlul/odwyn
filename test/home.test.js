@@ -1,4 +1,4 @@
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import {test,expect} from 'bun:test';
 import {EventEmitter} from 'node:events';
 import {mkdtempSync,rmSync,mkdirSync} from 'node:fs';
@@ -43,12 +43,12 @@ test('Home prioritizes work across agents, updates live, preserves drafts and re
     await page.waitForFunction(()=>!document.querySelector('#agent-workspace').inert);
     await page.locator('#prompt').fill('Keep these details for the trip');
     expect(await page.locator('#prompt').inputValue()).toBe('Keep these details for the trip');
-    await page.locator('.workspace-dock [data-view=home]').click();await page.locator('.home').waitFor();
+    await chatAction(page,'.workspace-dock [data-view=home]');await page.locator('.home').waitFor();
     expect(await page.locator('#prompt').inputValue()).toBe('Keep these details for the trip');
     expect(await page.locator('.home-actions .primary-button').textContent()).toBe('Continue your draft');
     await page.getByRole('button',{name:'Continue your draft',exact:true}).click();await page.locator('.approval-card').waitFor();
     expect(await page.locator('#prompt').inputValue()).toBe('Keep these details for the trip');expect(page.url()).toContain('#chat/waiting');
-    await page.locator('#prompt').fill('');await page.locator('.workspace-dock [data-view=home]').click();
+    await page.locator('#prompt').fill('');await chatAction(page,'.workspace-dock [data-view=home]');
     await page.locator('.home [data-conversation="ready"]').focus();
     app.runtime.state.jobs[0].pending.title='What is your budget?';app.runtime.changed();
     await page.locator('.home').filter({hasText:'What is your budget?'}).waitFor();
@@ -81,9 +81,9 @@ test('Home prioritizes work across agents, updates live, preserves drafts and re
     expect(await page.locator('.message-assistant').textContent()).toContain('The itinerary is ready.');
     await page.reload();await page.locator('.message-assistant').waitFor();expect(await page.locator('.home').count()).toBe(0);
     await page.goto(server.url.href);await page.locator('.home').waitFor();
-    await page.locator('#agents-open').click();await page.locator(`[data-select-agent="${first}"]`).click();await page.locator('#agent-history-latest').click();await page.locator('#composer-area').waitFor();
+    await chatAction(page,'#agents-open');await page.locator(`[data-select-agent="${first}"]`).click();await page.locator('#agent-history-latest').click();await page.locator('#composer-area').waitFor();
     expect(await page.locator('.home').count()).toBe(0);
-    await page.locator('.workspace-dock [data-view=home]').click();await page.locator('.home').waitFor();
+    await chatAction(page,'.workspace-dock [data-view=home]');await page.locator('.home').waitFor();
     await page.getByRole('button',{name:'Start a conversation',exact:true}).click();await page.locator('.welcome').waitFor();expect(await page.locator('#prompt').isVisible()).toBe(true);
     app.runtime.state.jobs=[];app.runtime.state.conversations=[];app.runtime.changed();
     await page.goto(server.url.href);await page.getByRole('heading',{name:'Conversations'}).waitFor();
@@ -92,7 +92,7 @@ test('Home prioritizes work across agents, updates live, preserves drafts and re
     await page.locator('.home .home-agent').first().click();await page.locator('.library-actions [data-new-chat]').click();await page.locator('.welcome').waitFor();
     expect(await page.locator('#prompt').evaluate(node=>node===document.activeElement)).toBe(true);
     await page.screenshot({path:join(artifacts,'redesign-chat.png')});
-    await page.locator('.workspace-dock [data-view=home]').click();await page.locator('.home').waitFor();
+    await chatAction(page,'.workspace-dock [data-view=home]');await page.locator('.home').waitFor();
     await page.evaluate(()=>localStorage.setItem('odwyn-agent','minimized'));await page.reload();await page.locator('.home').waitFor();
     expect(await page.locator('.workspace-dock [data-view=home]').isDisabled()).toBe(false);
     await page.getByRole('button',{name:'Start a conversation',exact:true}).click();await page.locator('.welcome').waitFor();

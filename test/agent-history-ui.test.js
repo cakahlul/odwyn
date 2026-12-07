@@ -67,8 +67,8 @@ test('agent history searches only that agent and opens current or latest activit
     await page.waitForFunction(()=>!document.querySelector('#rename-dialog').open);
     expect(state.conversations.some(c=>c.id===ids.older)).toBe(false);
     await page.locator('.mobile-back').click();
-    await page.locator('#view .home-agent').first().click();
-    expect(await page.locator('#search-input').evaluate(n=>n===document.activeElement)).toBe(false);
+    expect(await page.locator('#search-dialog').evaluate(node=>node.open)).toBe(true);
+    expect(await page.locator('#search-input').evaluate(n=>n===document.activeElement)).toBe(true);
     await page.locator('.library-actions [data-new-chat]').click();
     await page.locator('.welcome').waitFor();
     await page.setViewportSize({width:1440,height:960});

@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {chromium} from 'playwright';
 import {createApp} from '../server.js';
 import {defaults,avatarPresets,validateProfile,avatarSvg} from '../public/profile.js';
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 
 test('agent looks preview, save, survive reload and cancel without changing identity',async()=>{
   for(const {label,...look} of Object.values(avatarPresets)) {
@@ -21,7 +21,7 @@ test('agent looks preview, save, survive reload and cancel without changing iden
   page.setDefaultTimeout(5000);const errors=[];page.on('pageerror',error=>errors.push(error.message));
   const artifacts=join(import.meta.dir,'../artifacts');mkdirSync(artifacts,{recursive:true});
   const open=async()=>{
-    await page.locator('#agents-open').click();
+    await chatAction(page,'#agents-open');
     await page.locator('[data-manage-agent] summary').first().click();
     await page.locator('[data-agent-action=customize]').first().click();
     await page.locator('[data-custom-step="0"]').click();

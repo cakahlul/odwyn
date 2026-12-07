@@ -8,6 +8,8 @@ Browser and desktop WebView clients receive workspace change notifications throu
 
 Chat updates reuse message rows and preserve the reader’s visible message when streaming or prepending history. The workspace-scoped session outbox retains the exact serialized request for uncertain delivery; Retry reuses its `requestId`. Owner messages and job summaries expose that ID so HTTP and SSE can reconcile in either order. Room message requests that interrupt active work must explicitly include `redirect: true`; ordinary Send never cancels a discussion. Creating a room prepares available provider transports or SDK imports in the background, without starting inference or changing tool authorization.
 
+Chat uses the same remote UI in browsers and the macOS wrapper; the wrapper bundles only its connection launcher. See [chat redesign verification](CHAT-REDESIGN.md) for packaging, screenshots and measured limits. `bun run build:characters` rebuilds the original GLBs and lazy renderer; `bun scripts/render-characters.js` regenerates matching portraits and the state clip. Character motion is optional and off by default.
+
 Run `bun run test` for the regression suite. Each test file runs in a separate process to keep browser and SQLite handles local. Focused checks use `bun test test/<name>.test.js`. Browser checks require installed Chromium; `bun run browser:install` installs it.
 
 `bun run check:settings`, `bun run check:workflows` and `bun run check:browser` exercise the UI with disposable data. `bun run check:codex` uses real subscription inference and consumes allowance.

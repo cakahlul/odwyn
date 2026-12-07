@@ -1,4 +1,4 @@
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import { test, expect } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -21,7 +21,7 @@ test('agent, workflow and skill mentions navigate from messages and composer wit
   app.runtime.state.conversations=[{id:'mentions',agentId:first.id,title:'Mention navigation',createdAt:at,messages:[{id:'message',agentId:first.id,role:'user',text:'@Rei /pr-review-fe /review-code',at}]}];app.runtime.changed();
   const browser=await chromium.launch(),context=await browser.newContext({httpCredentials:{username:'owner',password:'test-password-long-enough'},viewport:{width:1440,height:900}}),page=await newPageWithoutTutorials(context),errors=[];
   page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(5000);
-  const returnToChat=async()=>{await page.locator('#menu-button').click();await page.locator('#history [data-conversation="mentions"]').click();await page.waitForFunction(()=>document.querySelector('#agent-name').textContent==='Oddy' && !document.querySelector('#agent-workspace').inert && location.hash==='#chat/mentions');await page.locator('#messages').waitFor();};
+  const returnToChat=async()=>{await chatAction(page,'#menu-button');await page.locator('#history [data-conversation="mentions"]').click();await page.waitForFunction(()=>document.querySelector('#agent-name').textContent==='Oddy' && !document.querySelector('#agent-workspace').inert && location.hash==='#chat/mentions');await page.locator('#messages').waitFor();};
   try {
     await page.goto(server.url.href+'#chat/mentions');await page.locator('#messages').waitFor();
     await page.locator('#messages').getByRole('button',{name:'/pr-review-fe',exact:true}).click();
@@ -43,6 +43,10 @@ test('agent, workflow and skill mentions navigate from messages and composer wit
     // Returning from a hidden editor can leave the observer's width stale.
     await page.locator('#prompt-highlights').evaluate(node=>node.style.width='0px');
     await page.locator('#prompt').fill('@Rei');
+    const mention=await page.locator('#prompt-highlights .agent-mention').elementHandle();
+    app.runtime.state.conversations[0].messages[0].text+=' Updated.';app.runtime.changed();
+    await page.locator('#messages .message-text').filter({hasText:'Updated.'}).waitFor();
+    expect(await mention.evaluate(node=>node.isConnected)).toBe(true);
     const agentBox=await page.locator('#prompt-highlights .agent-mention').boundingBox();expect(agentBox.height).toBeLessThanOrEqual((await page.locator('#prompt').boundingBox()).height);await page.mouse.click(agentBox.x+5,agentBox.y+agentBox.height/2);
     await page.waitForFunction(()=>document.querySelector('#agent-name').textContent==='Rei' && !document.querySelector('#agent-workspace').inert);
     expect(app.runtime.state.jobs).toHaveLength(0);expect(errors).toEqual([]);

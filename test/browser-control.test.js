@@ -1,4 +1,4 @@
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import { test, expect } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -41,12 +41,12 @@ test('browser takeover explains queued work, Open browser preserves control, Han
     await page.getByRole('button',{name:'View progress'}).click();
     await page.locator('#activity-content').waitFor({state:'visible'});
     await page.locator('#browser-close').click();
-    await page.locator('#browser-toggle').click();await page.locator('#browser-takeover-dialog[open]').waitFor();
+    await chatAction(page,'#browser-toggle');await page.locator('#browser-takeover-dialog[open]').waitFor();
     expect(await page.locator('#browser-takeover-dialog #takeover-button').count()).toBe(1);
     const bounds=await page.locator('#browser-takeover-dialog').boundingBox(),size=page.viewportSize();
     expect(bounds.width).toBeGreaterThan(size.width*.8);expect(Math.abs(bounds.x+bounds.width/2-size.width/2)).toBeLessThan(2);
     await page.keyboard.press('Escape');await page.locator('#browser-takeover-dialog').waitFor({state:'hidden'});expect(app.runtime.takeover).toBe(true);
-    await page.locator('#browser-toggle').click();await page.locator('#browser-takeover-dialog[open]').waitFor();
+    await chatAction(page,'#browser-toggle');await page.locator('#browser-takeover-dialog[open]').waitFor();
     await page.locator('#takeover-button').click();
     await page.locator('.working-row small').filter({ hasText: 'Waiting for your agent' }).waitFor();
     expect(app.runtime.takeover).toBe(false);

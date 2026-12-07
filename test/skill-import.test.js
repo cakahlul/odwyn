@@ -1,4 +1,4 @@
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import { test, expect } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -24,7 +24,7 @@ test('Import skill previews SKILL.md, handles command collisions, saves a new sk
   try {
     const page = await newPageWithoutTutorials(browser,{httpCredentials:{username:'owner',password:'test-password-long-enough'}});
     await page.goto(server.url.href+'#chat'); await page.locator('.welcome').waitFor();
-    await page.locator('#tools-open').click();await page.locator('[data-view=skills]').click();
+    await chatAction(page,'#tools-open');await page.locator('[data-view=skills]').click();
     await page.locator('[data-skill-edit]').click(); await page.locator('[data-skill-close]').click();
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('button',{name:'Import skill',exact:true}).click();
@@ -44,7 +44,7 @@ test('Import skill previews SKILL.md, handles command collisions, saves a new sk
     expect(app.runtime.state.skills).toHaveLength(2);
     expect(app.runtime.state.skills.find(skill=>skill.id===existing.id).instructions).toBe('Original instructions.');
     expect(app.runtime.state.skills.find(skill=>skill.command==='imported-review').instructions).toBe(body);
-    await page.reload(); await page.locator('#tools-open').click();await page.locator('[data-view=skills]').click();
+    await page.reload(); await chatAction(page,'#tools-open');await page.locator('[data-view=skills]').click();
     await page.getByRole('heading',{name:'Review Code',exact:true}).waitFor();
     const folder=join(directory,'folder-review');mkdirSync(join(folder,'references'),{recursive:true});
     writeFileSync(join(folder,'SKILL.md'),'---\nname: folder-review\n---\nRead references/check.md.');
@@ -57,7 +57,7 @@ test('Import skill previews SKILL.md, handles command collisions, saves a new sk
     await page.getByRole('button',{name:'Save skill',exact:true}).click();
     await page.locator('#skill-editor').waitFor({state:'hidden'});
     expect(app.runtime.state.skills.find(skill=>skill.command==='folder-review').files).toEqual([{path:'references/check.md',content:Buffer.from('Check permissions.').toString('base64')}]);
-    await page.reload();await page.locator('#tools-open').click();await page.locator('[data-view=skills]').click();
+    await page.reload();await chatAction(page,'#tools-open');await page.locator('[data-view=skills]').click();
     await page.locator('[data-skill-edit="'+app.runtime.state.skills.find(skill=>skill.command==='folder-review').id+'"]').click();
     await page.locator('#skill-editor[open]').waitFor();
     expect(await page.locator('#skill-resources').textContent()).toContain('references/check.md');

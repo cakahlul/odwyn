@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {chromium} from 'playwright';
 import {createApp} from '../server.js';
 import {defaults} from '../public/profile.js';
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 
 test('accepted messages unlock while a stalled workspace refresh recovers without overlapping polls',async()=>{
   const directory=mkdtempSync(join(tmpdir(),'odwyn-chat-refresh-'));let app;
@@ -140,7 +140,7 @@ test('SSE updates streamed text without idle workspace polling',async()=>{
     await page.locator('.message-assistant').filter({hasText:'Live streamed text'}).waitFor({timeout:800});
     expect(await page.locator('.message-user').evaluate(node=>node===window.originalUserRow)).toBe(true);
     expect(await page.locator('.working-row small').textContent()).toBe('Reply arriving live…');
-    expect(await page.locator('.working-row .working-avatar').evaluate(node=>node===window.workingAvatar && node.getAnimations()[0]?.currentTime>=window.avatarTime)).toBe(true);
+    expect(await page.locator('.working-row .working-avatar').evaluate(node=>node===window.workingAvatar)).toBe(true);
     expect(await page.locator('.working-row .typing-dots i').first().evaluate(node=>getComputedStyle(node).animationName)).not.toBe('none');
     await page.locator('.message-assistant .message-text p').first().evaluate(node=>{const range=document.createRange();range.setStart(node.firstChild,0);range.setEnd(node.firstChild,4);getSelection().removeAllRanges();getSelection().addRange(range);});
     codex.emit('notification',{method:'item/agentMessage/delta',params:{threadId:job.threadId,turnId:job.turnId,itemId:'stream-item',delta:' continues'}});
@@ -191,7 +191,7 @@ test('Oddy streams replies directly without refreshing its conversation or works
   }finally{await browser.close();await app.close();await server.stop(true);rmSync(directory,{recursive:true,force:true});}
 },10000);
 
-for(const roomMode of [false,true])for(const sseFirst of [false,true])test(`${roomMode?'room':'private'} delivery ${sseFirst?'SSE acceptance before lost response':'Retry after lost HTTP response'} creates one message and one run`,async()=>{
+for(const roomMode of [false,true,'broadcast'])for(const sseFirst of [false,true])test(`${roomMode==='broadcast'?'broadcast room':roomMode?'targeted room':'private'} delivery ${sseFirst?'SSE acceptance before lost response':'Retry after lost HTTP response'} creates one message and one run`,async()=>{
   const {createRoom}=await import('../store.js');
   const directory=mkdtempSync(join(tmpdir(),'odwyn-delivery-'));let app;
   const provider=()=>Object.assign(new EventEmitter(),{stop(){},request:async method=>method==='account/read'?{account:{type:'chatgpt'}}:method.startsWith('thread/')?{thread:{id:crypto.randomUUID()}}:{turn:{id:crypto.randomUUID()}}});
@@ -204,7 +204,7 @@ for(const roomMode of [false,true])for(const sseFirst of [false,true])test(`${ro
   let requests=[],release;const gate=new Promise(resolve=>{release=resolve;});
   try{
     await page.goto(server.url.href+(room?`#chat/${room.id}`:'#chat'));
-    if(roomMode){await page.locator('#conversation-menu-open').click();await page.locator('#reply-agent').selectOption(primary);await page.keyboard.press('Escape');}
+    if(roomMode===true){await page.locator('#conversation-menu-open').click();await page.locator('#reply-agent').selectOption(primary);await page.keyboard.press('Escape');}
     if(!sseFirst)await page.route('**/api/state?*',route=>route.fulfill({status:204}));
     const path=room?`**/api/rooms/${room.id}/messages`:'**/api/jobs';
     await page.route(path,async route=>{requests.push(route.request().postDataJSON());if(requests.length===1){await route.fetch();await gate;await route.abort('failed');}else await route.continue();});
@@ -217,7 +217,8 @@ for(const roomMode of [false,true])for(const sseFirst of [false,true])test(`${ro
     if(!sseFirst)await page.getByRole('button',{name:'Retry',exact:true}).click();
     await page.waitForFunction(()=>document.querySelector('#composer').getAttribute('aria-busy')==='false');
     expect(requests).toHaveLength(sseFirst?1:2);if(!sseFirst)expect(requests[1]).toEqual(requests[0]);
-    expect(app.runtime.state.jobs).toHaveLength(1);
+    expect(app.runtime.state.jobs).toHaveLength(roomMode==='broadcast'?2:1);
+    if(roomMode==='broadcast')expect([...new Set(app.runtime.state.jobs.map(job=>job.roomRoundId))]).toEqual([room.discussion.id]);
     expect(app.runtime.state.conversations.find(row=>row.id===app.runtime.state.jobs[0].conversationId).messages.filter(row=>row.role==='user')).toHaveLength(1);
     expect(await page.locator('#prompt').inputValue()).toBe('My next message');
     await page.unroute('**/api/state?*');await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
@@ -313,3 +314,54 @@ test('reload reconciles an uncertain new conversation and retains its newer draf
     expect(await page.locator('[data-retry-delivery]').count()).toBe(0);
   }finally{await browser.close();await app.close();await server.stop(true);rmSync(directory,{recursive:true,force:true});}
 },15000);
+
+test('conversation drafts stay separate across rooms and a new chat',async()=>{
+  const {createRoom}=await import('../store.js');
+  const directory=mkdtempSync(join(tmpdir(),'odwyn-scoped-drafts-'));let app;
+  const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:(req,srv)=>app.fetch(req,srv)});
+  app=createApp({directory,user:'owner',password:'test-password-long-enough',origin:server.url.origin,codex:Object.assign(new EventEmitter(),{request:async()=>({account:null}),stop(){}}),browser:{close:async()=>{}}});
+  const primary=app.runtime.state.agents[0];app.runtime.state.customization={...defaults};app.runtime.state.globalProvider.configured=true;
+  app.runtime.state.agents.push({id:'peer',customization:{...defaults,name:'Peer'},provider:{...primary.provider}});
+  const rooms=['North','South'].map(title=>createRoom(app.runtime.state,{title,memberIds:[primary.id,'peer']}));
+  for(const room of rooms)room.messages.push({id:crypto.randomUUID(),role:'user',text:'Room history',agentId:primary.id,at:new Date().toISOString()});app.runtime.changed();
+  const browser=await chromium.launch(),page=await newPageWithoutTutorials(browser,{httpCredentials:{username:'owner',password:'test-password-long-enough'},viewport:{width:390,height:844}});page.setDefaultTimeout(5000);
+  const openRoom=async id=>{
+    if(!await page.locator('#search-open').isVisible())await page.locator('#conversation-menu-open').click();
+    await page.locator('#search-open').click();await page.locator('#search-dialog [data-conversation="'+id+'"]:visible').first().click();
+  };
+  try{
+    await page.goto(server.url.href+'#chat/'+rooms[0].id);await page.locator('#prompt').fill('North draft');
+    await page.locator('[data-message-actions]').first().click();await page.locator('[data-quote]').first().click();
+    await page.locator('#file-input').setInputFiles({name:'north.txt',mimeType:'text/plain',buffer:Buffer.from('North only')});await page.locator('.attachment-chip').waitFor();
+    await page.locator('#conversation-menu-open').click();await page.locator('#reply-agent').selectOption('peer');await page.keyboard.press('Escape');
+    await openRoom(rooms[1].id);expect(await page.locator('#prompt').inputValue()).toBe('');expect(await page.locator('#quoted-message').isVisible()).toBe(false);expect(await page.locator('.attachment-chip').count()).toBe(0);expect(await page.locator('#reply-agent').inputValue()).toBe('all');
+    await page.locator('#prompt').fill('South draft');await openRoom(rooms[0].id);expect(await page.locator('#prompt').inputValue()).toBe('North draft');expect(await page.locator('#quoted-message').textContent()).toContain('Room history');expect(await page.locator('.attachment-chip').count()).toBe(1);expect(await page.locator('#reply-agent').inputValue()).toBe('peer');
+    if(!await page.locator('#new-chat').isVisible())await page.locator('#conversation-menu-open').click();await chatAction(page,'#new-chat');
+    expect(await page.locator('#prompt').inputValue()).toBe('');await page.locator('#prompt').fill('New chat draft');
+    await openRoom(rooms[1].id);expect(await page.locator('#prompt').inputValue()).toBe('South draft');
+    await page.reload();expect(await page.locator('#prompt').inputValue()).toBe('South draft');
+  }finally{await browser.close();await app.close();await server.stop(true);rmSync(directory,{recursive:true,force:true});}
+},20000);
+
+test('closing clients keeps accepted work running; reopening shows progress and restart requires review',async()=>{
+  const directory=mkdtempSync(join(tmpdir(),'odwyn-remote-return-'));let app;
+  const provider=()=>Object.assign(new EventEmitter(),{stop(){},request:async method=>method==='account/read'?{account:{type:'chatgpt'}}:method.startsWith('thread/')?{thread:{id:crypto.randomUUID()}}:{turn:{id:crypto.randomUUID()}}});
+  const codex=provider(),server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:(req,srv)=>app.fetch(req,srv)});
+  const make=driver=>createApp({directory,user:'owner',password:'test-password-long-enough',origin:server.url.origin,codex:driver,browser:{close:async()=>{}}});
+  app=make(codex);app.runtime.state.customization={...defaults};app.runtime.state.globalProvider.configured=true;await app.runtime.refreshAccount();
+  const browser=await chromium.launch(),options={httpCredentials:{username:'owner',password:'test-password-long-enough'}};let page;
+  try{
+    page=await newPageWithoutTutorials(browser,options);await page.goto(server.url.href+'#chat');await page.locator('#prompt').fill('Work on the remote server');await page.locator('#send-button').click();await page.locator('.working-row').waitFor();await app.runtime.drain();
+    const job=app.runtime.state.jobs[0],id=job.id,conversation=job.conversationId;await page.close();
+    expect(job.status).toBe('running');
+    codex.emit('notification',{method:'item/agentMessage/delta',params:{threadId:job.threadId,turnId:job.turnId,itemId:'offline-result',delta:'Progress while every window was closed.'}});
+    page=await newPageWithoutTutorials(browser,options);page.setDefaultTimeout(5000);await page.goto(server.url.href+'#chat/'+conversation);
+    await page.locator('.message-assistant').filter({hasText:'Progress while every window was closed.'}).waitFor();expect(app.runtime.state.jobs).toHaveLength(1);
+    job.pending={id:'return-question',type:'question',title:'Choose the next step',detail:'Review before continuing.'};job.status='waiting';app.runtime.changed();
+    await page.locator('#owner-answer').waitFor();await page.reload();await page.locator('#owner-answer').waitFor();expect(app.runtime.state.jobs[0].id).toBe(id);
+    job.pending=null;job.status='running';app.runtime.changed();await app.close();app=make(provider());
+    await page.reload();await page.locator('#messages').waitFor();await page.waitForFunction(()=>document.querySelector('#chat-state').textContent==='Interrupted');
+    expect(app.runtime.state.jobs[0].status).toBe('interrupted');expect(app.runtime.state.jobs).toHaveLength(1);
+    await page.waitForTimeout(100);expect(app.runtime.state.jobs[0].status).toBe('interrupted');
+  }finally{await browser.close();await app.close();await server.stop(true);rmSync(directory,{recursive:true,force:true});}
+},20000);

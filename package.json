@@ -18,7 +18,8 @@
     "browser:install": "playwright install chromium",
     "setup:memory": "node scripts/setup-memory.js",
     "migrate:storage": "bun scripts/migrate-storage.js",
-    "memory:index": "bun scripts/index-memory.js"
+    "memory:index": "bun scripts/index-memory.js",
+    "build:characters": "bun scripts/build-characters.js"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.2.110",
@@ -30,6 +31,7 @@
     "mermaid": "12.3.0",
     "playwright": "1.59.1",
     "sqlite-vec": "0.1.9",
+    "three": "0.187.0",
     "zod": "^4.0.0"
   }
 }

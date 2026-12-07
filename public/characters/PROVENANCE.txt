@@ -1,0 +1,1 @@
+Moro, Nori and Tavi are original Odwyn character geometry and animations authored in scripts/build-characters.js. No third-party models, photographs or textures are used. Portraits are rendered from these same GLB assets. The renderer uses Three.js under the accompanying MIT license.

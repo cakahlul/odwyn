@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {chromium} from 'playwright';
 import {createApp} from '../server.js';
 import {defaults} from '../public/profile.js';
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 
 test('persistent roster restores drafts, updates previews and keeps menus keyboard accessible',async()=>{
   const directory=mkdtempSync(join(tmpdir(),'odwyn-workspace-'));let app;
@@ -35,7 +35,7 @@ test('persistent roster restores drafts, updates previews and keeps menus keyboa
     await page.locator('#prompt').fill('Compare the local train routes.');
     await page.locator(`#agent-roster [data-agent="${first}"]`).click();await page.locator('#agent-history-latest').click();await page.waitForFunction(()=>document.querySelector('#prompt').value==='No more than two hours by train.' && !document.querySelector('#agent-workspace').inert);
     for (const destination of ['routines','workflows','files','runs']) {
-      await page.locator('#tools-open').click();
+      await chatAction(page,'#tools-open');
       await page.locator(`#tools-dialog [data-view="${destination}"]`).click();
       await page.locator(`#agent-roster [data-agent="${first}"]`).click();await page.locator('#agent-history-latest').click();
       await page.waitForFunction(()=>location.hash==='#chat/trip');
@@ -45,9 +45,9 @@ test('persistent roster restores drafts, updates previews and keeps menus keyboa
     await page.locator('.brand[data-view="home"]').click();
     await page.locator(`#agent-roster [data-agent="${first}"]`).click();await page.locator('#agent-history-latest').click();
     await page.waitForFunction(()=>location.hash==='#chat/trip');
-    await page.locator('#tools-open').click();
+    await chatAction(page,'#tools-open');
     await page.locator('#tools-dialog [data-view="runs"]').click();
-    await page.locator('#agents-open').click();
+    await chatAction(page,'#agents-open');
     await page.locator(`#agents-dialog [data-select-agent="${first}"]`).click();await page.locator('#agent-history-latest').click();
     await page.waitForFunction(()=>location.hash==='#chat/trip');
     expect(await page.locator('#agents-dialog').evaluate(node=>node.open)).toBe(false);
@@ -59,11 +59,11 @@ test('persistent roster restores drafts, updates previews and keeps menus keyboa
     await page.locator('#conversation-menu-open').focus();await page.keyboard.press('Enter');
     expect(await page.locator('#new-room-top').isVisible()).toBe(true);
     await page.keyboard.press('Escape');expect(await page.locator('#conversation-menu-open').evaluate(node=>node===document.activeElement)).toBe(true);
-    await page.locator('#browser-toggle').click();await page.locator('#browser-panel').waitFor({state:'visible'});
+    await chatAction(page,'#browser-toggle');await page.locator('#browser-panel').waitFor({state:'visible'});
     await page.screenshot({path:join(artifacts,'conversation-workspace-computer.png'),animations:'disabled'});
-    await page.locator('#browser-close').click();expect(await page.locator('#browser-toggle').evaluate(node=>node===document.activeElement)).toBe(true);
+    await page.locator('#browser-close').click();expect(await page.locator('#conversation-menu-open').evaluate(node=>node===document.activeElement)).toBe(true);
     for(const section of ['tools','settings','agents']) {
-      await page.locator('#'+section+'-open').click();await page.locator('#'+section+'-dialog').waitFor({state:'visible'});
+      await chatAction(page,'#'+section+'-open');await page.locator('#'+section+'-dialog').waitFor({state:'visible'});
       expect(await page.locator('#'+section+'-dialog').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
       if(section==='settings') {
         for(const selector of ['#preferences-form > .form-footer .primary-button','#settings-palette-choices .palette-option','.navigation-choice label']) {
@@ -83,7 +83,7 @@ test('persistent roster restores drafts, updates previews and keeps menus keyboa
     expect(await page.locator('.agent-rail').isVisible()).toBe(false);
     expect(await page.locator('.shell').evaluate(node=>node.scrollWidth===node.clientWidth)).toBe(true);
     await page.screenshot({path:join(artifacts,'conversation-workspace-mobile.png'),animations:'disabled'});
-    await page.locator('.mobile-back').click();await page.locator('.home').waitFor();
+    await page.locator('.mobile-back').click();expect(await page.locator('#search-dialog').evaluate(node=>node.open)).toBe(true);await page.keyboard.press('Escape');await chatAction(page,'.workspace-dock [data-view=home]');await page.locator('.home').waitFor();
     expect(await page.locator('.home .roster-copy').first().isVisible()).toBe(true);
     expect(await page.locator('.dock-tooltip').first().isVisible()).toBe(true);
     expect(errors).toEqual([]);

@@ -4,6 +4,8 @@ import {publicProvider} from './providers.js';
 export const summaryFields=(value,fields)=>Object.fromEntries(fields.filter(key=>value[key]!==undefined).map(key=>[key,value[key]]));
 export function workspaceView(store,runtime,logins,globalId,{conversationId=null,before=null,limit=50,view='home',query='',agentId=null}={}){
  const state=store.state;
+ // A snapshot's revision must not outrun the batched streamed text in SQLite.
+ if(conversationId&&runtime.saveTimer)store.saveMessages();
  if(!Number.isInteger(limit)||limit<1||limit>100)throw Error('Page size must be between 1 and 100.');
  const terms=query.match(/[\p{L}\p{N}_]+/gu)?.slice(0,12).map(word=>`"${word}"`).join(' OR ');
  const found=new Set(terms?store.db.query('SELECT DISTINCT conversationId FROM messages_fts WHERE messages_fts MATCH ? LIMIT 1000').all(terms).map(row=>row.conversationId):[]);

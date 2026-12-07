@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {createApp} from '../server.js';
 import {defaults} from '../public/profile.js';
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 
 test('separate workflow and skill pages search and paginate catalogs and complete run histories',async()=>{
   const directory=mkdtempSync(join(tmpdir(),'odwyn-libraries-'));let app;
@@ -47,7 +47,7 @@ test('separate workflow and skill pages search and paginate catalogs and complet
     await page.locator('#workflowRuns-search').fill('completed');
     expect(await page.locator('[data-workflow-history]').count()).toBe(10);
     await page.locator('#view').evaluate(node=>node.scrollTop=0);await page.screenshot({path:join(artifacts,'workflows.png'),fullPage:true});
-    await page.locator('#tools-open').click();await page.locator('[data-view=skills]').click();
+    await chatAction(page,'#tools-open');await page.locator('[data-view=skills]').click();
     await page.getByRole('heading',{name:'Skills',exact:true}).waitFor();expect(await page.locator('[data-workflow-new]').count()).toBe(0);
     expect(await page.locator('[data-skill-edit]').count()).toBe(10);
     await page.locator('[data-library-page=skills]').getByText('Next',{exact:true}).click();

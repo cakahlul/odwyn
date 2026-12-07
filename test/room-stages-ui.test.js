@@ -1,4 +1,4 @@
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import { test } from 'bun:test';
 import { chromium } from 'playwright';
 import { randomUUID } from 'node:crypto';
@@ -33,7 +33,7 @@ try {
   const headers={authorization:'Basic '+Buffer.from('check:workflow-test-password').toString('base64'),origin:server.url.origin,'content-type':'application/json'};
   const created=await app.fetch(new Request(new URL('/api/agents',server.url),{method:'POST',headers,body:JSON.stringify({...defaults,name:'Reviewer'})}));
   assert.equal(created.status,201);const second=await created.json();
-  await page.reload();await page.locator('#tools-open').click();await page.locator('[data-view="workflows"]').click();
+  await page.reload();await chatAction(page,'#tools-open');await page.locator('[data-view="workflows"]').click();
   await page.locator('[data-workflow-new]').click();
   await page.locator('.workflow-first-step').click();
   await page.locator('[data-wf-add-type="room"]').click();
@@ -66,7 +66,7 @@ try {
   assert.equal(saved.steps[0].room.governance.outputs[0].title,'Research brief');
   assert.equal(saved.steps[0].room.governance.ownerApproval,true);
   assert.equal(saved.steps[0].prompt,'Prepare a reviewed research brief.');
-  await page.reload();await page.locator('#tools-open').click();await page.locator('[data-view="workflows"]').click();
+  await page.reload();await chatAction(page,'#tools-open');await page.locator('[data-view="workflows"]').click();
   await page.locator(`[data-workflow-edit="${saved.id}"]`).click();await page.locator('[data-wf-select="0"]').click();
   await page.locator('[data-wf-room-configure]').click();assert.equal(await page.locator('#room-name').inputValue(),'Research review');
   assert.equal(await page.locator('#room-output-options input').inputValue(),'Research brief');

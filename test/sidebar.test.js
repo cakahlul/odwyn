@@ -1,4 +1,4 @@
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import { test, expect } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
@@ -71,10 +71,10 @@ test('workspace dock separates conversations, agents, and tools while keeping ch
       expect(await page.locator('#tools-dialog').evaluate(node=>node.open)).toBe(false);
       expect(await page.locator('#tools-open').getAttribute('class')).toContain('active');
     }
-    await page.locator('#tools-open').click();await page.screenshot({path:join(artifacts,'workspace-tools.png')});await page.keyboard.press('Escape');
+    await chatAction(page,'#tools-open');await page.screenshot({path:join(artifacts,'workspace-tools.png')});await page.keyboard.press('Escape');
     expect(await page.locator('#tools-open').evaluate(node=>node===document.activeElement)).toBe(true);
-    await page.locator('#settings-open').click();await page.getByRole('heading',{name:'Odwyn settings'}).waitFor();await page.getByRole('button',{name:'Close settings'}).click();
-    await page.locator('#agents-open').click();
+    await chatAction(page,'#settings-open');await page.getByRole('heading',{name:'Odwyn settings'}).waitFor();await page.getByRole('button',{name:'Close settings'}).click();
+    await chatAction(page,'#agents-open');
     await page.locator('#agents-dialog .agent-menu summary').first().click();
     await page.keyboard.press('Escape');expect(await page.locator('#agents-dialog').evaluate(node=>node.open)).toBe(true);
     await page.screenshot({path:join(artifacts,'workspace-agents.png')});
@@ -82,7 +82,7 @@ test('workspace dock separates conversations, agents, and tools while keeping ch
     await page.locator('.library-actions [data-new-chat]').click();
     await page.waitForFunction(()=>document.querySelector('#agent-name').textContent==='Rei' && !document.querySelector('#minimize-agent').disabled);
     expect(await page.locator('#agents-dialog').evaluate(node=>node.open)).toBe(false);
-    await page.locator('#menu-button').click();
+    await chatAction(page,'#menu-button');
     expect(await page.locator('#search-dialog').evaluate(node=>node.matches(':modal'))).toBe(true);
     expect(await page.locator('#history [data-conversation^="chat-"]').count()).toBe(30);
     await page.locator('#search-input').fill('Conversation 30');
@@ -97,25 +97,25 @@ test('workspace dock separates conversations, agents, and tools while keeping ch
     for(const width of [320,768,1024,1700]){
       await page.setViewportSize({width,height:700});
       await page.waitForFunction(()=>document.querySelector('.shell').scrollWidth<=document.querySelector('.shell').clientWidth);
-      const dock=await page.locator('.workspace-dock').boundingBox();expect(dock.x).toBeGreaterThanOrEqual(0);expect(dock.x+dock.width).toBeLessThanOrEqual(width);
-      await page.locator('#new-chat').click();expect(await page.locator('#prompt').evaluate(node=>node===document.activeElement)).toBe(true);
+      expect(await page.locator('.workspace-dock').isVisible()).toBe(false);
+      await chatAction(page,'#new-chat');expect(await page.locator('#prompt').evaluate(node=>node===document.activeElement)).toBe(true);
       for(const id of ['agents','tools']){
-        await page.locator('#'+id+'-open').click();
+        await chatAction(page,'#'+id+'-open');
         expect(await page.locator('#'+id+'-dialog').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
         await page.keyboard.press('Escape');
       }
-      await page.locator('#menu-button').click();expect(await page.locator('#search-dialog').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);await page.keyboard.press('Escape');
-      await page.locator('#browser-toggle').click();expect(await page.locator('#browser-panel').evaluate(node=>node.inert)).toBe(false);await page.keyboard.press('Escape');
-      expect(await page.locator('#browser-toggle').evaluate(node=>node===document.activeElement)).toBe(true);
+      await chatAction(page,'#menu-button');expect(await page.locator('#search-dialog').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);await page.keyboard.press('Escape');
+      await chatAction(page,'#browser-toggle');expect(await page.locator('#browser-panel').evaluate(node=>node.inert)).toBe(false);await page.keyboard.press('Escape');
+      expect(await page.locator('#conversation-menu-open').evaluate(node=>node===document.activeElement)).toBe(true);
       if(width===320) await page.screenshot({path:join(artifacts,'workspace-dock-mobile.png')});
     }
     await page.locator('#conversation-menu-open').click();
     await page.locator('#minimize-agent').click();await page.getByRole('heading',{name:'Your agents are minimized'}).waitFor();
-    await page.locator('#new-chat').click();await page.locator('#prompt').waitFor({state:'visible'});
-    await page.reload();expect(await page.locator('.workspace-dock').isVisible()).toBe(true);
+    await chatAction(page,'#new-chat');await page.locator('#prompt').waitFor({state:'visible'});
+    await page.reload();expect(await page.locator('.workspace-dock').isVisible()).toBe(false);
     await page.keyboard.press('Control+k');expect(await page.locator('#search-input').evaluate(node=>node===document.activeElement)).toBe(true);await page.keyboard.press('Escape');
     await page.setViewportSize({width:1440,height:480});
-    const newChat=await page.locator('#new-chat').boundingBox();expect(newChat.y+newChat.height).toBeLessThanOrEqual(480);
+    const composer=await page.locator('#composer').boundingBox();expect(composer.y+composer.height).toBeLessThanOrEqual(480);
     expect(errors).toEqual([]);
   }finally{await browser.close();server.stop(true);await app.close();rmSync(directory,{recursive:true,force:true});}
 },30_000);

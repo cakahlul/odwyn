@@ -1,4 +1,4 @@
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import {test,expect} from 'bun:test';
 import {EventEmitter} from 'node:events';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -18,7 +18,7 @@ test('Connections creates, edits and tests requests through the browser at deskt
  const browser=await chromium.launch(),context=await browser.newContext({httpCredentials:{username:'owner',password},viewport:{width:1100,height:800}}),page=await newPageWithoutTutorials(context),errors=[];
  page.setDefaultTimeout(7000);page.on('pageerror',error=>errors.push(error.message));
  try{
-  await page.goto(server.url.href);await page.locator('#tools-open').click();await page.locator('[data-view=connections]').click();await page.getByRole('heading',{name:'Connections',exact:true}).waitFor();
+  await page.goto(server.url.href);await chatAction(page,'#tools-open');await page.locator('[data-view=connections]').click();await page.getByRole('heading',{name:'Connections',exact:true}).waitFor();
   await page.locator('#connection-new').click();const form=page.locator('#connection-form');
   await form.locator('[name=name]').fill('Create <ticket>');await form.locator('[name=url]').fill(fixture.url.href);await form.locator('[name=httpMethod]').selectOption('POST');await form.locator('[name=body]').fill('{"title":"{{inputs.title}}"}');
   await form.locator('[name=auth]').selectOption('bearer');await form.locator('[name=token]').fill('ui-secret-token');await form.locator('.primary-button').click();await page.locator('#connection-editor').waitFor({state:'hidden'});

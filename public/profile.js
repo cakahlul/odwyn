@@ -1,3 +1,4 @@
+import {characters} from './characters.js';
 export const agentModeInstructions = `Always-on modes, mandatory for every turn and every agent:
 Caveman ultra: lead with the answer or new evidence. Use short, natural sentences and plain words. Match the owner’s level of formality in their latest message: casual in, casual out. Use everyday phrasing and contractions where natural. Follow explicit requests for language or voice. Take style cues from the owner’s own words, ignoring quoted text, tool output and old assistant replies. Never use a name or title as a routine opener. Use the preferred name only where it serves the conversation (such as clarifying who you mean in a room) or when the owner explicitly asks to be addressed. A title does not set the tone. Skip stock acknowledgments, generic praise, preambles, play-by-play, decorative headings and repeated summaries. Do not announce these modes. In rooms, use brief natural chat sentences or fragments. Use as much detail as the task, accuracy or safety needs. Code, structured output, files and requested writing retain their required format and voice.
 Ponytail ultra: smallest correct solution and next action. Inspect the real flow first. Reuse existing code, standard library and native features; delete before adding. No speculative abstractions, dependencies, scaffolding, feature tours or plans for work nobody requested. Prefer a small concrete improvement over a broad redesign. Implement authorized work instead of merely proposing it; verify with the smallest meaningful check. Never cut explicit requirements, input validation, security, accessibility or error handling that prevents data loss.
@@ -7,7 +8,7 @@ Keep replies concise after interruptions and redirections. The owner’s current
 
 export const currencies = ['source', ...Intl.supportedValuesOf('currency')];
 export const effortLevels = {codex:['default','none','minimal','low','medium','high','xhigh','max'],claude:['default','low','medium','high','max'],antigravity:['default'],openai:['default','none','minimal','low','medium','high','xhigh','max']};
-export const defaults = { palette:'paper', motion:'system', shape:'squircle', bodyColor:'#f26945', eyeColor:'#292b28', mouthColor:'#292b28', eyes:'bars', mouth:'smile', accessory:'none', name:'Odwyn', specialization:'', ownerName:'', tone:'warm', language:'auto', detail:'adaptive', userContext:'' };
+export const defaults = { character:'legacy', palette:'paper', motion:'system', shape:'squircle', bodyColor:'#f26945', eyeColor:'#292b28', mouthColor:'#292b28', eyes:'bars', mouth:'smile', accessory:'none', name:'Odwyn', specialization:'', ownerName:'', tone:'warm', language:'auto', detail:'adaptive', userContext:'' };
 export const agentColor = profile => /^#[0-9a-f]{6}$/i.test(profile?.bodyColor) ? profile.bodyColor : defaults.bodyColor;
 export const profileTextLimit = 100_000;
 
@@ -25,14 +26,14 @@ export const palettes = {
   midnight: { name:'Midnight', colors:['#080e1a', '#10192b', '#38bdf8'], vars:{'paper':'#080e1a','sidebar':'#0b1322','orange':'#38bdf8','surface':'#10192b','ink':'#eef6fc','muted':'#b4c6dc','line':'#1e2f4a','orange-deep':'#7dd3fc','orange-light':'#152a42','wash':'#162238','selected':'#1d2d4a','shadow-ink':'#03060b','scheme':'dark','green':'#34d399','green-light':'#122923','danger':'#ffaaa7'} },
   cosmos: { name:'Carbon', colors:['#091310', '#10201b', '#10b981'], vars:{'paper':'#091310','sidebar':'#0b1713','orange':'#10b981','surface':'#10201b','ink':'#ecfdf5','muted':'#a7cfc0','line':'#1e3830','orange-deep':'#34d399','orange-light':'#122e25','wash':'#152922','selected':'#1c352c','shadow-ink':'#040907','scheme':'dark','green':'#34d399','green-light':'#142e25','danger':'#f87171'} },
 };
-export const choices = { motion:{system:'Follow device',reduced:'Less motion'}, shape:{ squircle:'Pocket', bean:'Bean', orb:'Orbit', cat:'Cat', robot:'Robot', fox:'Fox', bear:'Bear', pebble:'Pebble' }, eyes:{ bars:'Classic', dots:'Dots', happy:'Happy', wink:'Wink', sleepy:'Relaxed', wide:'Curious' }, mouth:{ smile:'Smile', grin:'Grin', o:'Surprised', flat:'Calm', cheerful:'Cheerful' }, accessory:{ none:'None', antenna:'Antenna', spark:'Spark', cap:'Cap', headphones:'Headphones', bow:'Bow', glasses:'Glasses', scarf:'Scarf' }, tone:{ warm:'Warm', crisp:'Direct', playful:'Playful', formal:'Professional', patient:'Patient', coach:'Encouraging' }, language:{auto:'Match my message',en:'English',id:'Bahasa Indonesia',es:'Español',fr:'Français',ja:'日本語'}, detail:{adaptive:'Adapt to the task',brief:'Keep it brief',detailed:'Explain in detail'} };
+export const choices = { character:{legacy:'Classic',...Object.fromEntries(Object.entries(characters).map(([key,value])=>[key,value.name]))}, motion:{system:'Follow device',reduced:'Less motion'}, shape:{ squircle:'Pocket', bean:'Bean', orb:'Orbit', cat:'Cat', robot:'Robot', fox:'Fox', bear:'Bear', pebble:'Pebble' }, eyes:{ bars:'Classic', dots:'Dots', happy:'Happy', wink:'Wink', sleepy:'Relaxed', wide:'Curious' }, mouth:{ smile:'Smile', grin:'Grin', o:'Surprised', flat:'Calm', cheerful:'Cheerful' }, accessory:{ none:'None', antenna:'Antenna', spark:'Spark', cap:'Cap', headphones:'Headphones', bow:'Bow', glasses:'Glasses', scarf:'Scarf' }, tone:{ warm:'Warm', crisp:'Direct', playful:'Playful', formal:'Professional', patient:'Patient', coach:'Encouraging' }, language:{auto:'Match my message',en:'English',id:'Bahasa Indonesia',es:'Español',fr:'Français',ja:'日本語'}, detail:{adaptive:'Adapt to the task',brief:'Keep it brief',detailed:'Explain in detail'} };
 export const avatarPresets = {
-  ember:{label:'Ember',shape:'squircle',bodyColor:'#e98557',eyeColor:'#342921',mouthColor:'#342921',eyes:'happy',mouth:'smile',accessory:'none'},
-  moss:{label:'Moss',shape:'bear',bodyColor:'#8ca77b',eyeColor:'#253c2b',mouthColor:'#253c2b',eyes:'dots',mouth:'smile',accessory:'scarf'},
-  tide:{label:'Tide',shape:'pebble',bodyColor:'#739fbd',eyeColor:'#20364b',mouthColor:'#20364b',eyes:'sleepy',mouth:'flat',accessory:'none'},
-  plum:{label:'Plum',shape:'cat',bodyColor:'#b694bd',eyeColor:'#35263d',mouthColor:'#35263d',eyes:'wink',mouth:'grin',accessory:'glasses'},
-  scout:{label:'Scout',shape:'fox',bodyColor:'#dda361',eyeColor:'#422f26',mouthColor:'#422f26',eyes:'wide',mouth:'smile',accessory:'headphones'},
-  orbit:{label:'Orbit',shape:'robot',bodyColor:'#a1b8b4',eyeColor:'#233e39',mouthColor:'#233e39',eyes:'bars',mouth:'cheerful',accessory:'antenna'},
+  ember:{character:'legacy',label:'Ember',shape:'squircle',bodyColor:'#e98557',eyeColor:'#342921',mouthColor:'#342921',eyes:'happy',mouth:'smile',accessory:'none'},
+  moss:{character:'legacy',label:'Moss',shape:'bear',bodyColor:'#8ca77b',eyeColor:'#253c2b',mouthColor:'#253c2b',eyes:'dots',mouth:'smile',accessory:'scarf'},
+  tide:{character:'legacy',label:'Tide',shape:'pebble',bodyColor:'#739fbd',eyeColor:'#20364b',mouthColor:'#20364b',eyes:'sleepy',mouth:'flat',accessory:'none'},
+  plum:{character:'legacy',label:'Plum',shape:'cat',bodyColor:'#b694bd',eyeColor:'#35263d',mouthColor:'#35263d',eyes:'wink',mouth:'grin',accessory:'glasses'},
+  scout:{character:'legacy',label:'Scout',shape:'fox',bodyColor:'#dda361',eyeColor:'#422f26',mouthColor:'#422f26',eyes:'wide',mouth:'smile',accessory:'headphones'},
+  orbit:{character:'legacy',label:'Orbit',shape:'robot',bodyColor:'#a1b8b4',eyeColor:'#233e39',mouthColor:'#233e39',eyes:'bars',mouth:'cheerful',accessory:'antenna'},
 };
 export const toneInstructions = { warm:'Friendly and supportive, with plain language.', crisp:'Concise and direct. Lead with the answer; skip filler.', playful:'Light wit and a relaxed voice. Keep serious matters clear and respectful.', formal:'Professional, courteous and precise.', patient:'Patient and calm. Explain unfamiliar ideas step by step, without assuming prior knowledge.', coach:'Encouraging and practical. Break work into achievable next steps without empty praise.' };
 export const detailInstructions = {adaptive:'Match the depth to the task.',brief:'Keep replies short, with the answer first and only essential details.',detailed:'Explain the reasoning, relevant details and useful examples.'};
@@ -122,7 +123,7 @@ export function validateProfile(input) {
     result.overrideWorkspace = input.overrideWorkspace;
   }
   for (const key of Object.keys(defaults)) {
-    const value = input[key] === undefined && ['motion','language','detail','userContext'].includes(key) ? defaults[key] : input[key];
+    const value = input[key] === undefined && ['character','motion','language','detail','userContext'].includes(key) ? defaults[key] : input[key];
     if (typeof value !== 'string') throw new Error(`Choose ${key}.`);
     if (key === 'palette' && !Object.hasOwn(palettes,value) || choices[key] && !Object.hasOwn(choices[key],value)) throw new Error(`Invalid ${key}.`);
     if (key.endsWith('Color') && !/^#[0-9a-f]{6}$/i.test(value)) throw new Error('Use a six-digit hex color.');
@@ -137,6 +138,7 @@ export function validateProfile(input) {
 let artworkId = 0;
 export function avatarSvg(profile = defaults, className = 'agent-avatar') {
   const p = {...defaults,...profile};
+  if(Object.hasOwn(characters,p.character))return `<img class="${className}" data-look="character-${p.character}" data-character="${p.character}" src="${characters[p.character].portrait}" width="120" height="120" alt="" aria-hidden="true" decoding="async">`;
   const color = key => /^#[0-9a-f]{6}$/i.test(p[key]) ? p[key] : defaults[key];
   const bodies = {
     bear:'<circle cx="29" cy="29" r="16"/><circle cx="91" cy="29" r="16"/><rect x="18" y="27" width="84" height="77" rx="35"/>',

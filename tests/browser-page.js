@@ -8,3 +8,15 @@ export async function newPageWithoutTutorials(browserOrContext, options) {
  });
  return page;
 }
+
+// Follow the same overflow menu as users when workspace controls are hidden in chat.
+export async function chatAction(page,selector){
+ let target=page.locator(selector);
+ if(!await target.isVisible()){
+  const menu=page.locator('#conversation-menu');
+  if(!await menu.evaluate(node=>node.matches(':popover-open')))await page.locator('#conversation-menu-open').click();
+  if(['#settings-open','#agents-open','#tools-open','#menu-button'].includes(selector))target=page.locator(`[data-chat-nav="${selector.slice(1)}"]`);
+  else if(selector.includes('[data-view=home]'))target=menu.locator('[data-view=home]');
+ }
+ await target.click();
+}

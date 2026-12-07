@@ -6,7 +6,7 @@ import {join,resolve} from 'node:path';
 import {createApp} from '../server.js';
 import {createJob} from '../store.js';
 import {FixtureProvider} from '../tests/provider.js';
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import {defaults} from '../public/profile.js';
 
 test('Tools audit filters, pages, shows duration and activity on desktop and mobile',async()=>{
@@ -18,7 +18,7 @@ test('Tools audit filters, pages, shows duration and activity on desktop and mob
  app.runtime.changed();
  const browser=await chromium.launch(),page=await newPageWithoutTutorials(browser,{httpCredentials:{username:'owner',password:'test-password-long-enough'},viewport:{width:1440,height:960}}),errors=[];page.setDefaultTimeout(5000);page.on('pageerror',error=>errors.push(error.message));
  try{
-  await page.goto(server.url.href);await page.locator('#tools-open').click();await page.getByRole('button',{name:'Audit log',exact:true}).click();
+  await page.goto(server.url.href);await chatAction(page,'#tools-open');await page.getByRole('button',{name:'Audit log',exact:true}).click();
   await page.getByText('23 tasks',{exact:true}).waitFor();expect(await page.locator('#audit-results .audit-entry').count()).toBe(20);
   expect(await page.locator('#audit-results').textContent()).toContain('Duration: 5s');expect(await page.locator('#audit-results').textContent()).toContain('$0.002620 estimated API equivalent');
   await page.locator('[data-audit-page="2"]').click();await page.waitForFunction(()=>document.querySelectorAll('#audit-results .audit-entry').length===3);

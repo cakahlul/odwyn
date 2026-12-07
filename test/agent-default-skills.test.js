@@ -1,4 +1,4 @@
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import { test, expect } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
@@ -51,7 +51,7 @@ test('default skill selection persists, reaches provider instructions, and block
     expect(await page.locator(`#agent-skill-options input[value="${skill.id}"]`).isChecked()).toBe(true);
     await page.locator('#customize-cancel').click();
     await page.setViewportSize({width:320,height:568});
-    await page.locator('#settings-open').click();
+    await chatAction(page,'#settings-open');
     await page.locator('.settings-scroll').evaluate(node=>node.scrollTop=0);
     const save=await page.locator('#preferences-form > .form-footer button.primary-button').boundingBox();
     expect(save.y+save.height).toBeLessThanOrEqual(568);

@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {chromium} from 'playwright';
 import {createApp} from '../server.js';
 import {defaults} from '../public/profile.js';
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 
 test('slow Stop, settings, provider and delete actions acknowledge clicks and preserve failed drafts',async()=>{
   const directory=mkdtempSync(join(tmpdir(),'odwyn-action-feedback-'));let app,releaseStop;
@@ -35,7 +35,7 @@ test('slow Stop, settings, provider and delete actions acknowledge clicks and pr
     expect(interrupts).toBe(1);expect(await page.locator('#request-status').textContent()).toContain('Stopping…');
     releaseStop();await page.waitForFunction(()=>!document.querySelector('[data-cancel]'));
 
-    await page.locator('#settings-open').click();await page.locator('[data-settings-section=preferences]').click();
+    await chatAction(page,'#settings-open');await page.locator('[data-settings-section=preferences]').click();
     await page.locator('#preferences').fill('Keep this draft if saving fails');
     const save=await hold('**/api/preferences',400,{error:'Save failed. Try again.'});
     await page.locator('#preferences-form > .form-footer button.primary-button').click();

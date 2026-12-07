@@ -1,3 +1,4 @@
+import {characters} from './characters.js';
 import { $, api, toast, esc, handleError } from './ui.js';
 import { defaults, resolveProfile, ownerPreferenceKeys, palettes, choices, avatarPresets, paletteDetails, materialDefaults, customColorKeys, appearanceVars, validateAppearance, specializations, avatarSvg, sampleReply, validateProfile } from './profile.js';
 
@@ -63,6 +64,7 @@ function preview() {
   $('#preview-specialty').textContent = p.specialization || 'General assistant';
   $('#preview-reply').textContent = sampleReply(p);
   $('#preview-mascot').innerHTML = avatarSvg(p);
+  $('#legacy-character-options').hidden=p.character!=='legacy';
   document.querySelectorAll('#agent-appearance-controls .avatar-option').forEach(label=>{ const input=label.querySelector('input'); label.querySelector('span').innerHTML=avatarSvg({...p,[input.name]:input.value}); });
   document.querySelectorAll('[data-avatar-preset]').forEach(button=>button.setAttribute('aria-pressed',String(Object.entries(avatarPresets[button.dataset.avatarPreset]).every(([key,value])=>key==='label' || draft[key]===value))));
   document.querySelectorAll('[data-specialty]').forEach(button=>button.setAttribute('aria-pressed',String(p.specialization === specializations[button.dataset.specialty])));
@@ -169,6 +171,7 @@ export function setupCustomization(state, onSaved, readProvider = () => undefine
     hex.addEventListener('invalid',()=>{const details=hex.closest('details');if(details)details.open=true;});
   }
   for (const [id,name] of [['palette-choices','palette'],['settings-palette-choices','workspacePalette']]) $(`#${id}`).innerHTML = Object.entries(palettes).map(([value,p])=>`<label class="palette-option"><input type="radio" name="${name}" value="${value}"><svg viewBox="0 0 96 32" aria-hidden="true">${p.colors.map((color,i)=>`<rect x="${i*32}" width="32" height="32" fill="${color}"/>`).join('')}</svg><span><strong>${p.name}</strong><small>${paletteDetails[value]}</small></span></label>`).join('');
+  $('#character-choices').innerHTML=Object.entries(choices.character).map(([key,name])=>`<label class="character-option"><input type="radio" name="character" value="${key}">${key==='legacy'?avatarSvg(defaults):`<img src="${characters[key].portrait}" alt="" width="96" height="96">`}<strong>${name}</strong></label>`).join('');
   $('#avatar-choices').innerHTML = Object.entries(choices.shape).map(([value,name])=>`<label class="avatar-option"><input type="radio" name="shape" value="${value}"><span></span><strong>${name}</strong></label>`).join('');
   for (const key of ['eyes','mouth','accessory']) $(`#avatar-${key}-choices`).innerHTML = Object.entries(choices[key]).map(([value,name])=>`<label class="avatar-option"><input type="radio" name="${key}" value="${value}"><span></span><strong>${name}</strong></label>`).join('');
   $('#avatar-presets').innerHTML = Object.entries(avatarPresets).map(([key,{label,...profile}])=>`<button type="button" data-avatar-preset="${key}" aria-pressed="false">${avatarSvg(profile)}<span>${label}</span></button>`).join('');

@@ -1,3 +1,4 @@
+import {chatAction} from '../tests/browser-page.js';
 import {test,expect} from 'bun:test';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -20,15 +21,15 @@ test('tutorials guide first visits, replay, persist, hide, reset and fit mobile'
   await page.locator('#tutorial-next').click();expect(await page.locator('#tutorial-progress').textContent()).toContain('2 /');await page.locator('#tutorial-back').click();expect(await page.locator('#tutorial-progress').textContent()).toContain('1 /');
   await page.keyboard.press('Escape');await expectHidden();await page.reload();await page.locator('#view h1').first().waitFor();await expectHidden();
   await page.locator('#main-tutorial').click();await card.waitFor();await skip();
-  await page.locator('#settings-open').click();await card.waitFor();await skip();
+  await chatAction(page,'#settings-open');await card.waitFor();await skip();
   await page.locator('[data-settings-section=tutorials]').click();await card.waitFor();await skip();
   await page.locator('#tutorial-hide').check();await page.reload();await page.locator('#view h1').first().waitFor();await expectHidden();
-  await page.locator('#agents-open').click();await page.locator('#agents-dialog[open]').waitFor();await expectHidden();
+  await chatAction(page,'#agents-open');await page.locator('#agents-dialog[open]').waitFor();await expectHidden();
   await page.locator('#agents-dialog .tutorial-replay').click();await card.waitFor();await skip();await page.getByRole('button',{name:'Close agents',exact:true}).click();
-  await page.locator('#settings-open').click();await page.locator('[data-settings-section=tutorials]').click();expect(await page.locator('#tutorial-hide').isChecked()).toBe(true);
+  await chatAction(page,'#settings-open');await page.locator('[data-settings-section=tutorials]').click();expect(await page.locator('#tutorial-hide').isChecked()).toBe(true);
   await page.locator('#tutorial-reset').click();expect(await page.locator('#tutorial-settings-status').textContent()).toContain('reset');await expectHidden();
   await page.locator('#tutorial-hide').uncheck();await page.locator('[data-settings-section=sharing]').click();await card.waitFor();await skip();
-  await page.getByRole('button',{name:'Close settings',exact:true}).click();await page.locator('#agents-open').click();await card.waitFor();await skip();
+  await page.getByRole('button',{name:'Close settings',exact:true}).click();await chatAction(page,'#agents-open');await card.waitFor();await skip();
   await page.locator('.agent-menu summary').first().click();await page.locator('[data-agent-action=customize]').first().click();await card.waitFor();await skip();
   for(const width of [320,768,1440]){
    await page.setViewportSize({width,height:600});await page.locator('#customize-dialog .tutorial-replay').click();await card.waitFor();

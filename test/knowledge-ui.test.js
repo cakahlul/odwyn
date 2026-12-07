@@ -1,4 +1,4 @@
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import {test,expect} from 'bun:test';
 import {EventEmitter} from 'node:events';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -17,7 +17,7 @@ test('Knowledge tools search, import, paginate, edit, assign and delete document
  app.runtime.state.globalProvider.configured=true;agent.provider.configured=true;app.runtime.state.customization=agent.customization={...defaults,name:'Knowledge tester'};app.runtime.changed();
  const browser=await chromium.launch(),context=await browser.newContext({httpCredentials:{username:'owner',password},viewport:{width:1000,height:700}}),page=await newPageWithoutTutorials(context),errors=[];
  page.setDefaultTimeout(7000);page.on('pageerror',error=>errors.push(error.message));
- const tools=async()=>{await page.locator('#tools-open').click();await page.locator('[data-view=knowledge]').click();await page.locator('#knowledge-new').waitFor();};
+ const tools=async()=>{await chatAction(page,'#tools-open');await page.locator('[data-view=knowledge]').click();await page.locator('#knowledge-new').waitFor();};
  try{
   await page.goto(server.url.href);await tools();
   expect(await page.locator('[data-settings-section=knowledge]').count()).toBe(0);
