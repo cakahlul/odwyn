@@ -87,7 +87,7 @@ export function setupConnections(getState,refresh){
    $('#connection-inputs').hidden=connection.type==='mcp';$('#connection-mcp-operation').hidden=connection.type!=='mcp';$('#connection-test-heading').textContent=connection.name;$('#connection-result').textContent='';testDialog.showModal();return;
   }
   try{
-   if(button.dataset.connectionAuthorize){busy=true;button.disabled=true;const result=await api('/api/connections/'+id+'/authorize',{});if(result.browser){setBrowserVisible(true);toast('Sign-in opened in Odwyn browser. Ask your agent to continue, or take browser control.');}else{await refresh();toast('MCP connected.');}}
+   if(button.dataset.connectionAuthorize){busy=true;button.disabled=true;const result=await api('/api/connections/'+id+'/authorize',{});if(result.external){window.open(result.authorizationUrl,'_blank','noopener');toast('Finish sign-in in your browser. This page updates when it completes.');}else if(result.browser){try{await api('/api/browser/takeover',{enabled:true});}catch{}setBrowserVisible(true);toast('Sign in using the Odwyn browser, then hand control back.');}else{await refresh();toast('MCP connected.');}}
    if(button.dataset.connectionDelete&&confirm(`Delete “${connection.name}”? Skills and workflows using it will need another connection.`)){busy=true;await api('/api/connections/'+id,{},'DELETE');await refresh();toast('Connection deleted.');}
   }catch(error){handleError(error);}finally{busy=false;button.disabled=false;}
  });

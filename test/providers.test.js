@@ -43,7 +43,7 @@ test('Claude login uses SDK OAuth, checks state, hides exchange errors, and clos
   let closed=0,callback,fail=false;const events=[];
   const provider=new AIProvider({config:{type:'claude',model:'sonnet'},workspace:tmpdir(),codex:fakeCodex(),query:({prompt,options})=>{
     expect(options.tools).toEqual([]);expect(options.strictMcpConfig).toBe(true);
-    return {claudeAuthenticate:async subscription=>{expect(subscription).toBe(true);expect((await prompt.next()).done).toBe(true);return {manualUrl:'https://claude.com/cai/oauth/authorize?state=expected'};},claudeOAuthCallback:async(code,state)=>{callback={code,state};if(fail)throw new Error('secret-token');return {account:{email:'test@example.com'}};},close(){closed++;}};
+    return {claudeAuthenticate:async subscription=>{expect(subscription).toBe(true);const pending=prompt.next();expect(await Promise.race([pending.then(()=>'ended'),new Promise(r=>setTimeout(()=>r('open'),20))])).toBe('open');return {manualUrl:'https://claude.com/cai/oauth/authorize?state=expected'};},claudeOAuthCallback:async(code,state)=>{callback={code,state};if(fail)throw new Error('secret-token');return {account:{email:'test@example.com'}};},close(){closed++;}};
   }});
   provider.on('notification',event=>events.push(event));
   try {
