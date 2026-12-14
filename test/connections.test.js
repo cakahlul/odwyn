@@ -184,6 +184,11 @@ for(const [callbackOrigin,workspaceId,managed] of [[undefined,undefined],['http:
  }finally{await app.close();for(const mcp of sessions)await mcp.close();oauth.stop(true);rmSync(directory,{recursive:true,force:true});}
 });
 
+test('MCP stdio requires an executable and accepts npx arguments and environment',()=>{
+ const input={name:'tere-reports',type:'mcp',transport:'stdio',command:'npx',args:['-y','@esjn/mcp-tere-report'],env:{TERE_API_KEY:'test-value'},timeoutMs:1000};
+ expect(()=>validateConnection({...input,command:''})).toThrow('Enter an executable for the local MCP server');
+ expect(validateConnection(input)).toMatchObject({command:'npx',args:input.args,transport:'stdio'});
+});
 test('MCP stdio starts a configured executable, discovers tools and closes the process',async()=>{
  const directory=mkdtempSync(join(tmpdir(),'odwyn-stdio-test-')),path=join(directory,'server.mjs');
  writeFileSync(path,`import {McpServer} from ${JSON.stringify(import.meta.resolve('@modelcontextprotocol/sdk/server/mcp.js'))};\nimport {StdioServerTransport} from ${JSON.stringify(import.meta.resolve('@modelcontextprotocol/sdk/server/stdio.js'))};\nconst server=new McpServer({name:'stdio fixture',version:'1'});server.registerTool('read_ticket',{},async()=>({content:[{type:'text',text:process.env.TICKET_ID}]}));await server.connect(new StdioServerTransport());`);

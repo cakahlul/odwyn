@@ -65,7 +65,9 @@ export function validateConnection(input,previous){
   if(!['http','sse','stdio'].includes(transport))throw Error('Choose HTTP, SSE or stdio transport.');
   result.transport=transport;result.oauth=input.oauth===true;
   if(transport==='stdio'){
-   result.command=textInput(input.command,1000);result.args=input.args||[];
+   try{result.command=textInput(input.command,1000);}
+   catch{throw Error('Enter an executable for the local MCP server, up to 1000 characters.');}
+   result.args=input.args||[];
    if(!Array.isArray(result.args)||result.args.length>100||result.args.some(arg=>typeof arg!=='string'||arg.length>4000))throw Error('Use an array of command arguments.');
    if(result.oauth)throw Error('OAuth is supported for remote MCP servers.');
   }
