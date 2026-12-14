@@ -13,6 +13,14 @@ test('SKILL.md import reads YAML scalars, preserves Markdown, and rejects invali
   expect(importSkill('\uFEFF---\r\nname: review\r\ncommand: custom-review\r\n---\r\nReview carefully.').command).toBe('custom-review');
   for (const source of ['# No frontmatter','---\nname: [\n---\nBody','---\ndescription: Missing name\n---\nBody','---\nname: review\n---\n','---\nname: review\n---\n'+'x'.repeat(30001)]) expect(()=>importSkill(source)).toThrow();
 });
+test('skill descriptions above 500 characters survive import and save without truncation', () => {
+  const description='x'.repeat(20000);
+  const imported=importSkill(`---\nname: long-description\ndescription: ${description}\n---\nInstructions.`);
+  expect(imported.description).toBe(description);
+  expect(validateSkill(imported).description).toBe(description);
+  expect(()=>validateSkill({...imported,description:description+'x'})).toThrow();
+});
+
 test('workflow definitions validate connections, skills and agents without executable expressions', () => {
   const workflow = validateWorkflow(definition,state);
   expect(validateWorkflow({...definition,steps:[{id:'mcp',type:'agent',prompt:'Use MCP',tools:['mcp']}]},state).steps[0].tools).toEqual(['mcp']);

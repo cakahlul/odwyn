@@ -47,12 +47,14 @@ test('Import skill previews SKILL.md, handles command collisions, saves a new sk
     await page.reload(); await chatAction(page,'#tools-open');await page.locator('[data-view=skills]').click();
     await page.getByRole('heading',{name:'Review Code',exact:true}).waitFor();
     const folder=join(directory,'folder-review');mkdirSync(join(folder,'references'),{recursive:true});
-    writeFileSync(join(folder,'SKILL.md'),'---\nname: folder-review\n---\nRead references/check.md.');
+    const description='Long description. '.repeat(40).trim();
+    writeFileSync(join(folder,'SKILL.md'),`---\nname: folder-review\ndescription: ${description}\n---\nRead references/check.md.`);
     writeFileSync(join(folder,'references/check.md'),'Check permissions.');
     const folderChooser=page.waitForEvent('filechooser');
     await page.getByRole('button',{name:'Import folder',exact:true}).click();
     await (await folderChooser).setFiles(folder);
     await page.locator('#skill-editor[open]').waitFor();
+    expect(await page.locator('#skill-form [name=description]').inputValue()).toBe(description);
     expect(await page.locator('#skill-resources').textContent()).toContain('references/check.md');
     await page.getByRole('button',{name:'Save skill',exact:true}).click();
     await page.locator('#skill-editor').waitFor({state:'hidden'});
@@ -60,6 +62,7 @@ test('Import skill previews SKILL.md, handles command collisions, saves a new sk
     await page.reload();await chatAction(page,'#tools-open');await page.locator('[data-view=skills]').click();
     await page.locator('[data-skill-edit="'+app.runtime.state.skills.find(skill=>skill.command==='folder-review').id+'"]').click();
     await page.locator('#skill-editor[open]').waitFor();
+    expect(await page.locator('#skill-form [name=description]').inputValue()).toBe(description);
     expect(await page.locator('#skill-resources').textContent()).toContain('references/check.md');
     await page.getByRole('button',{name:'Save skill',exact:true}).click();await page.locator('#skill-editor').waitFor({state:'hidden'});
     await page.locator('#skill-import-file').setInputFiles({name:'SKILL.md',mimeType:'text/markdown',buffer:Buffer.from('No frontmatter')});

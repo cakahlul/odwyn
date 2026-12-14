@@ -41,7 +41,7 @@ export function skillInstructions(skill, workspace) {
 }
 export function validateSkill(input) {
   const files = validateSkillFiles(input.files);
-  return {id:input.id || randomUUID(),name:textInput(input.name,80),command:key(input.command),description:optionalText(input.description,500),instructions:textInput(input.instructions),...(files.length ? {files} : {}),updatedAt:new Date().toISOString()};
+  return {id:input.id || randomUUID(),name:textInput(input.name,80),command:key(input.command),description:optionalText(input.description),instructions:textInput(input.instructions),...(files.length ? {files} : {}),updatedAt:new Date().toISOString()};
 }
 export function importSkill(source, files) {
   if (typeof source !== 'string' || Buffer.byteLength(source,'utf8') > 30000) throw new Error('Choose a SKILL.md file under 30 KB.');
