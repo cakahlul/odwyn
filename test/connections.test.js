@@ -154,6 +154,8 @@ for(const [callbackOrigin,workspaceId,managed] of [[undefined,undefined],['http:
  const request=(path,method='GET',body)=>app.fetch(new Request(origin+path,{method,headers:{authorization:'Basic '+btoa('owner:test-password-long-enough'),origin,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}));
  try{
   const connection=await(await request('/api/connections','POST',{name:'OAuth MCP',type:'mcp',url:`http://localhost:${oauth.port}/mcp`,oauth:true})).json();
+  const connectionsView='/api/state?view=connections';
+  expect((await(await request(connectionsView)).json()).connections).toContainEqual(expect.objectContaining({id:connection.id,authenticated:false}));
   app.runtime.active={id:'busy',agentId:app.runtime.state.agents[0].id};expect((await request('/api/connections/'+connection.id+'/authorize','POST',{})).status).toBe(400);expect(navigations).toHaveLength(0);app.runtime.active=null;
   const start=await request('/api/connections/'+connection.id+'/authorize','POST',{}),result=await start.json();expect(start.status).toBe(200);expect(result.authorizationUrl).toBeString();expect(result.browser).toBe(true);if(!managed)expect(navigations).toEqual([{action:'navigate',url:result.authorizationUrl}]);
   expect(registeredRedirect).toBe((callbackOrigin||origin)+'/api/connections/oauth/callback'+(workspaceId?'?workspace='+workspaceId:''));const authorization=new URL(result.authorizationUrl);expect(authorization.searchParams.get('code_challenge_method')).toBe('S256');
@@ -176,7 +178,9 @@ for(const [callbackOrigin,workspaceId,managed] of [[undefined,undefined],['http:
   }
   expect((await app.fetch(new Request(origin+'/api/connections/'+connection.id+'/authorize',{method:'POST',headers:{authorization:'Basic '+btoa('owner:test-password-long-enough'),origin:'http://127.0.0.1:4317'}}))).status).toBe(403);
   expect((await request('/api/connections/'+connection.id+'/test','POST',{})).status).toBe(200);
-  expect(await(await request('/api/state')).text()).not.toContain('oauth-access-private');
+  const snapshot=await(await request(connectionsView)).text();
+  expect(snapshot).not.toContain('oauth-access-private');
+  expect(JSON.parse(snapshot).connections).toContainEqual(expect.objectContaining({id:connection.id,authenticated:true}));
   await app.close();app=createApp(options);
   expect((await(await request('/api/connections/'+connection.id)).json()).authenticated).toBe(true);
   expect((await request('/api/connections/'+connection.id+'/test','POST',{})).status).toBe(200);
