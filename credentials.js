@@ -24,7 +24,7 @@ export function openCredentials(db,directory){
     const auth=Object.entries(config.headers||{}).find(([name])=>name.toLowerCase()==='authorization')?.[1]||'';
     const bearer=auth.match(/^Bearer (.+)$/i)?.[1],basic=auth.match(/^Basic (.+)$/i)?.[1];
     const password=basic?Buffer.from(basic,'base64').toString().split(':').slice(1).join(':'):undefined;
-    return [...headers,...Object.values(config.env||{}),bearer,password,config.oauth?.tokens?.access_token,config.oauth?.tokens?.refresh_token,config.oauth?.client?.client_secret,config.oauth?.verifier].filter(value=>typeof value==='string'&&value);
+    return [...headers,...Object.values(config.env||{}),bearer,password,config.oauth?.tokens?.access_token,config.oauth?.tokens?.refresh_token,config.oauth?.client?.client_secret,config.oauth?.configuredClient?.client_secret,config.oauth?.verifier].filter(value=>typeof value==='string'&&value);
   };
   const providers=state=>[['workspace',state.provider],['global',state.globalProvider],...state.agents.map(a=>['agent/'+a.id,a.provider]),...(state.connections||[]).map(c=>['connection/'+c.id,c])].filter(([,config])=>config);
   function redactor(){

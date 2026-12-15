@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {validateConnection,publicConnection,executeConnection,mcpOAuthProvider} from '../connections.js';
 import {openStore} from '../store.js';
 import {Browser} from '../browser.js';
+import {auth as mcpAuth} from '@modelcontextprotocol/sdk/client/auth.js';
 
 test('connections validate destinations and keep credentials encrypted across restarts',()=>{
  const directory=mkdtempSync(join(tmpdir(),'odwyn-connections-'));let store=openStore(directory);
@@ -213,6 +214,47 @@ test('form bodies, blocked redirects, cancellation and credential redaction cove
   const slow=validateConnection({...redirect,url:`http://localhost:${server.port}/slow`}),controller=new AbortController(),pending=executeConnection(slow,{}, {signal:controller.signal});controller.abort();await expect(pending).rejects.toThrow();
   expect(()=>validateConnection({name:'Unsafe proto',type:'grpc',url:'localhost:123',proto:'import /* comment */ "/etc/secret.proto";',service:'Tickets',method:'Get'})).toThrow();
  }finally{server.stop(true);}
+});
+
+test('Google Workspace MCP uses configured credentials, PKCE and offline access without dynamic registration',async()=>{
+ const url='https://gmailmcp.googleapis.com/mcp/v1self',redirect='http://127.0.0.1:4317/api/connections/oauth/callback';
+ const oauthClient={id:'test.apps.googleusercontent.com',secret:'google-test-private',scope:'https://www.googleapis.com/auth/gmail.readonly'};
+ const directory=mkdtempSync(join(tmpdir(),'odwyn-google-oauth-')),store=openStore(directory),pending={state:'test-state'};
+ const connection=validateConnection({name:'Gmail',type:'mcp',url,oauth:true,oauthClient});
+ store.state.connections.push(connection);store.save();
+ const fetchFn=async(input,init)=>{
+  const requested=String(input);
+  if(requested==='https://gmailmcp.googleapis.com/.well-known/oauth-protected-resource/mcp/v1self')return Response.json({resource:url,authorization_servers:['https://accounts.google.com/'],scopes_supported:['https://mail.google.com/',oauthClient.scope]});
+  if(requested==='https://accounts.google.com/.well-known/oauth-authorization-server')return Response.json({issuer:'https://accounts.google.com',authorization_endpoint:'https://accounts.google.com/o/oauth2/v2/auth',token_endpoint:'https://oauth2.googleapis.com/token',response_types_supported:['code'],subject_types_supported:['public'],id_token_signing_alg_values_supported:['RS256'],code_challenge_methods_supported:['S256'],token_endpoint_auth_methods_supported:['client_secret_basic','client_secret_post']});
+  if(requested==='https://oauth2.googleapis.com/token'){
+   const params=new URLSearchParams(init.body);
+   expect(params.get('client_id')).toBe(oauthClient.id);
+   expect(params.get('client_secret')).toBe(oauthClient.secret);
+   expect(params.has('resource')).toBe(false);
+   if(params.get('grant_type')==='refresh_token'){
+    expect(params.get('refresh_token')).toBe('google-refresh-token');
+    return Response.json({access_token:'google-access-renewed',token_type:'Bearer'});
+   }
+   expect(params.get('code')).toBe('test-code');
+   expect(params.get('code_verifier')).toBeTruthy();
+   return Response.json({access_token:'google-access-token',refresh_token:'google-refresh-token',token_type:'Bearer'});
+  }
+  throw Error('Unexpected OAuth request: '+requested);
+ };
+ try{
+  const provider=mcpOAuthProvider(connection,redirect,()=>store.save(),pending),options={serverUrl:url,fetchFn};
+  expect(await mcpAuth(provider,options)).toBe('REDIRECT');
+  const authorization=new URL(pending.url);
+  for(const [key,value] of Object.entries({client_id:oauthClient.id,redirect_uri:redirect,scope:oauthClient.scope,access_type:'offline',prompt:'consent',code_challenge_method:'S256',state:pending.state}))expect(authorization.searchParams.get(key)).toBe(value);
+  expect(authorization.searchParams.has('resource')).toBe(false);
+  expect(await mcpAuth(provider,{...options,authorizationCode:'test-code'})).toBe('AUTHORIZED');
+  expect(await mcpAuth(provider,options)).toBe('AUTHORIZED');
+  expect(provider.tokens().refresh_token).toBe('google-refresh-token');
+  expect(publicConnection(connection).authenticated).toBe(true);
+  expect(JSON.stringify(publicConnection(connection))).not.toContain(oauthClient.secret);
+  expect(store.credentials.redact(oauthClient.secret)).toBe('[REDACTED]');
+  expect(publicConnection(validateConnection({...connection,oauthClient:{...oauthClient,secret:'replacement-private'}},connection)).authenticated).toBe(false);
+ }finally{store.close();rmSync(directory,{recursive:true,force:true});}
 });
 
 test('MCP OAuth re-registers when its callback origin changes',()=>{

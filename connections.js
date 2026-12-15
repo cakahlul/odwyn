@@ -13,6 +13,7 @@ import {textInput} from './security.js';
 
 const record=value=>value && typeof value==='object' && !Array.isArray(value);
 const optional=(value,max=20000)=>value===undefined||value===''?'':textInput(value,max);
+const googleWorkspace=url=>/^https:\/\/[a-z]+mcp\.googleapis\.com\/mcp\/v1(?:self)?(?:\?|$)/i.test(url);
 function stringMap(value={}){
  if(!record(value)||Object.keys(value).length>100||Object.entries(value).some(([key,value])=>!key||typeof value!=='string'||key.length>200||value.length>10000))throw Error('Use an object of up to 100 string values.');
  return {...value};
@@ -27,7 +28,7 @@ function decodeUrlInputs(url){
 export function publicConnection(connection){
  const {apiKey,...result}=connection,secret=connectionSecrets(connection);
  const inputs=[...new Set([...JSON.stringify([decodeUrlInputs(connection.url),connection.body,connection.variables,secret.headers]).matchAll(/\{\{\s*inputs\.([\w-]+)/g)].map(match=>match[1]))];
- return {...result,inputs,hasCredentials:!!(Object.keys(secret.headers||{}).length||Object.keys(secret.env||{}).length||secret.oauth?.tokens),authenticated:!!secret.oauth?.tokens};
+ return {...result,inputs,hasCredentials:!!(Object.keys(secret.headers||{}).length||Object.keys(secret.env||{}).length||secret.oauth?.tokens||secret.oauth?.configuredClient),authenticated:!!secret.oauth?.tokens};
 }
 export function validateConnection(input,previous){
  if(!record(input)||!['rest','graphql','grpc','mcp'].includes(input.type))throw Error('Choose REST, GraphQL, gRPC or MCP.');
@@ -70,6 +71,16 @@ export function validateConnection(input,previous){
    result.args=input.args||[];
    if(!Array.isArray(result.args)||result.args.length>100||result.args.some(arg=>typeof arg!=='string'||arg.length>4000))throw Error('Use an array of command arguments.');
    if(result.oauth)throw Error('OAuth is supported for remote MCP servers.');
+  }
+  if(input.oauthClient!==undefined){
+   if(!result.oauth||!googleWorkspace(url)||!record(input.oauthClient))throw Error('Google OAuth credentials require a Google Workspace MCP endpoint and MCP OAuth sign-in.');
+   const {id,secret:clientSecret,scope}=input.oauthClient;
+   const configuredClient={client_id:textInput(id,1000),client_secret:textInput(clientSecret,2000)};
+   const scopes=textInput(scope,4000);
+   if(JSON.stringify(configuredClient)!==JSON.stringify(secret.oauth?.configuredClient)||scopes!==secret.oauth?.scope){
+    secret.oauth={configuredClient,scope:scopes};
+    result.apiKey=JSON.stringify(secret);
+   }
   }
  }
  if(JSON.stringify(result).length>80000)throw Error('Connection exceeds 80 KB.');
@@ -148,17 +159,28 @@ export async function withMcp(connection,options,run){
 
 export function mcpOAuthProvider(connection,redirectUrl,save,pending){
  const secret=connectionSecrets(connection);secret.oauth||={};const oauth=secret.oauth;
+ const configured=oauth.configuredClient;
  const persist=()=>{connection.apiKey=JSON.stringify(secret);save();};
- if(oauth.client?.redirect_uris&&!oauth.client.redirect_uris.includes(redirectUrl)){
+ if((configured&&oauth.redirectUrl&&oauth.redirectUrl!==redirectUrl)||(oauth.client?.redirect_uris&&!oauth.client.redirect_uris.includes(redirectUrl))){
   for(const field of ['client','tokens','verifier'])delete oauth[field];
   persist();
  }
  return {
   redirectUrl,clientMetadata:{client_name:'Odwyn',redirect_uris:[redirectUrl],grant_types:['authorization_code','refresh_token'],response_types:['code'],token_endpoint_auth_method:'none'},
   state:()=>pending.state,
-  clientInformation:()=>oauth.client,saveClientInformation:value=>{oauth.client=value;persist();},
-  tokens:()=>oauth.tokens,saveTokens:value=>{oauth.tokens=value;persist();},
-  redirectToAuthorization:url=>{pending.url=String(url);},
+  ...(configured?{
+   clientInformation:()=>({...configured,issuer:'https://accounts.google.com/',token_endpoint_auth_method:'client_secret_post'}),
+   validateResourceURL:()=>undefined,
+  }:{clientInformation:()=>oauth.client,saveClientInformation:value=>{oauth.client=value;persist();}}),
+  tokens:()=>oauth.tokens,saveTokens:value=>{oauth.tokens=value;if(configured)oauth.redirectUrl=redirectUrl;persist();},
+  redirectToAuthorization:url=>{
+   if(configured){
+    url.searchParams.set('scope',oauth.scope);
+    url.searchParams.set('access_type','offline');
+    url.searchParams.set('prompt','consent');
+   }
+   pending.url=String(url);
+  },
   saveCodeVerifier:value=>{oauth.verifier=value;persist();},codeVerifier:()=>oauth.verifier,
   saveDiscoveryState:value=>{oauth.discovery=value;persist();},discoveryState:()=>oauth.discovery,
   invalidateCredentials:scope=>{for(const field of scope==='all'?['client','tokens','verifier','discovery']:[scope==='tokens'?'tokens':scope==='client'?'client':scope==='discovery'?'discovery':'verifier'])delete oauth[field];persist();},

@@ -13,7 +13,7 @@ test('Connections creates, edits and tests requests through the browser at deskt
  let requestCount=0;
  const fixture=Bun.serve({hostname:'127.0.0.1',port:0,fetch:async request=>{requestCount++;return Response.json({method:request.method,body:await request.text()});}});
  const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:(req,srv)=>app.fetch(req,srv)});
- app=createApp({directory,user:'owner',password,origin:server.url.origin,providerOptions:{codex},browser:{close:async()=>{}}});
+ app=createApp({directory,user:'owner',password,origin:server.url.origin,mcpOAuthOrigin:server.url.origin,providerOptions:{codex},browser:{close:async()=>{}}});
  const agent=app.runtime.state.agents[0];app.runtime.state.globalProvider.configured=agent.provider.configured=true;app.runtime.state.customization=agent.customization={...defaults,name:'Connection tester'};app.runtime.changed();
  const browser=await chromium.launch(),context=await browser.newContext({httpCredentials:{username:'owner',password},viewport:{width:1100,height:800}}),page=await newPageWithoutTutorials(context),errors=[];
  page.setDefaultTimeout(7000);page.on('pageerror',error=>errors.push(error.message));
@@ -68,6 +68,18 @@ test('Connections creates, edits and tests requests through the browser at deskt
   const imported=app.runtime.state.connections.find(row=>row.name==='Imported request');expect(JSON.parse(imported.apiKey).headers.authorization).toBe('Bearer imported-secret');
   await page.locator(`[data-connection-test="${imported.id}"]`).click();await page.locator('#connection-test-form .primary-button').click();await page.waitForFunction(()=>document.querySelector('#connection-result').textContent.includes('Imported ticket'));
   expect(requestCount).toBe(beforeImport+1);await page.locator('[data-connection-test-close]').click();
+  await page.locator('#connection-new').click();await form.locator('[name=type]').selectOption('mcp');
+  await form.locator('[name=name]').fill('Gmail');await form.locator('[name=url]').fill('https://gmailmcp.googleapis.com/mcp/v1self');await form.locator('[name=auth]').selectOption('oauth');
+  await form.getByText('Google Workspace OAuth credentials').click();
+  await form.locator('[name=oauthClientId]').fill('odwyn-test.apps.googleusercontent.com');await form.locator('[name=oauthClientSecret]').fill('ui-google-private');await form.locator('[name=oauthScopes]').fill('https://www.googleapis.com/auth/gmail.readonly');
+  await form.locator('.primary-button').click();await page.locator('#connection-editor').waitFor({state:'hidden'});
+  const gmail=app.runtime.state.connections.find(row=>row.name==='Gmail');
+  await page.locator(`[data-connection-edit="${gmail.id}"]`).click();await form.getByText('Google Workspace OAuth credentials').click();
+  expect(await form.locator('[name=oauthRedirectUrl]').isVisible()).toBe(true);
+  expect(await form.locator('[name=oauthRedirectUrl]').inputValue()).toBe(server.url.origin+'/api/connections/oauth/callback');
+  expect(await form.locator('[name=oauthClientSecret]').inputValue()).toBe('');
+  await form.locator('.primary-button').click();await page.locator('#connection-editor').waitFor({state:'hidden'});
+  expect(JSON.parse(app.runtime.state.connections.find(row=>row.id===gmail.id).apiKey).oauth.configuredClient.client_secret).toBe('ui-google-private');
   expect(errors).toEqual([]);
  }finally{await browser.close();await app.close();server.stop(true);fixture.stop(true);rmSync(directory,{recursive:true,force:true});}
 },30000);

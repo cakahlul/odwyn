@@ -490,7 +490,7 @@ export function createApp(options = {}) {
             if(req.headers.get('sec-fetch-site')==='cross-site'||req.headers.has('origin')&&!allowedOrigin(req.headers.get('origin'),origin))return response({error:'Request origin rejected.'},403);
             return response(connectionSecrets(existing).headers||{});
           }
-          if(req.method==='GET'&&!action)return response(id?publicConnection(existing):store.state.connections.map(publicConnection));
+          if(req.method==='GET'&&!action)return response(id?{...publicConnection(existing),oauthRedirectUrl:connectionRedirect}:store.state.connections.map(publicConnection));
           if(req.method==='POST'&&id&&action==='authorize'){
             if(existing.type!=='mcp'||!existing.oauth||!existing.enabled)throw Error('Enable OAuth on a remote MCP connection first.');
             if(runtime.activeJobs().length)throw Error('Stop the active task before opening MCP sign-in.');
@@ -506,6 +506,7 @@ export function createApp(options = {}) {
             if(!pending.url)throw Error('This MCP server did not offer a sign-in page.');
             pending.credentials=existing.apiKey;connectionLogins.set(pending.state,pending);
             if(client){runtime.changed();return response({authorizationUrl:pending.url,external:true});}
+            if(new URL(pending.url).origin==='https://accounts.google.com'){runtime.changed();return response({authorizationUrl:pending.url,redirect:true});}
             await browser.action({action:'navigate',url:pending.url},()=>!runtime.activeJobs().length);
             runtime.changed();
             return response({authorizationUrl:pending.url,browser:true});
