@@ -8,7 +8,7 @@ import { openStore } from '../store.js';
 import { createJob } from '../store.js';
 import { AIProvider, validateProvider } from '../providers.js';
 import { Runtime } from '../runtime.js';
-import { defaults, agentModeInstructions } from '../public/profile.js';
+import { defaults, agentModeInstructions, agentTurnInstructions } from '../public/profile.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { oddyAction } from '../oddy.js';
@@ -266,7 +266,9 @@ test('Codex, Claude and API agents route queued work to their own model and sess
     expect(claudeOptions[1].resume).toBe(claudeOptions[0].sessionId);
     expect(codexInstructions[0].endsWith(agentModeInstructions)).toBe(true);
     for(const options of claudeOptions)expect(options.systemPrompt.endsWith(agentModeInstructions)).toBe(true);
+    for(const input of claudeInputs)expect(input).toContain(agentTurnInstructions);
     expect(apiRequests[0].body.messages[0].content.endsWith(agentModeInstructions)).toBe(true);
+    expect(apiRequests[0].body.messages.at(-1).content).toContain(agentTurnInstructions);
     expect(claudeInputs[1]).toContain('API-only answer');
     expect(app.runtime.state.conversations).toHaveLength(1);
     expect(app.runtime.conversation(third).messages.filter(m=>m.role==='assistant').map(m=>m.agentId)).toEqual([claude.id,api.id,claude.id]);

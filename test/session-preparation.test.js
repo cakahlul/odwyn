@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Runtime} from '../runtime.js';
 import {openStore,createRoom} from '../store.js';
-import {defaults,agentModeInstructions} from '../public/profile.js';
+import {defaults,agentModeInstructions,agentTurnInstructions} from '../public/profile.js';
 
 class Provider extends EventEmitter {
   config={type:'codex',model:'test'};child={};token={};calls=[];
@@ -46,7 +46,9 @@ test('new chat prepares one session before any message and reuses it for consecu
     expect(sessions()).toHaveLength(1);expect(first.events.some(event=>event.label==='Session prepared')).toBe(true);
     complete(first);
     const second=runtime.submit({conversationId:first.conversationId,prompt:'Continue'});await runtime.drain();
-    expect(second.threadId).toBe(first.threadId);expect(sessions()).toHaveLength(1);complete(second);
+    expect(second.threadId).toBe(first.threadId);expect(sessions()).toHaveLength(1);
+    for(const call of provider.calls.filter(call=>call.method==='turn/start'))expect(call.params.input[0].text).toContain(agentTurnInstructions);
+    complete(second);
     await runtime.prepareConversation(null,agentId);
     const third=runtime.submit({prompt:'A separate chat'});await runtime.drain();
     expect(sessions()).toHaveLength(2);expect(third.threadId).not.toBe(first.threadId);
