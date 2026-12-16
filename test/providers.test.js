@@ -8,7 +8,7 @@ import { openStore } from '../store.js';
 import { createJob } from '../store.js';
 import { AIProvider, validateProvider } from '../providers.js';
 import { Runtime } from '../runtime.js';
-import { defaults } from '../public/profile.js';
+import { defaults, agentModeInstructions } from '../public/profile.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { oddyAction } from '../oddy.js';
@@ -220,8 +220,11 @@ test('Claude SDK uses restricted tools, streams output, waits for owner input, a
 
 test('Codex, Claude and API agents route queued work to their own model and session', async () => {
   const directory = mkdtempSync(join(tmpdir(),'odwyn-mixed-agents-'));
-  const codex = fakeCodex(), claudeOptions = [], claudeInputs = [], apiRequests = [];
-  codex.request = async (method, params) => method === 'account/read' ? {account:{type:'chatgpt'}} : method.startsWith('thread/') ? {thread:{id:params.threadId || 'codex-thread'}} : {turn:{id:'codex-turn'}};
+  const codex = fakeCodex(), codexInstructions = [], claudeOptions = [], claudeInputs = [], apiRequests = [];
+  codex.request = async (method, params) => {
+    if(method.startsWith('thread/'))codexInstructions.push(params.developerInstructions);
+    return method === 'account/read' ? {account:{type:'chatgpt'}} : method.startsWith('thread/') ? {thread:{id:params.threadId || 'codex-thread'}} : {turn:{id:'codex-turn'}};
+  };
   const app = createApp({directory,user:'owner',password:'test-password-long-enough',origin:'https://assistant.test',codex,browser:{close:async()=>{}},providerOptions:{
     claudeAuth:async()=>({loggedIn:true}),
     query:({prompt,options}) => (async function* () {
@@ -261,6 +264,9 @@ test('Codex, Claude and API agents route queued work to their own model and sess
     const follow = app.runtime.submit({agentId:claude.id,conversationId:second.conversationId,prompt:'Continue Claude'});
     await app.runtime.drain(); await wait(()=>follow.status==='completed');
     expect(claudeOptions[1].resume).toBe(claudeOptions[0].sessionId);
+    expect(codexInstructions[0].endsWith(agentModeInstructions)).toBe(true);
+    for(const options of claudeOptions)expect(options.systemPrompt.endsWith(agentModeInstructions)).toBe(true);
+    expect(apiRequests[0].body.messages[0].content.endsWith(agentModeInstructions)).toBe(true);
     expect(claudeInputs[1]).toContain('API-only answer');
     expect(app.runtime.state.conversations).toHaveLength(1);
     expect(app.runtime.conversation(third).messages.filter(m=>m.role==='assistant').map(m=>m.agentId)).toEqual([claude.id,api.id,claude.id]);

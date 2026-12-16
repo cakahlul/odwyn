@@ -556,6 +556,7 @@ test('real tool protocol pauses owner questions and resumes the same thread', as
   expect(codex.calls.find(c => c.method === 'thread/resume').params.excludeTurns).toBe(true);
   expect(codex.calls.find(c => c.method === 'thread/resume').params.developerInstructions).toContain('"Momo"');
   const resumedIdentity = codex.calls.find(c => c.method === 'thread/resume').params.developerInstructions;
+  expect(resumedIdentity.endsWith(agentModeInstructions)).toBe(true);
   expect(resumedIdentity).toContain('Owner preferred currency: USD');
   expect(resumedIdentity).toContain('Owner’s preferred name: "Agent nickname"'); expect(resumedIdentity).toContain('Reply language: English'); expect(resumedIdentity).toContain('Local background');
   expect(resumedIdentity).toContain('Never use a name or title as a routine opener');

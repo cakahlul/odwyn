@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Runtime} from '../runtime.js';
 import {openStore,createRoom} from '../store.js';
-import {defaults} from '../public/profile.js';
+import {defaults,agentModeInstructions} from '../public/profile.js';
 
 class Provider extends EventEmitter {
   config={type:'codex',model:'test'};child={};token={};calls=[];
@@ -38,6 +38,7 @@ test('new chat prepares one session before any message and reuses it for consecu
   const f=fixture();const {store,provider,runtime,agentId,sessions,complete}=f;
   try {
     await runtime.refreshAccount();await runtime.prepareConversation(null,agentId);
+    expect(sessions()[0].params.developerInstructions.endsWith(agentModeInstructions)).toBe(true);
     expect(sessions()).toHaveLength(1);expect(store.state.conversations).toHaveLength(0);expect(store.state.jobs).toHaveLength(0);
     expect(provider.calls.some(call=>call.method==='turn/start')).toBe(false);
     const first=runtime.submit({prompt:'Hello'});await runtime.drain();
