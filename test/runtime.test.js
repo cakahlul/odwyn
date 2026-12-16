@@ -553,6 +553,7 @@ test('real tool protocol pauses owner questions and resumes the same thread', as
   const next = runtime.submit({ prompt: 'What happened?', conversationId: job.conversationId });
   await runtime.drain();
   expect(codex.calls.some(c => c.method === 'thread/resume' && c.params.threadId === 'thread-test')).toBe(true);
+  expect(codex.calls.find(c => c.method === 'thread/resume').params.excludeTurns).toBe(true);
   expect(codex.calls.find(c => c.method === 'thread/resume').params.developerInstructions).toContain('"Momo"');
   const resumedIdentity = codex.calls.find(c => c.method === 'thread/resume').params.developerInstructions;
   expect(resumedIdentity).toContain('Owner preferred currency: USD');
@@ -708,6 +709,8 @@ test('activity follows provider output and actual browser work, then returns to 
     await runtime.refreshAccount();const job=runtime.submit({prompt:'Research',interactionMode:'allow'});await runtime.drain();
     expect(job.activity).toBe('waiting for a response');
     expect(job.events.at(-1).label).toBe('Conversation ready');
+    expect(job.events.at(-1).detail).toMatch(/Session setup: \d+\.\d{2} s\. Memory recall: \d+\.\d{2} s/);
+    expect(job.events.some(event=>event.label==='Creating conversation')).toBe(true);
     const notify=(method,extra={})=>codex.emit('notification',{method,params:{threadId:job.threadId,turnId:job.turnId,...extra}});
     notify('item/started',{item:{id:'reason',type:'reasoning'}});expect(job.activity).toBe('thinking');
     const revision=runtime.revision;
