@@ -219,7 +219,7 @@ test('rooms choose a relevant opener and follow replies instead of fixed partici
     expect(first.calls.find(c=>c.method==='turn/start').params.input[0].text).toContain('do not answer the owner message again');
     expect(await handoff('scout')).toBe(true); await finish('@Scout, tracker works; which flight meets the budget?');
     expect(runtime.active.agentId).toBe('scout');
-    expect(scout.calls.find(c=>c.method==='thread/resume').params.developerInstructions).toContain('which flight meets the budget');
+    expect(scout.calls.filter(c=>c.method==='turn/start').at(-1).params.input[0].text).toContain('which flight meets the budget');
     await finish('@Writer, clarify the cancellation terms.');
     expect(runtime.active.agentId).toBe('writer');
     expect(writer.calls.find(c=>c.method==='thread/start').params.developerInstructions).toContain('tracker works');
@@ -312,7 +312,7 @@ test('room goals continue automatically, require everyone to verify completion, 
     await complete(true);
     expect(room.discussion.outcome.result).toBe('Shared trip result.');
     await runtime.drain();
-    expect(second.calls.filter(c=>c.method.startsWith('thread/')).at(-1).params.developerInstructions).toContain('Verified the requested result.');
+    expect(second.calls.filter(c=>c.method==='turn/start').at(-1).params.input[0].text).toContain('Verified the requested result.');
     await complete();
     expect(store.state.jobs.filter(j=>j.status==='queued')).toHaveLength(2);
     expect(room.messages.filter(m=>m.role==='user')).toHaveLength(1);
@@ -334,7 +334,7 @@ test('room goals continue automatically, require everyone to verify completion, 
     expect(redirected.map(j=>j.agentId)).toEqual(['scout']);
     expect(room.discussion.goal).toBe('Plan another trip');
     expect(room.discussion.direction).toBe('@Scout Only compare trains');
-    const redirectContext = second.calls.filter(c=>c.method==='thread/resume').at(-1).params.developerInstructions;
+    const redirectContext = second.calls.filter(c=>c.method==='thread/start'||c.method==='thread/resume').at(-1).params.developerInstructions + second.calls.filter(c=>c.method==='turn/start').at(-1).params.input[0].text;
     expect(redirectContext).toContain('Plan another trip');
     expect(room.messages.some(m=>m.text==='Existing trip draft')).toBe(true);
     expect(redirectContext).toContain('not competitors');
@@ -367,7 +367,7 @@ test('room goals continue automatically, require everyone to verify completion, 
     expect(resumed.recovering).toBe(true); expect(resumed.prompt).toBe('Keep researching');
     expect(room.messages).toEqual(messagesBeforeRetry);
     const resumedInput = runtime.providers.get(resumed.agentId).calls.filter(c=>c.method==='turn/start').at(-1).params.input[0].text;
-    expect(resumedInput).toStartWith('Continue the shared goal from current progress and owner updates.');
+    expect(resumedInput).toContain('Continue the shared goal from current progress and owner updates.');
     expect(resumedInput).toContain('This run resumes interrupted work.');
     expect(room.discussion.status).toBe('active'); expect(room.discussion).toBe(discussionBeforeRetry);
     expect(resumed.agentId).toBe(paused.agentId);expect(resumed.roomRoundId).toBe(paused.roomRoundId);
@@ -407,9 +407,9 @@ test('room agents agree on one revised project recommendation and publish one co
     expect(revised).not.toBe(original); expect(room.discussion.outcome.confirmations[primary]).toBeUndefined();
     await finish();
     expect(room.discussion.status).toBe('active'); expect(runtime.active.agentId).toBe(primary);
-    const sharedContext = first.calls.filter(c=>c.method==='thread/resume').at(-1).params.developerInstructions;
+    const sharedContext = first.calls.filter(c=>c.method==='turn/start').at(-1).params.input[0].text;
     expect(sharedContext).toContain('Prioritize report accuracy');
-    expect(sharedContext.endsWith(agentModeInstructions)).toBe(true);
+    expect(first.calls.find(c=>c.method==='thread/start').params.developerInstructions.endsWith(agentModeInstructions)).toBe(true);
     expect(await verify({proposalId:original})).toBe(false);
     expect(room.discussion.outcome.confirmations[primary]).toBeUndefined();
     expect(await verify({proposalId:revised})).toBe(true); await finish();
@@ -421,7 +421,7 @@ test('room agents agree on one revised project recommendation and publish one co
     expect(reports[0].text).toContain('Measure report errors, fix the top cause, then recheck a sample.');
     expect(reports[0].text).not.toContain('Build chat.');
     await runtime.messageRoom(room.id,{prompt:'What did we agree?',agentId:primary}); await runtime.drain();
-    expect(first.calls.filter(c=>c.method==='thread/resume').at(-1).params.developerInstructions).toContain(JSON.stringify(reports[0].text));
+    expect(first.calls.filter(c=>c.method==='turn/start').at(-1).params.input[0].text).toContain(JSON.stringify(reports[0].text));
     await runtime.cancelRoom(room.id);
   } finally {runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
 });
@@ -457,7 +457,7 @@ test('room redirects interrupt a turn that is still starting before beginning th
     for (let cycle=2;cycle<=30;cycle++) {
       const job = runtime.active;
       expect(job.roomCycle).toBe(cycle);
-      expect(provider.calls.filter(c=>c.method==='turn/start').at(-1).params.input[0].text).toBe(continuation);
+      expect(provider.calls.filter(c=>c.method==='turn/start').at(-1).params.input[0].text.split('Owner request:')[1]).toBe(continuation.split('Owner request:')[1]);
       provider.emit('notification',{method:'turn/completed',params:{threadId:job.threadId,turn:{id:job.turnId,status:'completed'}}});
       await runtime.drain();
     }
@@ -627,7 +627,8 @@ test('agents keep separate identities, threads and recall while sharing the brow
     expect(schedule.agentId).toBe('scout');
     await runtime.cancel(scout.id); const retry = runtime.retry(scout.id); await runtime.drain();
     expect(retry.agentId).toBe('scout');
-    expect(second.calls.some(c => c.method === 'thread/resume')).toBe(true);
+    expect(second.calls.filter(c => c.method === 'thread/start')).toHaveLength(1);
+    expect(retry.threadId).toBe(scout.threadId);
   } finally {runtime.close();store.close();rmSync(dir,{recursive:true});}
 });
 
@@ -649,7 +650,7 @@ test('multiple agents continue one chat with separate sessions and attributed re
     expect(scout.calls.find(c=>c.method==='thread/start').params.developerInstructions).toContain('Pip itinerary');
     complete(scout,second,'Scout corrections');
     const third = runtime.submit({agentId:primary,conversationId:first.conversationId,prompt:'Apply corrections'}); await runtime.drain();
-    expect(pip.calls.find(c=>c.method==='thread/resume').params.developerInstructions).toContain('Scout corrections');
+    expect(pip.calls.filter(c=>c.method==='turn/start').at(-1).params.input[0].text).toContain('Scout corrections');
     complete(pip,third,'Pip revised itinerary');
     const chat = runtime.conversation(third);
     expect(chat.messages.filter(m=>m.role==='assistant').map(m=>m.agentId)).toEqual([primary,'scout',primary]);

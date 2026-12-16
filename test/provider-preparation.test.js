@@ -14,7 +14,7 @@ test('opening chats and rooms prepares selected providers without starting turns
   const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:(req,srv)=>app.fetch(req,srv)});
   try {
     const requests=[],prepared=[];
-    const codex=Object.assign(new EventEmitter(),{request:async method=>{requests.push(method);return {account:null};},stop(){}});
+    const codex=Object.assign(new EventEmitter(),{request:async (method,params)=>{requests.push(method);return method.startsWith('thread/') ? {thread:{id:params.threadId || crypto.randomUUID()}} : {account:null};},stop(){}});
     app=createApp({directory,user:'owner',password:'test-password-long-enough',origin:server.url.origin,codex,browser:{close:async()=>{}}});
     const state=app.runtime.state,primary=state.agents[0];
     state.customization={...defaults};state.globalProvider.configured=true;primary.provider.configured=true;
@@ -22,7 +22,7 @@ test('opening chats and rooms prepares selected providers without starting turns
     for(const type of ['claude','openai','antigravity']) {
       const agent={id:type,customization:{...defaults,name:type},provider:{...primary.provider,type,configured:true}};
       state.agents.push(agent);
-      app.runtime.addProvider(type,Object.assign(new EventEmitter(),{config:agent.provider,prepare:async()=>{prepared.push(type);},stop(){}}));
+      app.runtime.addProvider(type,Object.assign(new EventEmitter(),{config:agent.provider,prepare:async()=>{prepared.push(type);},request:async(method,params)=>{requests.push(method);return {thread:{id:params.threadId || crypto.randomUUID()}};},stop(){}}));
     }
     const chat=createJob(state,{prompt:'Chat'}).conversationId;state.jobs[0].status='completed';
     const room=createRoom(state,{title:'Room',memberIds:state.agents.map(agent=>agent.id)});
@@ -51,7 +51,8 @@ test('opening chats and rooms prepares selected providers without starting turns
     await page.locator('#room-label').filter({hasText:'Room'}).waitFor();
     expect((await roomReady).ok()).toBe(true);
     expect([...prepared].sort()).toEqual(state.agents.map(agent=>agent.id).sort());
-    expect(requests.some(method=>method==='turn/start'||method.startsWith('thread/'))).toBe(false);
+    expect(requests.some(method=>method==='turn/start')).toBe(false);
+    expect(requests.some(method=>method==='thread/start')).toBe(true);
     expect(state.jobs).toHaveLength(1);
     app.runtime.providers.get('claude').prepare=async()=>{throw Error('Unavailable');};
     expect((await request({conversationId:room.id,agentId:primary.id})).status).toBe(200);

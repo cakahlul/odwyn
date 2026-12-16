@@ -3,6 +3,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Codex } from '../codex.js';
+import { Runtime } from '../runtime.js';
+import { openStore } from '../store.js';
 
 test('Codex merges MCP definitions without importing unrelated config, and disables them per step', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'odwyn-mcp-config-'));
@@ -64,3 +66,25 @@ await server.connect(new StdioServerTransport());
     await expect(codex.request('mcpServer/tool/call',{threadId:disabled.thread.id,server:'fixture',tool:'echo',arguments:{text:'must not run'}})).rejects.toThrow();
   } finally { codex.stop(); rmSync(directory,{recursive:true,force:true}); }
 }, 30_000);
+
+
+test.skipIf(!Bun.which('codex'))('real Codex sessions open before sending and reuse the loaded thread without inference',async()=>{
+  const directory=mkdtempSync(join(tmpdir(),'odwyn-warm-codex-')),store=openStore(directory);
+  const codex=new Codex({home:join(directory,'home'),mcpHome:join(directory,'home'),workspace:directory});
+  const requests=[],request=codex.request.bind(codex);
+  codex.request=async(method,params)=>{
+    if(method==='account/read')return {account:{type:'chatgpt'}};
+    requests.push(method);
+    if(method==='turn/start')return {turn:{id:'no-inference'}};
+    return request(method,params);
+  };
+  store.state.agents[0].provider={type:'codex',configured:true};
+  const runtime=new Runtime({store,codex,browser:{},workspace:directory}),agentId=store.state.agents[0].id;
+  runtime.accounts.set(agentId,{account:{type:'chatgpt'}});
+  try {
+    await runtime.prepareConversation(null,agentId);
+    expect(requests).toEqual(['thread/start']);expect(store.state.jobs).toHaveLength(0);
+    const job=runtime.submit({prompt:'Hello'});await runtime.drain();
+    expect(job.status).toBe('running');expect(requests).toEqual(['thread/start','turn/start']);
+  } finally {await runtime.close();codex.stop();store.close();rmSync(directory,{recursive:true,force:true});}
+},30000);

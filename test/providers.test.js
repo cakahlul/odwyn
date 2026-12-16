@@ -243,6 +243,9 @@ test('Codex, Claude and API agents route queued work to their own model and sess
     const configure = (id,body) => app.fetch(new Request(`https://assistant.test/api/provider?agentId=${id}`,{method:'PUT',headers,body:JSON.stringify(body)}));
     expect((await configure(claude.id,{type:'claude',model:'claude-agent-model',effort:'max'})).status).toBe(200);
     expect((await configure(api.id,{type:'openai',model:'api-agent-model',effort:'low',baseUrl:'https://agent.example/v1',apiKey:'agent-private-key'})).status).toBe(200);
+    await app.runtime.prepareConversation(null,claude.id);
+    await app.runtime.prepareConversation(null,api.id);
+    expect(claudeOptions).toHaveLength(0);expect(apiRequests).toHaveLength(0);
     const first = app.runtime.submit({prompt:'Codex-only question'}); await app.runtime.drain();
     const second = app.runtime.submit({conversationId:first.conversationId,prompt:'Claude-only question',agentId:claude.id});
     const third = app.runtime.submit({conversationId:first.conversationId,prompt:'API-only question',agentId:api.id});
@@ -258,7 +261,7 @@ test('Codex, Claude and API agents route queued work to their own model and sess
     const follow = app.runtime.submit({agentId:claude.id,conversationId:second.conversationId,prompt:'Continue Claude'});
     await app.runtime.drain(); await wait(()=>follow.status==='completed');
     expect(claudeOptions[1].resume).toBe(claudeOptions[0].sessionId);
-    expect(claudeOptions[1].systemPrompt).toContain('API-only answer');
+    expect(claudeInputs[1]).toContain('API-only answer');
     expect(app.runtime.state.conversations).toHaveLength(1);
     expect(app.runtime.conversation(third).messages.filter(m=>m.role==='assistant').map(m=>m.agentId)).toEqual([claude.id,api.id,claude.id]);
   } finally {await app.close();rmSync(directory,{recursive:true});}

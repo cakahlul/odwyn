@@ -597,11 +597,12 @@ export function createApp(options = {}) {
           const conversation = input.conversationId && store.state.conversations.find(row=>row.id===input.conversationId);
           if (input.conversationId && !conversation) return response({error:'Conversation not found.'},404);
           const agent = findAgent(store.state,input.agentId ?? conversation?.lastAgentId ?? conversation?.agentId);
-          await runtime.prepareConversation(conversation,agent.id);
+          if(input.interactionMode!==undefined && !interactionModes.includes(input.interactionMode))throw Error('Choose an interaction mode.');
+          await runtime.prepareConversation(conversation,agent.id,client,input.interactionMode);
           return response({ok:true});
         }
         if (pathname === '/api/rooms' && req.method === 'POST') {
-          const room = createRoom(store.state,await json(req)); runtime.changed(); void runtime.prepareConversation(room); return response(room,201);
+          const room = createRoom(store.state,await json(req)); runtime.changed(); void runtime.prepareConversation(room,undefined,client); return response(room,201);
         }
         const reportStart=pathname.match(/^\/api\/conversations\/([a-f0-9-]{36})\/report$/);
         if(reportStart){

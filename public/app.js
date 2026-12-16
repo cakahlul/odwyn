@@ -557,12 +557,6 @@ $('#jump-latest').onclick=()=>{followingLatest=true;$('#view').scrollTop=$('#vie
 let preparedConversation = '';
 function render() {
   if (!state) return;
-  const prepareAgents = currentRoom()?.memberIds || [agentId];
-  const prepareKey = view === 'chat' && agentId ? JSON.stringify([conversationId,agentId,prepareAgents.map(id=>[id,workspace.agents.find(agent=>agent.id===id)?.provider])]) : '';
-  if (prepareKey !== preparedConversation) {
-    preparedConversation = prepareKey;
-    if (prepareKey && !pendingSend?.payload) void api('/api/providers/prepare',{conversationId,agentId}).catch(()=>{});
-  }
   renderQuotePreview();
   visitTutorial(view);
   renderDock();
@@ -587,6 +581,12 @@ function render() {
   const conversation = state.conversations.find(c => c.id === conversationId);
   const permissionJob = state.jobs.find(job=>job.conversationId === conversationId && ['running','waiting','takeover'].includes(job.status)) || state.jobs.find(job=>job.conversationId === conversationId && job.status === 'queued');
   if (!$('#interaction-mode').disabled && (conversation?.interactionMode || permissionJob)) $('#interaction-mode').value = conversation?.interactionMode || permissionJob.interactionMode;
+  const prepareAgents = currentRoom()?.memberIds || [agentId];
+  const prepareKey = view === 'chat' && agentId ? JSON.stringify([conversationId,agentId,$('#interaction-mode').value,prepareAgents.map(id=>[id,workspace.agents.find(agent=>agent.id===id)?.provider])]) : '';
+  if (prepareKey !== preparedConversation) {
+    preparedConversation = prepareKey;
+    if (prepareKey && !pendingSend?.payload) void api('/api/providers/prepare',{conversationId,agentId,interactionMode:$('#interaction-mode').value}).catch(()=>{});
+  }
   $('#prompt').placeholder='Message…';
   const currentJobs=state.jobs.filter(job=>job.conversationId===conversationId),pending=currentJobs.find(job=>job.pending);
   $('#chat-agent-history').hidden=!!currentRoom();

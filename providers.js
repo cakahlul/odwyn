@@ -59,6 +59,7 @@ export class AIProvider extends EventEmitter {
     else if(this.config.type==='claude')await Promise.all([import('@anthropic-ai/claude-agent-sdk'),import('zod')]);
     // API providers have no persistent process to start; CLI turns need their real prompt and tool policy.
   }
+  get sessionKey() { return this.config.type==='codex' ? this.codex.sessionKey : undefined; }
   get key() { return JSON.stringify([this.config.type, this.config.model, this.config.type === 'openai' ? this.config.baseUrl : '']); }
   get child() { return this.config.type === 'codex' ? this.codex.child : this.token; }
   configure(config) { this.stop(); this.config = config; this.codex.model = config.model; this.codex.effort = config.effort; this.thread = null; this.usage = null; }
@@ -165,8 +166,9 @@ export class AIProvider extends EventEmitter {
       return {};
     }
     if (method !== 'turn/start') throw new Error('Unsupported provider operation.');
-    if (this.run || !this.thread || params.threadId !== this.thread.id) throw new Error('Provider conversation is unavailable.');
-    const run = { id: randomUUID(), thread: this.thread, controller: new AbortController(), config: { ...this.config } };
+    const thread=params.thread || this.thread;
+    if (this.run || !thread || params.threadId !== thread.id) throw new Error('Provider conversation is unavailable.');
+    const run = { id: randomUUID(), thread, controller: new AbortController(), config: { ...this.config } };
     this.run = run;
     setTimeout(() => { if (this.run === run) void this.execute(run, params); }, 0);
     return { turn: { id: run.id, status: 'inProgress' } };
