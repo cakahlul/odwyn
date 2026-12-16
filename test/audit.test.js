@@ -63,3 +63,25 @@ test('API task usage includes tool requests and retains usage before a failed re
   await expect(AIProvider.prototype.runAPI.call(provider,run,{input:[{type:'text',text:'test'}]})).rejects.toThrow('stopped before completing');
   expect(reported).toMatchObject({totalTokens:24,costUSD:.002,partial:false,costPartial:false});
 });
+
+
+for(const secret of ['new-protected-secret','summary','events'])test(`audit batches credential checks and redacts newly protected ${secret} without losing structure`,()=>{
+  const directory=mkdtempSync(join(tmpdir(),'odwyn-audit-batch-')),store=openStore(directory);
+  try{
+    const jobs=Array.from({length:30},(_,index)=>createJob(store.state,{prompt:index===0?secret:'Task '+index}));
+    for(const job of jobs)job.events.push({id:crypto.randomUUID(),at:new Date().toISOString(),label:'Progress',detail:secret});
+    store.save();
+    store.state.provider={type:'openai',apiKey:secret};store.save();
+    let calls=0;const sanitize=store.credentials.sanitize.bind(store.credentials);
+    store.credentials.sanitize=value=>{calls++;return sanitize(value);};
+    for(const job of jobs)job.events.push({id:crypto.randomUUID(),at:new Date().toISOString(),label:'Progress',detail:secret});
+    store.audit.sync(jobs);
+    expect(calls).toBe(1);
+    const summary=JSON.parse(store.db.query('SELECT payload FROM audit_jobs WHERE id=?').get(jobs[0].id).payload);
+    expect(summary.title).toBe('[REDACTED]');
+    for(const job of jobs){
+      const saved=JSON.parse(store.db.query('SELECT payload FROM audit_events WHERE id=?').get(job.events.at(-1).id).payload);
+      expect(saved.detail).toBe('[REDACTED]');
+    }
+  }finally{store.close();rmSync(directory,{recursive:true,force:true});}
+});

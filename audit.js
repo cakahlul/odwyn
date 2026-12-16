@@ -8,15 +8,20 @@ export function openAudit(db,state,credentials){
   const put=db.query('INSERT INTO audit_jobs VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload');
   const hasEvent=db.query('SELECT 1 FROM audit_events WHERE id=?');
   const event=db.query('INSERT OR IGNORE INTO audit_events VALUES (?,?,?,?)');
-  // shortcut: scan current jobs on save; track dirty summaries if large history slows saves.
   function sync(jobs=state.jobs){
-    for(const job of jobs){
+    if(!jobs.length)return;
+    const snapshots=jobs.map(job=>{
       const {id,agentId,conversationId,status,createdAt,startedAt,endedAt,usage,providerSnapshot,error}=job;
       const previous=db.query('SELECT payload FROM audit_jobs WHERE id=?').get(id);
       const agentName=previous?JSON.parse(previous.payload).agentName:state.agents.find(a=>a.id===agentId)?.customization?.name||'Agent';
-      const payload=JSON.stringify(credentials.sanitize({id,agentId,agentName,conversationId,status,createdAt,startedAt,endedAt,usage,provider:providerSnapshot,error,title:job.prompt?.slice(0,180)||'Task'}));
-      if(previous?.payload!==payload)put.run(id,agentId,createdAt,payload);
-      for(const item of job.events||[])if(!hasEvent.get(item.id))event.run(item.id,id,item.at,JSON.stringify(credentials.sanitize(item)));
+      const summary={id,agentId,agentName,conversationId,status,createdAt,startedAt,endedAt,usage,provider:providerSnapshot,error,title:job.prompt?.slice(0,180)||'Task'};
+      return {id,agentId,createdAt,previous:previous?.payload,summary,events:(job.events||[]).filter(item=>!hasEvent.get(item.id))};
+    });
+    const safe=credentials.sanitize(snapshots.map(({summary,events})=>[summary,events]));
+    for(const [index,snapshot]of snapshots.entries()){
+      const payload=JSON.stringify(safe[index][0]);
+      if(snapshot.previous!==payload)put.run(snapshot.id,snapshot.agentId,snapshot.createdAt,payload);
+      for(const [position,item]of snapshot.events.entries())event.run(item.id,snapshot.id,item.at,JSON.stringify(safe[index][1][position]));
     }
   }
   function list(params){
