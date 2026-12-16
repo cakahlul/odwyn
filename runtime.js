@@ -570,7 +570,7 @@ export class Runtime {
     if (job.status === 'stopping' && !['turn/completed','odwyn/taskUsage','thread/tokenUsage/updated'].includes(method)) return;
     if (method === 'turn/started') {
       if (job.turnId && params.turn.id !== job.turnId) return;
-      job.turnId = params.turn.id; this.changed();
+      job.turnId = params.turn.id; this.event(job,'Agent started',`${providerNames[this.codex.config?.type || 'codex']} accepted your message and started a turn.`);
     }
     if (params.turnId && job.turnId && params.turnId !== job.turnId) return;
     if(method==='turn/completed'&&job.turnId&&params.turn.id!==job.turnId)return;

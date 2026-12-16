@@ -713,6 +713,7 @@ test('activity follows provider output and actual browser work, then returns to 
     expect(job.events.at(-1).detail).toMatch(/Session setup: \d+\.\d{2} s\. Memory recall: \d+\.\d{2} s/);
     expect(job.events.some(event=>event.label==='Creating conversation')).toBe(true);
     const notify=(method,extra={})=>codex.emit('notification',{method,params:{threadId:job.threadId,turnId:job.turnId,...extra}});
+    notify('turn/started',{turn:{id:job.turnId}});expect(job.events.at(-1).label).toBe('Agent started');
     notify('item/started',{item:{id:'reason',type:'reasoning'}});expect(job.activity).toBe('thinking');
     const revision=runtime.revision;
     notify('item/reasoning/summaryTextDelta',{delta:'Progress'});notify('odwyn/activity',{label:'Thinking',detail:''});

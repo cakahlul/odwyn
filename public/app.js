@@ -693,7 +693,7 @@ let eventEpoch=null,eventSequence=-1,workspaceEpoch=null;
 const streamedMessages=new Map();
 function acceptStreamEvent(event){
   const value=JSON.parse(event.data);
-  if(value.epoch!==eventEpoch){eventEpoch=value.epoch;eventSequence=-1;streamedMessages.clear();loadedScope='';}
+  if(value.epoch!==eventEpoch){if(eventEpoch)preparedConversation='';eventEpoch=value.epoch;eventSequence=-1;streamedMessages.clear();loadedScope='';}
   if(value.sequence<=eventSequence)return null;eventSequence=value.sequence;return value;
 }
 function applyStreamedMessage(snapshot,change){
