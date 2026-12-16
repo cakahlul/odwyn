@@ -216,3 +216,24 @@ test('browser location validates coordinates and uses interaction approval',()=>
   }
   expect(validateAction({...action,latitude:-90,longitude:180}).latitude).toBe(-90);
 });
+
+
+test('chat and room permission modes persist and follow-up jobs inherit them', () => {
+  const directory = mkdtempSync(join(tmpdir(),'odwyn-permissions-'));
+  let store = openStore(directory);
+  try {
+    const agentId = store.state.agents[0].id;
+    store.state.agents.push({id:'scout',customization:{...defaults,name:'Scout'}});
+    const room = createRoom(store.state,{spaceId:'legacy',title:'Room',memberIds:[agentId,'scout']});
+    const chat = createJob(store.state,{prompt:'Chat',interactionMode:'allow'}).conversationId;
+    createJob(store.state,{conversationId:room.id,prompt:'Room',interactionMode:'safe'});
+    store.save(); store.close(); store = openStore(directory);
+    for (const [conversationId,mode] of [[chat,'allow'],[room.id,'safe']]) {
+      expect(createJob(store.state,{conversationId,prompt:'Continue'}).interactionMode).toBe(mode);
+      expect(createJob(store.state,{conversationId,prompt:'Ask again',interactionMode:'confirm'}).interactionMode).toBe('confirm');
+      expect(createJob(store.state,{conversationId,prompt:'Continue again'}).interactionMode).toBe('confirm');
+      expect(()=>createJob(store.state,{conversationId,prompt:'Invalid',interactionMode:'invalid'})).toThrow();
+    }
+    expect(createJob(store.state,{prompt:'Separate chat'}).interactionMode).toBe('confirm');
+  } finally { store.close(); rmSync(directory,{recursive:true,force:true}); }
+});

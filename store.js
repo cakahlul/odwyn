@@ -281,9 +281,9 @@ export function createJob(state, input, recordMessage = true) {
   const replyTo=messageQuote(state,input.conversationId,input.replyToMessageId,input.replyToSelectedText);
   const attachments = validateAttachments(state,input.attachments);
   const prompt = textInput(input.prompt || (attachments.length ? 'Describe the attached files.' : input.prompt));
-  const interactionMode = input.interactionMode || 'confirm';
-  if (!interactionModes.includes(interactionMode)) throw new Error('Choose an interaction mode.');
   let conversation = input.conversationId && state.conversations.find(c => c.id === input.conversationId);
+  const interactionMode = input.interactionMode ?? conversation?.interactionMode ?? 'confirm';
+  if (!interactionModes.includes(interactionMode)) throw new Error('Choose an interaction mode.');
   if (input.conversationId && !conversation) throw new Error('Conversation not found.');
   const agent = findAgent(state, input.agentId ?? conversation?.lastAgentId ?? conversation?.agentId);
   if (conversation?.kind === 'room') {
@@ -298,6 +298,7 @@ export function createJob(state, input, recordMessage = true) {
   if (input.desktopClient) job.desktopClient = input.desktopClient;
   if(replyTo)job.replyTo=replyTo;
   if(input.clientCommand)job.command={...input.clientCommand,ordinal:input.commandOrdinal||0};
+  conversation.interactionMode = interactionMode;
   conversation.lastAgentId = agent.id;
   if (recordMessage) conversation.messages.push({ id: randomUUID(), agentId:agent.id, role: 'user', text: prompt, attachments, ...(input.clientCommand?{requestId:input.clientCommand.requestId}:{}), ...(replyTo?{replyTo}:{}), at: now, jobId: job.id });
   state.jobs.unshift(job);

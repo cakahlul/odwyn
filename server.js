@@ -5,7 +5,7 @@ import {validateTimezone} from './timezone.js';
 import { resolve, join } from 'node:path';
 import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { randomUUID, timingSafeEqual, createHash } from 'node:crypto';
-import { authorize, allowedOrigin, textInput, validateLocation } from './security.js';
+import { authorize, allowedOrigin, textInput, validateLocation, interactionModes } from './security.js';
 import { openStore, findAgent, deleteAgent, createRoom, updateRoom, createJob } from './store.js';
 import { oddyAction, oddyScreen, oddyHistory, historyCollections } from './oddy.js';
 import { AIProvider, validateProvider, publicProvider, providerModels } from './providers.js';
@@ -592,8 +592,16 @@ export function createApp(options = {}) {
           if (!action && req.method==='GET') return response(id ? existing:items);
           return response({error:'Method not allowed.'},405);
         }
+        if (pathname === '/api/providers/prepare' && req.method === 'POST') {
+          const input = await json(req);
+          const conversation = input.conversationId && store.state.conversations.find(row=>row.id===input.conversationId);
+          if (input.conversationId && !conversation) return response({error:'Conversation not found.'},404);
+          const agent = findAgent(store.state,input.agentId ?? conversation?.lastAgentId ?? conversation?.agentId);
+          await runtime.prepareConversation(conversation,agent.id);
+          return response({ok:true});
+        }
         if (pathname === '/api/rooms' && req.method === 'POST') {
-          const room = createRoom(store.state,await json(req)); runtime.changed(); void runtime.prepareRoom(room); return response(room,201);
+          const room = createRoom(store.state,await json(req)); runtime.changed(); void runtime.prepareConversation(room); return response(room,201);
         }
         const reportStart=pathname.match(/^\/api\/conversations\/([a-f0-9-]{36})\/report$/);
         if(reportStart){
@@ -614,6 +622,16 @@ export function createApp(options = {}) {
         }
         const deletionMatch=pathname.match(/^\/api\/conversations\/([a-f0-9-]{36})\/deletion$/);
         if(deletionMatch&&req.method==='GET')return response(store.conversationDeletion(deletionMatch[1]));
+        const conversationPermissions = pathname.match(/^\/api\/conversations\/([a-f0-9-]{36})\/permissions$/);
+        if (conversationPermissions && req.method === 'POST') {
+          const conversation = store.state.conversations.find(c=>c.id===conversationPermissions[1]);
+          if (!conversation) return response({error:'Conversation not found.'},404);
+          const {interactionMode} = await json(req);
+          if (!interactionModes.includes(interactionMode)) throw new Error('Choose an interaction mode.');
+          conversation.interactionMode = interactionMode;
+          for (const job of store.state.jobs.filter(job=>job.conversationId===conversation.id && ['queued','running','waiting','takeover'].includes(job.status))) job.interactionMode = interactionMode;
+          runtime.changed(); return response({ok:true});
+        }
         const conversationMatch = pathname.match(/^\/api\/conversations\/([a-f0-9-]{36})$/);
         if (conversationMatch && req.method === 'DELETE') {
           if (!store.state.conversations.some(c=>c.id===conversationMatch[1])) return response({error:'Conversation not found.'},404);

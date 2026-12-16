@@ -481,7 +481,7 @@ function restoreDraft() {
   if(draft?.replyTo)quoteDrafts.set(conversationId,draft.replyTo);else quoteDrafts.delete(conversationId);
   if(conversationId)roomRecipients.set(conversationId,draft?.recipient||'all');
   $('#prompt').value = draft?.prompt || ''; $('#prompt').style.height = draft?.height || '';
-  $('#interaction-mode').value = draft?.mode || 'confirm'; renderAttachments();
+  $('#interaction-mode').value = state.conversations.find(c=>c.id===conversationId)?.interactionMode || draft?.mode || 'confirm'; renderAttachments();
   document.body.classList.toggle('mascot-paused',!!draft?.paused);
   return draft;
 }
@@ -554,8 +554,15 @@ const transcriptResize=new ResizeObserver(()=>{
 });
 $('#jump-latest').onclick=()=>{followingLatest=true;$('#view').scrollTop=$('#view').scrollHeight;$('#jump-latest').hidden=true;};
 
+let preparedConversation = '';
 function render() {
   if (!state) return;
+  const prepareAgents = currentRoom()?.memberIds || [agentId];
+  const prepareKey = view === 'chat' && agentId ? JSON.stringify([conversationId,agentId,prepareAgents.map(id=>[id,workspace.agents.find(agent=>agent.id===id)?.provider])]) : '';
+  if (prepareKey !== preparedConversation) {
+    preparedConversation = prepareKey;
+    if (prepareKey && !pendingSend?.payload) void api('/api/providers/prepare',{conversationId,agentId}).catch(()=>{});
+  }
   renderQuotePreview();
   visitTutorial(view);
   renderDock();
@@ -579,7 +586,7 @@ function render() {
   $('#run-status').hidden = !state.jobs.some(job => activeStatuses.includes(job.status));
   const conversation = state.conversations.find(c => c.id === conversationId);
   const permissionJob = state.jobs.find(job=>job.conversationId === conversationId && ['running','waiting','takeover'].includes(job.status)) || state.jobs.find(job=>job.conversationId === conversationId && job.status === 'queued');
-  if (permissionJob && !$('#interaction-mode').disabled) $('#interaction-mode').value = permissionJob.interactionMode;
+  if (!$('#interaction-mode').disabled && (conversation?.interactionMode || permissionJob)) $('#interaction-mode').value = conversation?.interactionMode || permissionJob.interactionMode;
   $('#prompt').placeholder='Message…';
   const currentJobs=state.jobs.filter(job=>job.conversationId===conversationId),pending=currentJobs.find(job=>job.pending);
   $('#chat-agent-history').hidden=!!currentRoom();
@@ -1083,9 +1090,9 @@ $('#reply-agent').onchange = () => {
 };
 $('#interaction-mode').onchange = async () => {
   const selector = $('#interaction-mode'), mode = selector.value;
-  const jobs = state.jobs.filter(job => job.conversationId === conversationId && ['queued','running','waiting','takeover'].includes(job.status));
+  saveDraft();
   selector.disabled = true;
-  try { await perform(async () => { for (const job of jobs) await api(`/api/jobs/${job.id}/permissions`,{interactionMode:mode}); }); }
+  try { if (conversationId) await perform(() => api(`/api/conversations/${conversationId}/permissions`,{interactionMode:mode})); }
   finally { selector.disabled = false; render(); }
 };
 $('#settings-open').onclick = () => openSettings();

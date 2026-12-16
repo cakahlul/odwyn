@@ -15,7 +15,7 @@ export function workspaceView(store,runtime,logins,globalId,{conversationId=null
  if(selected&&!page.includes(selected))page.push(selected);
  const conversations=page.map(conversation=>{
   const summary=store.records.summary(conversation.id);
-  const value=summaryFields(conversation,['id','agentId','lastAgentId','title','createdAt','kind','memberIds','governance','roomWorkflowRunId','roomWorkflowStepId','workflowStageId']);
+  const value=summaryFields(conversation,['id','agentId','lastAgentId','interactionMode','title','createdAt','kind','memberIds','governance','roomWorkflowRunId','roomWorkflowStepId','workflowStageId']);
   if(conversation.discussion)value.discussion=summaryFields(conversation.discussion,['id','status','round','nextAgentId','outcome']);
   if(value.discussion?.outcome)value.discussion.outcome=summaryFields(value.discussion.outcome,['id','proposerId','ownerDecision','requiredOutputs','reviews','reviewers']);
   Object.assign(value,summary,{messages:[],messagesLoaded:false,...(query?{searchMatch:query.toLowerCase()}:{})});

@@ -286,9 +286,11 @@ export class Runtime {
     return {room,prompt,ids};
   }
 
-  prepareRoom(room) {
+  prepareConversation(conversation, agentId) {
     // Prepare transports only; never start a turn or send owner content speculatively.
-    return Promise.all(room.memberIds.map(async id=>{
+    const ids = conversation?.kind === 'room' ? conversation.memberIds : [agentId ?? conversation?.lastAgentId ?? conversation?.agentId];
+    return Promise.all(ids.map(async id=>{
+      if (!this.state.agents.find(agent=>agent.id===id)?.provider.configured) return;
       try { await this.providers.get(id)?.prepare?.(); }
       catch { /* Normal provider startup reports connection failures when a turn is requested. */ }
     }));
@@ -621,6 +623,8 @@ export class Runtime {
     const job = this.state.jobs.find(j => j.id === jobId);
     if (!job || !['queued','running','waiting','takeover'].includes(job.status)) throw new Error('Task is no longer active.');
     job.interactionMode = mode;
+    const conversation = this.state.conversations.find(c=>c.id===job.conversationId);
+    if (conversation) conversation.interactionMode = mode;
     this.changed();
   }
 
