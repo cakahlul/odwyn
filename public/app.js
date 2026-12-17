@@ -68,8 +68,12 @@ function syncConversationMenu() {
   menu.setAttribute('popover','auto');
   positionWorkspacePicker();
 }
-for(const id of ['new-chat','browser-toggle','composer-options'])$('#conversation-menu').append($('#'+id));
-$('#composer-options').innerHTML=icon('settings')+'<span>Message options</span><small>This turn</small>';
+$('#message-options').addEventListener('toggle',event => {
+  if (event.currentTarget.open && $('#conversation-menu').matches(':popover-open')) event.currentTarget.scrollIntoView({block:'nearest'});
+});
+$('#conversation-menu').addEventListener('beforetoggle',event => {
+  if (event.newState === 'closed') $('#message-options').open = false;
+});
 $('#chat-back').onclick=()=>navigate('home');
 $('#chat-agent-history').onclick=()=>openAgentHistory(agentId);
 $('#chat-room-preferences').onclick=()=>$('#room-details-open').click();
@@ -748,39 +752,78 @@ async function perform(fn) { try { await fn(); await refresh(); } catch (error) 
 function openSchedule(id = null) {
   const schedule=state.schedules.find(s=>s.id===id);
   $('#schedule-form').dataset.scheduleId=schedule?.id || '';
-  $('#schedule-dialog h2').textContent=schedule ? 'Edit routine' : 'Schedule a task';
-  $('#schedule-form button').innerHTML=(schedule ? 'Save' : 'Set routine')+icon('arrow-up-right');
+  $('#schedule-heading').textContent=schedule ? 'Edit routine' : 'New routine';
+  $('#schedule-form button[type=submit]').innerHTML=(schedule ? 'Save' : 'Set routine')+icon('arrow-up-right');
+  $('#schedule-title').value=schedule?.title || '';
+  $('#schedule-approval').value=schedule?.interactionMode || 'confirm';
   const room=currentRoom(), members=workspace.agents;
   $('#schedule-agent').innerHTML=members.map(a=>`<option value="${esc(a.id)}">${esc(a.customization?.name || defaults.name)}</option>`).join('');
   $('#schedule-agent').value=room && room.memberIds.includes($('#reply-agent').value) ? $('#reply-agent').value : members.find(a=>a.id===agentId)?.id || members[0]?.id;
-  $('#schedule-call').innerHTML='<option value="">Task</option>'+[['Skills',workspace.skills],['Workflows',workspace.workflows]].map(([label,items])=>`<optgroup label="${label}">${items.map(item=>`<option value="${esc(item.command)}">/${esc(item.command)} · ${esc(item.name)}</option>`).join('')}</optgroup>`).join('');
   if (schedule) $('#schedule-agent').value=schedule.agentId;
-  const match=schedule?.prompt.match(/^[/$](\S+)(?:\s+([\s\S]*))?$/);
-  const command=match && [...workspace.skills,...workspace.workflows].find(item=>item.command===match[1]);
-  $('#schedule-call').value=command?.command || '';
-  $('#schedule-prompt').value = command ? match[2] || '' : schedule?.prompt || $('#prompt').value;
-  updateScheduleCall();
-  if (command && workspace.workflows.some(w=>w.command===command.command)) {
-    const workflow=workspace.workflows.find(w=>w.command===command.command), argument=(match[2] || '').trim();
-    const inputs=argument.startsWith('{') ? JSON.parse(argument) : {[workflow.inputs[0]?.name || 'args']:argument};
-    for (const input of $('#schedule-inputs').querySelectorAll('input')) input.value=inputs[input.name] ?? input.value;
-  }
+  $('#schedule-actions').replaceChildren();
+  for (const prompt of schedule?.actions || [schedule?.prompt ?? $('#prompt').value]) addScheduleAction(prompt);
   const interval=schedule?.intervalMinutes ?? 1440;
   $('#schedule-interval').value=[0,60,1440,10080].includes(interval) ? String(interval) : 'custom';
   $('#schedule-repeat-unit').value='1'; $('#schedule-repeat-count').value=interval || 15;
   updateScheduleRepeat();
-  const soon = schedule && new Date(schedule.nextAt) > new Date() ? new Date(schedule.nextAt) : new Date(Date.now() + 60 * 60_000); const local = new Date(soon.valueOf() - soon.getTimezoneOffset() * 60_000);
-  $('#schedule-at').value = local.toISOString().slice(0,16); $('#schedule-status').textContent = ''; $('#schedule-dialog').showModal();
+  const soon = schedule && new Date(schedule.nextAt) > new Date() ? new Date(schedule.nextAt) : new Date(Date.now() + 60 * 60_000);
+  const local = new Date(soon.valueOf() - soon.getTimezoneOffset() * 60_000);
+  $('#schedule-at').value = local.toISOString().slice(0,16); $('#schedule-status').textContent = '';
+  $('#schedule-dialog').showModal(); $('#schedule-title').focus();
 }
-function updateScheduleCall() {
-  const command=$('#schedule-call').value, workflow=workspace.workflows.find(w=>w.command===command), skill=workspace.skills.find(s=>s.command===command);
-  $('#schedule-task-field').hidden=!!workflow;
-  $('#schedule-prompt').required=!command;
-  $('#schedule-prompt-label').textContent=skill ? 'Instructions or arguments (optional)' : 'What needs doing?';
-  $('#schedule-call-hint').textContent=workflow ? `${workflow.description || ''} Workflow steps use their assigned agents, or the selected agent.` : skill?.description || 'Enter a task, or a /skill or /workflow command.';
-  $('#schedule-inputs').innerHTML=workflow ? workflow.inputs.map(f=>`<label>${esc(f.label || f.name)}<input name="${esc(f.name)}" value="${esc(f.default ?? '')}" ${f.required ? 'required':''}></label>`).join('') : '';
+
+function updateScheduleActions() {
+  const rows=[...$('#schedule-actions').children];
+  rows.forEach((row,index)=>{
+    row.querySelector('legend').textContent=`Action ${index+1}`;
+    row.querySelector('[data-move-action]').hidden=index===0;
+    row.querySelector('[data-remove-action]').hidden=rows.length===1;
+    row.querySelector('optgroup[label=Workflows]').disabled=rows.length>1;
+  });
+  $('#schedule-add-action').disabled=rows.length>=20 || !!$('#schedule-actions optgroup[label=Workflows] option:checked');
 }
-$('#schedule-call').onchange=updateScheduleCall;
+
+function addScheduleAction(prompt='') {
+  const row=$('#schedule-action-template').content.firstElementChild.cloneNode(true);
+  const select=row.querySelector('select'), textarea=row.querySelector('textarea'), inputs=row.querySelector('.schedule-inputs');
+  select.innerHTML='<option value="">Task</option>'+[['Skills',workspace.skills],['Workflows',workspace.workflows]].map(([label,items])=>`<optgroup label="${label}">${items.map(item=>`<option value="${esc(item.command)}">/${esc(item.command)} · ${esc(item.name)}</option>`).join('')}</optgroup>`).join('');
+  const match=prompt.match(/^[/$](\S+)(?:\s+([\s\S]*))?$/);
+  const command=match && [...workspace.skills,...workspace.workflows].find(item=>item.command===match[1]);
+  select.value=command?.command || '';
+  textarea.value=command ? match[2] || '' : prompt;
+  function updateCall() {
+    const workflow=workspace.workflows.find(item=>item.command===select.value), skill=workspace.skills.find(item=>item.command===select.value);
+    textarea.closest('label').hidden=textarea.disabled=!!workflow;
+    textarea.required=!select.value;
+    textarea.previousElementSibling.textContent=skill ? 'Instructions or arguments (optional)' : 'Instructions';
+    row.querySelector('.schedule-call-hint').textContent=workflow?.description || skill?.description || '';
+    inputs.innerHTML=workflow ? workflow.inputs.map(field=>`<label>${esc(field.label || field.name)}<input name="${esc(field.name)}" value="${esc(field.default ?? '')}" ${field.required ? 'required':''}></label>`).join('') : '';
+    updateScheduleActions();
+  }
+  $('#schedule-actions').append(row);
+  updateCall();
+  const workflow=workspace.workflows.find(item=>item.command===select.value);
+  if (workflow && match[2]) {
+    const argument=match[2].trim();
+    const values=argument.startsWith('{') ? JSON.parse(argument) : {[workflow.inputs[0]?.name]:argument};
+    for (const input of inputs.querySelectorAll('input')) input.value=values[input.name] ?? input.value;
+  }
+  select.onchange=updateCall;
+  row.querySelector('[data-move-action]').onclick=()=>{
+    row.previousElementSibling.before(row);
+    updateScheduleActions();
+    select.focus();
+  };
+  row.querySelector('[data-remove-action]').onclick=()=>{
+    const adjacent=row.nextElementSibling || row.previousElementSibling;
+    row.remove();
+    updateScheduleActions();
+    adjacent.querySelector('select').focus();
+  };
+  return select;
+}
+$('#schedule-add-action').onclick=()=>addScheduleAction().focus();
+
 function updateScheduleRepeat() {
   const custom=$('#schedule-interval').value === 'custom', count=$('#schedule-repeat-count'), unit=Number($('#schedule-repeat-unit').value);
   $('#schedule-custom-repeat').hidden=!custom;
@@ -1230,14 +1273,32 @@ $('#connect-account').onclick = () => perform(async () => {
   try { await providerApi(`${connection.account || ['openai','antigravity'].includes(config.type) ? '/api/account/refresh' : '/api/account/login'}?${providerGlobal ? 'scope=global' : `agentId=${providerAgentId}`}`,{}); }
   finally { $('#connect-account').disabled = false;$('#connect-account').removeAttribute('aria-busy');updateAccount(); }
 });
-$('#schedule-form').onsubmit = event => { event.preventDefault(); void perform(async () => {
-  const selectedAgent=$('#schedule-agent').value || agentId, command=$('#schedule-call').value;
-  const argumentsText=workspace.workflows.some(w=>w.command===command) ? JSON.stringify(Object.fromEntries([...$('#schedule-inputs').querySelectorAll('input')].map(input=>[input.name,input.value]))) : $('#schedule-prompt').value.trim();
+$('#schedule-form').onsubmit = async event => {
+  event.preventDefault();
+  const form=event.currentTarget, button=form.querySelector('button[type=submit]'), status=$('#schedule-status');
+  if (button.disabled) return;
+  const selectedAgent=$('#schedule-agent').value || agentId;
+  const actions=[...$('#schedule-actions').children].map(row=>{
+    const command=row.querySelector('select').value;
+    const argumentsText=workspace.workflows.some(workflow=>workflow.command===command)
+      ? JSON.stringify(Object.fromEntries([...row.querySelectorAll('.schedule-inputs input')].map(input=>[input.name,input.value])))
+      : row.querySelector('textarea').value.trim();
+    return command ? `/${command}${argumentsText ? ' '+argumentsText : ''}` : argumentsText;
+  });
   const intervalMinutes=$('#schedule-interval').value === 'custom' ? Number($('#schedule-repeat-count').value)*Number($('#schedule-repeat-unit').value) : Number($('#schedule-interval').value);
-  const editingId=$('#schedule-form').dataset.scheduleId;
-  await api(editingId ? `/api/schedules/${editingId}` : '/api/schedules',{ agentId:selectedAgent, prompt:command ? `/${command}${argumentsText ? ' '+argumentsText : ''}` : $('#schedule-prompt').value, at:new Date($('#schedule-at').value).toISOString(), intervalMinutes },editingId ? 'PATCH' : 'POST');
-  $('#schedule-dialog').close(); await refresh(); await switchAgent(selectedAgent); navigate('routines'); toast(editingId ? 'Routine updated.' : 'Routine scheduled.');
-}); };
+  const editingId=form.dataset.scheduleId;
+  button.disabled=true; status.textContent='Saving…';
+  try {
+    await api(editingId ? `/api/schedules/${editingId}` : '/api/schedules',{
+      agentId:selectedAgent, title:$('#schedule-title').value.trim(), interactionMode:$('#schedule-approval').value,
+      actions, at:new Date($('#schedule-at').value).toISOString(), intervalMinutes
+    },editingId ? 'PATCH' : 'POST');
+    $('#schedule-dialog').close(); await refresh(); await switchAgent(selectedAgent); navigate('routines'); toast(editingId ? 'Routine updated.' : 'Routine scheduled.');
+  } catch(error) {
+    if ($('#schedule-dialog').open) status.textContent=error.message;
+    else handleError(error);
+  } finally { button.disabled=false; }
+};
 
 let selectedMessageQuote=null;
 const quoteSelectionAction=document.createElement('button');

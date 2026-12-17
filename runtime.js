@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { oddyTool, oddyInstructions } from './oddy.js';
 import { basename, join } from 'node:path';
 import { saveGeneratedFile, saveFileBytes, attachmentInput } from './files.js';
-import { createJob, enqueueSchedules, recoverJobs, findAgent, findRoom, validateAttachments, messageQuote } from './store.js';
+import { createJob, createRoutineJobs, enqueueSchedules, recoverJobs, findAgent, findRoom, validateAttachments, messageQuote } from './store.js';
 import { textInput, interactionModes, validateAction, actions, interactions, browserActionRisk, browserApprovalRequired } from './security.js';
 import { defaults, resolveProfile, choices, agentModeInstructions, agentTurnInstructions } from './public/profile.js';
 import { providerNames } from './providers.js';
@@ -72,7 +72,7 @@ export class Runtime {
     recoverJobs(this.state); this.changed();
     this.addProvider(this.state.agents[0].id, codex);
     this.timer = setInterval(() => {
-      if (enqueueSchedules(this.state,new Date(),input=>this.submit(input))) this.changed();
+      if (enqueueSchedules(this.state,new Date(),input=>this.submitRoutine(input))) this.changed();
       for(const active of this.activeJobs()){
         const discussion=this.conversation(active)?.discussion,startedAt=discussion?.status==='active'?(discussion.resumedAt||discussion.startedAt):active.startedAt;
         if(active.status==='running'&&Date.now()-Date.parse(startedAt)>60*60_000)void this.cancel(active.id,'Task reached its one-hour execution limit. Review progress and resume.');
@@ -156,12 +156,34 @@ export class Runtime {
     input = {...input,attachments,prompt:input.prompt || (attachments.length ? 'Describe the attached files.' : input.prompt)};
     const invocation = workflowInvocation(textInput(input.prompt),this.state);
     if (invocation?.workflow) return this.launchWorkflow(invocation.workflow,{...input,inputs:invocation.inputs});
-    const job = createJob(this.state,input);
-    if (invocation?.skill) {
-      job.skill = {id:invocation.skill.id,name:invocation.skill.name,command:invocation.skill.command};
-      job.prompt = `${skillInstructions(invocation.skill,this.workspace)}\n\nOwner request: ${invocation.argument || 'Perform this skill.'}`;
-    }
+    const skill = this.taskSkill(invocation);
+    const job = Object.assign(createJob(this.state,input),skill);
     this.changed(); setImmediate(()=>void this.drain()); return job;
+  }
+
+  taskSkill(invocation) {
+    if (!invocation?.skill) return {};
+    const {skill,argument}=invocation;
+    return {
+      skill:{id:skill.id,name:skill.name,command:skill.command},
+      prompt:`${skillInstructions(skill,this.workspace)}\n\nOwner request: ${argument || 'Perform this skill.'}`
+    };
+  }
+
+  routineActions(actions) {
+    if (!Array.isArray(actions) || actions.length<1 || actions.length>20) throw new Error('Add 1 to 20 routine actions.');
+    return actions.map(value=>{
+      const prompt=textInput(value), invocation=workflowInvocation(prompt,this.state);
+      if (actions.length>1 && invocation?.workflow) throw new Error('Schedule a workflow on its own. Tasks and skills can share a routine.');
+      return {prompt,invocation};
+    });
+  }
+
+  submitRoutine({actions,...input}) {
+    if (!actions || actions.length===1) return this.submit({...input,prompt:actions?.[0] ?? input.prompt});
+    const prepared=this.routineActions(actions).map(({prompt,invocation})=>({prompt,fields:this.taskSkill(invocation)}));
+    createRoutineJobs(this.state,input,prepared);
+    this.changed(); setImmediate(()=>void this.drain());
   }
 
   respondToResult(jobId,input) {
@@ -203,7 +225,7 @@ export class Runtime {
   workflowContext(run,job) {return {inputs:run.inputs,steps:run.outputs,run:{id:run.id,visits:run.visits}};}
   queueWorkflowStep(run,step,previous) {
     const conversation=this.state.conversations.find(c=>c.id===run.conversationId);
-    const job=createJob(this.state,{conversationId:conversation?.id,agentId:step.agentId || run.agentId,prompt:`/${run.workflow.command} · ${step.name}`,interactionMode:previous?.interactionMode || run.interactionMode,scheduleId:run.scheduleId,desktopClient:run.desktopClient},false);
+    const job=createJob(this.state,{conversationId:conversation?.id,agentId:step.agentId || run.agentId,prompt:`/${run.workflow.command} · ${step.name}`,interactionMode:previous?.interactionMode || run.interactionMode,scheduleId:run.scheduleId,scheduleTitle:previous?.scheduleTitle,desktopClient:run.desktopClient},false);
     job.workflowRunId=run.id;job.workflowStepId=step.id;job.workflowStep=structuredClone(step);
     run.currentStep=step.id;run.status='running';run.error=null;
     return job;
@@ -931,7 +953,7 @@ export class Runtime {
       } else if (params.tool === 'odwyn_remember') {
         const note = textInput(this.store.credentials.redact(args.note), 1000);
         this.state.preferences=textInput([this.state.preferences,note].filter(Boolean).join('\n'),100000);this.changed();result={remembered:true};
-      } else if (params.tool === 'odwyn_schedule') result = this.schedule({ ...args, agentId: job.agentId, desktopClient:job.desktopClient });
+      } else if (params.tool === 'odwyn_schedule') result = this.schedule({ ...args, interactionMode:'confirm', agentId:job.agentId, desktopClient:job.desktopClient });
       else throw new Error('Unknown Odwyn tool.');
       result=this.store.credentials.sanitize(result);
       if (workflowAction) {const {image,...output}=result;return output;}
@@ -947,20 +969,22 @@ export class Runtime {
     const existing = id ? this.state.schedules.find(s => s.id === id) : null;
     if (id && !existing) throw new Error('Schedule not found.');
     const agent = findAgent(this.state, input.agentId);
-    const prompt = textInput(input.prompt);
-    workflowInvocation(prompt, this.state);
+    const actions = this.routineActions(Object.hasOwn(input,'actions') ? input.actions : [input.prompt]).map(action=>action.prompt);
+    const title = input.title === undefined ? existing?.title || '' : input.title === '' ? '' : textInput(input.title,70);
+    if (/[\x00-\x1f\x7f]/.test(title)) throw new Error('Use a single line for the routine title.');
     const at = new Date(input.at);
     if (!Number.isFinite(at.valueOf()) || at <= new Date()) throw new Error('Choose a future date and time.');
     const intervalMinutes = Number(input.intervalMinutes || 0);
     if (!Number.isInteger(intervalMinutes) || (intervalMinutes !== 0 && (intervalMinutes < 15 || intervalMinutes > 525_600))) throw new Error('Recurring intervals must be between 15 minutes and one year.');
     const interactionMode = input.interactionMode || existing?.interactionMode || 'confirm';
     if (!interactionModes.includes(interactionMode)) throw new Error('Choose an interaction mode.');
+    const settings = { agentId:agent.id, prompt:actions[0], actions, title, nextAt:at.toISOString(), intervalMinutes, interactionMode };
     if (existing) {
-      Object.assign(existing, { agentId:agent.id, prompt, nextAt:at.toISOString(), intervalMinutes, interactionMode });
+      Object.assign(existing, settings);
       if (input.desktopClient) existing.desktopClient = input.desktopClient;
       delete existing.error; this.changed(); return existing;
     }
-    const schedule = { id: randomUUID(), agentId: agent.id, prompt, desktopClient:input.desktopClient, nextAt: at.toISOString(), intervalMinutes, interactionMode, enabled: true, createdAt: new Date().toISOString() };
+    const schedule = { id:randomUUID(), ...settings, desktopClient:input.desktopClient, enabled:true, createdAt:new Date().toISOString() };
     this.state.schedules.unshift(schedule); this.changed(); return schedule;
   }
 
@@ -1039,6 +1063,11 @@ export class Runtime {
     if(target && this.context.getStore()!==this.lanes.get(target.agentId))return this.inAgent(target.agentId,()=>this.cancel(id,error));
     const job = this.state.jobs.find(j => j.id === id);
     if (!job || !['queued','running','waiting','takeover'].includes(job.status)) throw new Error('Task is no longer active.');
+    if (!error && job.scheduleId && this.conversation(job)?.kind!=='room') {
+      for (const queued of this.state.jobs.filter(item=>item!==job && item.status==='queued' && item.scheduleId===job.scheduleId && item.conversationId===job.conversationId)) {
+        this.finish(queued,'cancelled');
+      }
+    }
     if (job === this.active) {
       for(const run of this.executions)if(run.job===job)run.controller.abort();
       for (const [requestId, pending] of this.requests) if (pending.job === job) { pending.reject(new Error('Owner stopped the task.')); this.requests.delete(requestId); }
@@ -1107,7 +1136,7 @@ export class Runtime {
       discussion.status='active';discussion.resumedAt=new Date().toISOString();
       this.changed();void this.drain();return jobs[0];
     }
-    const job = createJob(this.state, { agentId:previous.agentId, conversationId: previous.conversationId, prompt: previous.prompt, attachments:previous.attachments, interactionMode: 'confirm', scheduleId: previous.scheduleId, desktopClient:client },false);
+    const job = createJob(this.state, { agentId:previous.agentId, conversationId: previous.conversationId, prompt: previous.prompt, attachments:previous.attachments, interactionMode: 'confirm', scheduleId: previous.scheduleId, scheduleTitle:previous.scheduleTitle, desktopClient:client },false);
     if(previous.replyTo){job.replyTo=structuredClone(previous.replyTo);}
     if (previous.skill) job.skill = {...previous.skill};
     if (previous.roomRoundId) job.roomRoundId = previous.roomRoundId;

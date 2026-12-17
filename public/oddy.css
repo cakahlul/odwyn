@@ -212,8 +212,6 @@
   .oddy-newline-hint { display:none; }
   .topbar .header-actions { gap:4px; }
   .topbar .header-actions>.icon-button,.topbar .header-actions>.new-chat { min-width:44px; }
-  .topbar #new-room-top { width:44px; padding:0; justify-content:center; }
-  .topbar #new-room-top>span:last-child { display:none; }
 }
 .oddy-pending pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
 @media(max-width:760px) { .agent-workspace:not(.chat-start) .composer-footnote { display:none; } }

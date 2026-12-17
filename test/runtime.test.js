@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openStore, createRoom, deleteAgent, recoverJobs } from '../store.js';
+import { openStore, createRoom, deleteAgent, enqueueSchedules, recoverJobs } from '../store.js';
 import { Runtime } from '../runtime.js';
 import { defaults, agentModeInstructions } from '../public/profile.js';
 
@@ -20,6 +20,30 @@ class FakeCodex extends EventEmitter {
   respond(id, result) { this.replies.push({ id, result }); }
   reject() {}
 }
+
+test('a mixed routine starts each saved action in order with the owner approval mode',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'odwyn-routine-order-')),store=openStore(dir),codex=new FakeCodex();
+  const runtime=new Runtime({store,codex,browser:{},workspace:dir});
+  try {
+    await runtime.refreshAccount();
+    store.state.skills.push({id:'summarize',name:'Summarize',command:'summarize',instructions:'Write a summary.'});
+    const at=new Date(Date.now()+60_000).toISOString();
+    const routine=runtime.schedule({title:'Daily summary',actions:['Gather results','/summarize','List follow-ups'],interactionMode:'allow',at});
+    expect(enqueueSchedules(store.state,new Date(at),input=>runtime.submitRoutine(input))).toBe(1);
+    for(const prompt of ['Gather results','Write a summary.','List follow-ups']){
+      await runtime.drain();
+      const job=runtime.active;
+      expect(job).toMatchObject({scheduleId:routine.id,interactionMode:'allow'});
+      expect(codex.calls.filter(call=>call.method==='turn/start').at(-1).params.input[0].text).toContain(prompt);
+      if(prompt==='Gather results'){
+        await runtime.handleRequest({id:1,method:'item/tool/call',params:{threadId:job.threadId,turnId:job.turnId,tool:'odwyn_schedule',arguments:{prompt:'Review notes later',at,interactionMode:'allow'}}});
+        expect(store.state.schedules[0].interactionMode).toBe('confirm');
+      }
+      codex.emit('notification',{method:'turn/completed',params:{threadId:job.threadId,turn:{id:job.turnId,status:'completed'}}});
+    }
+    expect(store.state.jobs.every(job=>job.status==='completed')).toBe(true);
+  } finally {await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
+});
 
 for(const completedFirst of [true,false])test(`owner answer starts a continuation when completion arrives ${completedFirst?'before':'after'} the answer`, async () => {
   const dir=mkdtempSync(join(tmpdir(),'odwyn-ended-question-')),store=openStore(dir),codex=new FakeCodex();

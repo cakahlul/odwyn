@@ -685,15 +685,15 @@ export function createApp(options = {}) {
           }
           return response(runtime.retry(id,client), 201);
         }
-        if (pathname === '/api/schedules' && req.method === 'POST') return response(runtime.schedule({...await json(req),desktopClient:client}), 201);
+        if (pathname === '/api/schedules' && req.method === 'POST') return response(runtime.schedule({...await json(req,1_300_000),desktopClient:client}), 201);
         const scheduleMatch = pathname.match(/^\/api\/schedules\/([a-f0-9-]{36})$/);
         if (scheduleMatch && ['PATCH','DELETE'].includes(req.method)) {
+          const input = req.method === 'PATCH' ? await json(req,1_300_000) : null;
           const index = store.state.schedules.findIndex(s => s.id === scheduleMatch[1]);
           if (index < 0) return response({ error: 'Schedule not found.' }, 404);
           if (req.method === 'DELETE') store.state.schedules.splice(index, 1);
           else {
-            const input = await json(req);
-            if ('prompt' in input) runtime.schedule({...input,desktopClient:client}, scheduleMatch[1]);
+            if ('prompt' in input || 'actions' in input) runtime.schedule({...input,desktopClient:client}, scheduleMatch[1]);
             else { if (typeof input.enabled !== 'boolean') throw new Error('Choose enabled or paused.'); store.state.schedules[index].enabled = input.enabled; }
           }
           runtime.changed(); return response({ ok: true });

@@ -281,6 +281,7 @@ export function createJob(state, input, recordMessage = true) {
   const replyTo=messageQuote(state,input.conversationId,input.replyToMessageId,input.replyToSelectedText);
   const attachments = validateAttachments(state,input.attachments);
   const prompt = textInput(input.prompt || (attachments.length ? 'Describe the attached files.' : input.prompt));
+  const scheduleTitle = input.scheduleTitle ? textInput(input.scheduleTitle,70) : '';
   let conversation = input.conversationId && state.conversations.find(c => c.id === input.conversationId);
   const interactionMode = input.interactionMode ?? conversation?.interactionMode ?? 'confirm';
   if (!interactionModes.includes(interactionMode)) throw new Error('Choose an interaction mode.');
@@ -291,10 +292,11 @@ export function createJob(state, input, recordMessage = true) {
   }
   const now = new Date().toISOString();
   if (!conversation) {
-    conversation = { id: randomUUID(), agentId: agent.id, title: prompt.slice(0, 70), threadId: null, createdAt: now, messages: [] };
+    conversation = { id: randomUUID(), agentId: agent.id, title: scheduleTitle || prompt.slice(0, 70), threadId: null, createdAt: now, messages: [] };
     state.conversations.unshift(conversation);
   }
   const job = { id: randomUUID(), agentId: agent.id, conversationId: conversation.id, prompt, attachments, interactionMode, status: 'queued', createdAt: now, events: [], toolCount: 0, files: [], scheduleId: input.scheduleId || null };
+  if (scheduleTitle) job.scheduleTitle = scheduleTitle;
   if (input.desktopClient) job.desktopClient = input.desktopClient;
   if(replyTo)job.replyTo=replyTo;
   if(input.clientCommand)job.command={...input.clientCommand,ordinal:input.commandOrdinal||0};
@@ -318,12 +320,22 @@ export function recoverJobs(state) {
   }
 }
 
-export function enqueueSchedules(state, now = new Date(), submit = input=>createJob(state,input)) {
+export function createRoutineJobs(state,input,actions) {
+  let conversationId;
+  for (const {prompt,fields} of actions) {
+    const job=Object.assign(createJob(state,{...input,prompt,conversationId}),fields);
+    conversationId=job.conversationId;
+  }
+}
+
+export function enqueueSchedules(state, now = new Date(), submit = input=>{
+  createRoutineJobs(state,input,(input.actions ?? [input.prompt]).map(prompt=>({prompt})));
+}) {
   let count = 0;
   for (const schedule of state.schedules) {
     if (!schedule.enabled || new Date(schedule.nextAt) > now) continue;
     if (state.jobs.some(j => j.scheduleId === schedule.id && ['queued','running','waiting','takeover','stopping','interrupted'].includes(j.status))) continue;
-    try { submit({ prompt: schedule.prompt, agentId: schedule.agentId, interactionMode: schedule.interactionMode, scheduleId: schedule.id, desktopClient:schedule.desktopClient }); delete schedule.error; }
+    try { submit({ prompt:schedule.prompt, actions:schedule.actions, agentId:schedule.agentId, interactionMode:schedule.interactionMode, scheduleId:schedule.id, scheduleTitle:schedule.title, desktopClient:schedule.desktopClient }); delete schedule.error; }
     catch(error) { schedule.enabled=false; schedule.error=error.message; count++; continue; }
     schedule.lastAt = now.toISOString();
     if (schedule.intervalMinutes) schedule.nextAt = new Date(now.valueOf() + schedule.intervalMinutes * 60_000).toISOString();

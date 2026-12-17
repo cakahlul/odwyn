@@ -536,7 +536,7 @@ body.mascot-paused .home-agent-avatar { animation-play-state:paused; }
 }
 #conversation-menu>button:hover { background:var(--wash); }
 #conversation-menu #search-open::after { content:'Search conversations'; }
-#conversation-menu #new-room-top>span:last-child,#conversation-menu .oddy-launcher>span { display:inline; }
+#conversation-menu .oddy-launcher>span { display:inline; }
 #conversation-menu .conversation-controls {
   padding:10px 8px;
   border-block:1px solid var(--line);
@@ -1091,10 +1091,8 @@ body.mascot-paused .home-agent-avatar { animation-play-state:paused; }
 .composer textarea,#prompt-highlights { font-size:15px; line-height:1.65; }
 .composer textarea { display:block; min-height:32px; }
 .composer-toolbar { margin-top:8px; padding-top:0; border-top:0; }
-.composer-tools { gap:6px; }
 :root .permission-picker,:root .reply-agent { background:none; box-shadow:none; border:0; padding:0 6px; }
 .permission-picker select { font-size:11px; max-width:156px; min-height:36px; }
-.composer-tool { font-size:11px; min-height:36px; border-radius:999px; }
 .task-space-picker { font-size:11px; color:var(--muted); }
 .task-space-picker select { font-size:11px; min-height:30px; border:0; background:none; box-shadow:none; }
 .send-button,.agent-workspace:not(.chat-start) .send-button {
@@ -1999,9 +1997,6 @@ input[type=color]::-moz-color-swatch { border:0; border-radius:6px; }
   .composer,.agent-workspace:not(.chat-start) .composer { padding:12px 12px 8px; border-radius:16px; }
   .composer textarea,#prompt-highlights { font-size:16px; }
   .composer textarea { min-height:32px; }
-  .composer-tools { gap:2px; flex-wrap:wrap; }
-  .composer-tools .icon-button,.composer-tool { min-width:36px; min-height:40px; }
-  .composer-tool>span { display:none; }
   .permission-picker { padding:0; }
   .permission-picker select { max-width:116px; font-size:11px; min-height:40px; }
   .send-button,.agent-workspace:not(.chat-start) .send-button { width:42px; height:42px; }
@@ -2169,7 +2164,6 @@ input[type=color]::-moz-color-swatch { border:0; border-radius:6px; }
 #composer .prompt-editor { grid-column:2; min-width:0; }
 #composer textarea { min-height:28px; max-height:min(160px,20dvh); padding:4px 8px; font-size:16px; line-height:1.5; }
 #prompt-highlights { padding:4px 8px; font-size:16px; line-height:1.5; }
-#composer .composer-toolbar { display:contents; }
 #composer .send-button { grid-column:4; grid-row:1; width:44px; height:44px; border-radius:50%; }
 #composer :is(.quoted-message,.room-mentions) { grid-column:1 / -1; }
 #composer:has(.quoted-message:not([hidden])) .send-button { grid-row:2; }
@@ -2192,17 +2186,7 @@ input[type=color]::-moz-color-swatch { border:0; border-radius:6px; }
 :root[data-motion=reduced] .typing-dots i { animation:none; opacity:.6; }
 
 #composer>.icon-button { grid-column:1; grid-row:1; width:44px; height:44px; border-radius:50%; }
-#composer #composer-options { grid-column:3; grid-row:1; min-width:44px; height:44px; anchor-name:--message-options; }
-#composer #composer-tools { position:fixed; max-width:calc(100vw - 24px); inset:auto 24px 140px auto; margin:0; padding:12px; border:1px solid var(--line); border-radius:20px; background:var(--surface); color:var(--ink); box-shadow:0 8px 32px #00000018; }
-#composer-tools:not(:popover-open) { display:none; }
-#composer #composer-tools:popover-open { display:flex; flex-wrap:wrap; gap:12px; }
-#composer #composer-tools :is(button,select) { min-height:44px; }
-#composer #composer-tools select { max-width:190px; }
-#composer-tools::backdrop { background:transparent; }
-@supports(position-area:top) {
-  #composer #composer-tools { position-anchor:--message-options; position-area:top span-left; inset:auto; margin-bottom:12px; }
-}
-#composer:has(.quoted-message:not([hidden]))>.icon-button,#composer:has(.quoted-message:not([hidden])) #composer-options { grid-row:2; }
+#composer:has(.quoted-message:not([hidden]))>.icon-button { grid-row:2; }
 
 /* Transcript continuity and thumb-reachable mobile controls. */
 #view { overflow-anchor:none; scroll-behavior:auto; }
