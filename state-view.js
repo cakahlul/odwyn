@@ -9,7 +9,17 @@ export function workspaceView(store,runtime,logins,globalId,{conversationId=null
  if(!Number.isInteger(limit)||limit<1||limit>100)throw Error('Page size must be between 1 and 100.');
  const terms=query.match(/[\p{L}\p{N}_]+/gu)?.slice(0,12).map(word=>`"${word}"`).join(' OR ');
  const found=new Set(terms?store.db.query('SELECT DISTINCT conversationId FROM messages_fts WHERE messages_fts MATCH ? LIMIT 1000').all(terms).map(row=>row.conversationId):[]);
- const sorted=state.conversations.filter(row=>(!agentId||row.kind!=='room'&&row.agentId===agentId)&&(!query||row.title?.toLowerCase().includes(query.toLowerCase())||found.has(row.id))).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||'')||b.id.localeCompare(a.id));
+ const activity=new Map(state.conversations.map(row=>[row.id,row.createdAt||'']));
+ function updateActivity(id,at){
+  if(at&&activity.has(id)&&at>activity.get(id))activity.set(id,at);
+ }
+ for(const {id,at} of store.db.query('SELECT id, (SELECT at FROM messages WHERE conversationId=conversations.id ORDER BY position DESC,id DESC LIMIT 1) AS at FROM conversations').all())updateActivity(id,at);
+ for(const job of state.jobs){
+  for(const at of [job.createdAt,job.endedAt,job.events?.at(-1)?.at])updateActivity(job.conversationId,at);
+ }
+ const sorted=state.conversations
+  .filter(row=>(!agentId||row.kind!=='room'&&row.agentId===agentId)&&(!query||row.title?.toLowerCase().includes(query.toLowerCase())||found.has(row.id)))
+  .sort((a,b)=>activity.get(b.id).localeCompare(activity.get(a.id))||b.id.localeCompare(a.id));
  let start=0;if(before){start=sorted.findIndex(row=>row.id===before)+1;if(!start)throw Error('Conversation cursor not found.');}
  const page=sorted.slice(start,start+limit),selected=state.conversations.find(row=>row.id===conversationId);
  if(selected&&!page.includes(selected))page.push(selected);
@@ -18,7 +28,7 @@ export function workspaceView(store,runtime,logins,globalId,{conversationId=null
   const value=summaryFields(conversation,['id','agentId','lastAgentId','interactionMode','title','createdAt','kind','memberIds','governance','roomWorkflowRunId','roomWorkflowStepId','workflowStageId']);
   if(conversation.discussion)value.discussion=summaryFields(conversation.discussion,['id','status','round','nextAgentId','outcome']);
   if(value.discussion?.outcome)value.discussion.outcome=summaryFields(value.discussion.outcome,['id','proposerId','ownerDecision','requiredOutputs','reviews','reviewers']);
-  Object.assign(value,summary,{messages:[],messagesLoaded:false,...(query?{searchMatch:query.toLowerCase()}:{})});
+  Object.assign(value,summary,{activityAt:activity.get(conversation.id),messages:[],messagesLoaded:false,...(query?{searchMatch:query.toLowerCase()}:{})});
   if(conversation===selected){
    for(const key of ['artifacts','archivedArtifacts','handoff','handoffs','discussion','stagePrompt'])if(conversation[key])value[key]=conversation[key];
    const messages=store.records.readMessages(conversation.id,{limit:50});value.messages=messages.messages;value.messagesCursor=messages.nextCursor;value.messagesLoaded=true;

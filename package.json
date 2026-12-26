@@ -11,6 +11,9 @@
     "start": "bun server.js",
     "test": "bun scripts/test.js",
     "check:workflows": "bun scripts/check-workflows.js",
+    "check:visual": "bun scripts/visual.js",
+    "check:product": "bun scripts/capture-product.js",
+    "check:accessibility": "bun scripts/capture-product.js --accessibility",
     "check:browser": "bun scripts/check-browser.js",
     "check:settings": "bun scripts/check-settings.js",
     "check:antigravity": "bun scripts/check-antigravity.js",
@@ -29,9 +32,14 @@
     "@modelcontextprotocol/sdk": "1.32.1",
     "marked": "18.0.14",
     "mermaid": "12.3.0",
+    "officeparser": "8.9.1",
     "playwright": "1.59.1",
     "sqlite-vec": "0.1.9",
     "three": "0.187.0",
+    "word-extractor": "1.0.4",
     "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1"
   }
 }

@@ -25,11 +25,14 @@ test('header exposes workspace actions and room creation in dock and sidebar lay
     await page.reload();await page.locator('#workspace-home:not([disabled])').waitFor();
     if(!await page.locator('#new-room-top').isVisible())await page.locator(await page.locator('#chat-workspace-open').isVisible()?'#chat-workspace-open':'#conversation-menu-open').click();await page.locator('#new-room-top').click();await page.locator('#room-name').fill('Studio grooming');await page.locator(`#room-agent-options input[value="${added.id}"]`).check();await page.locator('#room-save').click();await page.locator('#room-dialog').waitFor({state:'hidden'});
     expect(app.runtime.state.conversations.find(room=>room.title==='Studio grooming')?.memberIds.length).toBe(2);
+    await page.waitForURL('**/#chat/'+app.runtime.state.conversations.find(room=>room.title==='Studio grooming').id);
+    await page.locator('#room-label').filter({hasText:'Studio grooming'}).waitFor();
     if(await page.locator('.toast').isVisible())await page.getByRole('button',{name:'Dismiss notification'}).click();
     for(const navigation of ['dock','sidebar']){
       await page.evaluate(async navigation=>fetch('/api/appearance',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({palette:'paper',navigation,motion:'reduced'})}),navigation);await page.waitForFunction(n=>document.documentElement.dataset.navigation===n,navigation);
       for(const width of [320,768,1024,1440]){
         await page.setViewportSize({width,height:960});
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
         if(width===320)await page.waitForFunction(()=>document.documentElement.classList.contains('sidebar-collapsed'));
         expect(await page.locator('.topbar').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);if(!await page.locator('#new-room-top').isVisible())await page.locator(await page.locator('#chat-workspace-open').isVisible()?'#chat-workspace-open':'#conversation-menu-open').click();expect(await page.locator('#new-room-top').isVisible()).toBe(true);const entry=await page.locator('#new-room-top').boundingBox();expect(entry.x).toBeGreaterThanOrEqual(0);expect(entry.x+entry.width).toBeLessThanOrEqual(width);if(!await page.locator('#new-room-top').isVisible())await page.locator(await page.locator('#chat-workspace-open').isVisible()?'#chat-workspace-open':'#conversation-menu-open').click();await page.locator('#new-room-top').click();await page.locator('#room-dialog').waitFor({state:'visible'});await page.locator('#room-dialog-close').click();
         await page.screenshot({path:join(screenshots,`${navigation}-${width}-header.png`)});

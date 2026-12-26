@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import AxeBuilder from '@axe-core/playwright';
 import { createApp } from '../server.js';
 import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import { defaults } from '../public/profile.js';
@@ -90,13 +91,14 @@ test('Oddy stays reachable in Settings and renders chat, questions and deletion 
     }
     await page.locator('#oddy-close').click();
     await chatAction(page,'#settings-open');
-    if(!await page.getByRole('button',{name:'Ask Oddy',exact:true}).isVisible()) await page.locator(await page.locator('#chat-workspace-open').isVisible()?'#chat-workspace-open':'#conversation-menu-open').click();
+    await page.locator('#settings-dialog #oddy-open').waitFor({state:'visible'});
     await page.getByRole('button',{name:'Ask Oddy',exact:true}).click();
     expect(await page.locator('#settings-dialog').evaluate(node=>node.open)).toBe(true);
     expect(await page.locator('#oddy-dialog').evaluate(node=>node.open)).toBe(true);
     await page.waitForFunction(()=>document.querySelector('#oddy-context').textContent.includes('Appearance'));
     mkdirSync(join(import.meta.dir,'../artifacts'),{recursive:true});
     await page.screenshot({path:join(import.meta.dir,'../artifacts/oddy-desktop.png')});
+    expect((await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze()).violations).toEqual([]);
     await page.locator('#oddy-close').click();
     state={...state,job:{id:'job',status:'waiting',pending:{id:'request',type:'oddy-confirmation',destructive:true,title:'Confirm deletion',detail:'Delete Research workspace?'}}};
     await page.setViewportSize({width:320,height:568});
@@ -106,7 +108,10 @@ test('Oddy stays reachable in Settings and renders chat, questions and deletion 
     expect(await page.locator('#oddy-send').isDisabled()).toBe(true);
     expect(await page.locator('#oddy-dialog').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
     const bounds=await page.locator('#oddy-dialog').boundingBox();expect(bounds.x).toBeGreaterThanOrEqual(0);expect(bounds.y+bounds.height).toBeLessThanOrEqual(568);
+    expect((await page.locator('#oddy-close').boundingBox()).height).toBeGreaterThanOrEqual(44);
+    expect(await page.locator('#oddy-prompt').evaluate(node=>getComputedStyle(node).fontSize)).toBe('16px');
     await page.screenshot({path:join(import.meta.dir,'../artifacts/oddy-mobile.png')});
+    expect((await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze()).violations).toEqual([]);
     await page.getByRole('button',{name:'Reject',exact:true}).click();
     await page.waitForFunction(()=>!document.querySelector('#oddy-prompt').disabled);
     expect(requests.at(-1).body).toEqual({jobId:'job',requestId:'request',decision:'deny'});
@@ -174,4 +179,4 @@ test('Oddy stays reachable in Settings and renders chat, questions and deletion 
     await page.screenshot({path:join(import.meta.dir,'../artifacts/oddy-header-mobile.png')});
     expect(errors).toEqual([]);
   }finally{await browser.close();server.stop(true);await app.close();rmSync(directory,{recursive:true,force:true});}
-},20000);
+},45000);

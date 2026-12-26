@@ -10,9 +10,9 @@ export function setupOddy(getScreen=()=>({})) {
   launcher.innerHTML=icon('chat')+'<span>Oddy</span>';
   const dialog=document.createElement('dialog');dialog.id='oddy-dialog';dialog.className='oddy-panel';dialog.setAttribute('aria-labelledby','oddy-title');
   dialog.innerHTML=`<header class="oddy-header"><div class="oddy-heading"><h2 id="oddy-title">Oddy</h2><p id="oddy-context" class="oddy-context"></p></div><details class="oddy-menu" id="oddy-menu"><summary class="icon-button" aria-label="Oddy conversation options" title="Conversation options">${icon('menu')}</summary><div class="oddy-menu-items"><button type="button" id="oddy-new">New chat</button><button type="button" id="oddy-new-room">New room</button><label for="oddy-history">Chat history</label><select id="oddy-history" aria-label="Oddy chat history"></select><button type="button" id="oddy-clear" class="danger-button">Clear this chat</button></div></details><button type="button" class="icon-button" id="oddy-close" aria-label="Close Oddy">${icon('close')}</button></header>
-    <div id="oddy-messages" class="oddy-messages" role="log" aria-label="Conversation with Oddy"></div>
+    <div id="oddy-messages" class="oddy-messages" role="log" aria-label="Conversation with Oddy" tabindex="0"></div>
     <div id="oddy-working" class="oddy-working" role="status" hidden>${avatarSvg(defaults,'working-avatar')}<span>Oddy is working</span><span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
-    <div id="oddy-pending" class="oddy-pending" hidden></div>
+    <div id="oddy-pending" class="oddy-pending" role="region" aria-labelledby="oddy-pending-title" tabindex="0" hidden></div>
     <p id="oddy-status" class="oddy-status" role="status"></p><a id="oddy-provider-settings" class="oddy-provider-settings" href="/?settings=provider&provider=oddy" hidden>Open Oddy AI settings</a>
     <form id="oddy-form" class="composer oddy-form"><label class="sr-only" for="oddy-prompt">Ask Oddy or answer its question</label><textarea id="oddy-prompt" rows="1" maxlength="20000" required aria-describedby="oddy-keyboard-hint" placeholder="Ask Oddy to do something…"></textarea><div class="composer-toolbar oddy-form-actions"><small id="oddy-keyboard-hint">Enter to send<span class="oddy-newline-hint"> · Shift+Enter for a new line</span></small><button type="button" class="text-button" id="oddy-stop" hidden>Stop</button><button type="submit" class="send-button" id="oddy-send" aria-label="Send to Oddy" title="Send message (Enter)" disabled>${icon('arrow-up')}</button></div></form>`;
   const launcherMenu=()=>document.documentElement.dataset.screen==='chat'?$('#chat-workspace-menu'):$('#conversation-menu');
@@ -45,12 +45,12 @@ export function setupOddy(getScreen=()=>({})) {
       messageKey=key;feed.replaceChildren();
       if(!state.messages.length)feed.innerHTML='<div class="oddy-empty"><h3>What needs doing?</h3><p>I can set up agents and workflows, run jobs, and check progress in any workspace.</p><button type="button" class="secondary-button" data-oddy-example>What can you help me do here?</button></div>';
       for(const message of state.messages){
-        if(!['user','assistant'].includes(message.role))continue;
+        if(!['user','assistant'].includes(message.role)||message.role==='user'&&!message.text&&!message.attachments?.length)continue;
         const item=document.createElement('article');item.className='oddy-message';item.dataset.role=message.role;
         const label=document.createElement('strong');label.textContent=message.role==='user'?'You':'Oddy';
         item.append(label);
         if(message.role==='assistant')item.append(richText(message.text));
-        else{const text=document.createElement('p');text.textContent=message.text;item.append(text);}
+        else{const text=document.createElement('p');text.textContent=message.text||(message.attachments?.length?'Attachment sent':'');item.append(text);}
         for(const id of message.attachments||[]){const file=state.files?.find(file=>file.id===id);if(!file)continue;const link=document.createElement('a');link.href='/api/oddy/files/'+encodeURIComponent(id);link.textContent=file.name;link.className='oddy-file';item.append(link);}
         feed.append(item);
       }
@@ -59,7 +59,7 @@ export function setupOddy(getScreen=()=>({})) {
     const nextPending=JSON.stringify(pending||null),box=$('#oddy-pending');
     if(nextPending!==pendingKey){
       pendingKey=nextPending;box.hidden=!pending;
-      box.innerHTML=pending?`<strong>${esc(pending.title)}</strong><p>${esc(pending.detail)}</p>${pending.type==='oddy-confirmation'?`${pending.destructive?'<p>This cannot be undone.</p>':''}<details><summary>Review change</summary><pre>${esc(JSON.stringify(pending.proposal||{},null,2))}</pre></details><div class="oddy-decisions"><button type="button" class="secondary-button" data-oddy-decision="deny">Reject</button><button type="button" class="secondary-button danger-button" data-oddy-decision="allow">${pending.destructive?'Confirm deletion':'Approve change'}</button></div>`:''}`:'';
+      box.innerHTML=pending?`<strong id="oddy-pending-title">${esc(pending.title)}</strong><p>${esc(pending.detail)}</p>${pending.type==='oddy-confirmation'?`${pending.destructive?'<p>This cannot be undone.</p>':''}<details><summary>Review change</summary><pre>${esc(JSON.stringify(pending.proposal||{},null,2))}</pre></details><div class="oddy-decisions"><button type="button" class="secondary-button" data-oddy-decision="deny">Reject</button><button type="button" class="secondary-button danger-button" data-oddy-decision="allow">${pending.destructive?'Confirm deletion':'Approve change'}</button></div>`:''}`:'';
     }
     $('#oddy-status').textContent=uploading?'Uploading files…':errorMessage||job?.error||state.connectionError||(!state.connected?'Connect Oddy’s AI provider in Settings.':busy?pending?'Needs your input':statusLabels[job.status]||job.status:'');
     $('#oddy-send').disabled=(!$('#oddy-prompt').value.trim()&&!attachments.length)||sending||uploading||!state.connected||busy&&pending?.type!=='question';

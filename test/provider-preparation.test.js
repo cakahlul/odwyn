@@ -47,9 +47,13 @@ test('opening chats and rooms prepares selected providers without starting turns
     expect(prepared).toEqual([primary.id]);
     prepared.length=0;
     const roomReady=page.waitForResponse(response=>response.url().endsWith('/api/providers/prepare'));
-    await page.goto(`${server.url.href}#chat/${room.id}`);await page.reload();
+    await page.goto(`${server.url.href}#chat/${room.id}`);
     await page.locator('#room-label').filter({hasText:'Room'}).waitFor();
     expect((await roomReady).ok()).toBe(true);
+    expect([...prepared].sort()).toEqual(state.agents.map(agent=>agent.id).sort());
+    prepared.length=0;
+    const reloaded=page.waitForResponse(response=>response.url().endsWith('/api/providers/prepare'));
+    await page.reload();expect((await reloaded).ok()).toBe(true);
     expect([...prepared].sort()).toEqual(state.agents.map(agent=>agent.id).sort());
     expect(requests.some(method=>method==='turn/start')).toBe(false);
     expect(requests.some(method=>method==='thread/start')).toBe(true);

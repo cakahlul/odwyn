@@ -66,8 +66,9 @@ test('workspace dock separates conversations, agents, and tools while keeping ch
     app.runtime.state.appearance = originalAppearance;app.runtime.changed();
     for(const label of ['Routines','Workflows','Files & results','Task runs']){
       await page.getByRole('button',{name:'Tools',exact:true}).click();
-      expect(await page.locator('#tools-dialog').evaluate(node=>node.matches(':modal'))).toBe(true);
-      await page.getByRole('button',{name:label,exact:true}).click();
+      expect(await page.locator('#tools-dialog').evaluate(node=>node.open && !node.matches(':modal') && node.getAttribute('role')==='region')).toBe(true);
+    expect(await page.locator('#workspace-navigation').isVisible()).toBe(true);
+      await page.locator('#tools-dialog .tool-card').filter({has:page.getByText(label,{exact:true})}).click();
       expect(await page.locator('#tools-dialog').evaluate(node=>node.open)).toBe(false);
       expect(await page.locator('#tools-open').getAttribute('class')).toContain('active');
     }
@@ -78,12 +79,13 @@ test('workspace dock separates conversations, agents, and tools while keeping ch
     await page.locator('#agents-dialog .agent-menu summary').first().click();
     await page.keyboard.press('Escape');expect(await page.locator('#agents-dialog').evaluate(node=>node.open)).toBe(true);
     await page.screenshot({path:join(artifacts,'workspace-agents.png')});
-    await page.getByRole('button',{name:'Open Rei',exact:true}).click();
+    await page.locator('#agents-dialog [data-select-agent="agent-0"]').click();
     await page.locator('.library-actions [data-new-chat]').click();
     await page.waitForFunction(()=>document.querySelector('#agent-name').textContent==='Rei' && !document.querySelector('#minimize-agent').disabled);
     expect(await page.locator('#agents-dialog').evaluate(node=>node.open)).toBe(false);
     await chatAction(page,'#menu-button');
-    expect(await page.locator('#search-dialog').evaluate(node=>node.matches(':modal'))).toBe(true);
+    expect(await page.locator('#search-dialog').evaluate(node=>node.open && !node.matches(':modal') && node.getAttribute('role')==='region')).toBe(true);
+    expect(await page.locator('#workspace-navigation').isVisible()).toBe(true);
     expect(await page.locator('#history [data-conversation^="chat-"]').count()).toBe(30);
     await page.locator('#search-input').fill('Conversation 30');
     await page.locator('#search-results .search-result').filter({hasText:'Conversation 30'}).waitFor();
@@ -92,7 +94,7 @@ test('workspace dock separates conversations, agents, and tools while keeping ch
     await page.locator('#search-input').fill('');
     expect(await page.locator('.library-browse').isVisible()).toBe(true);
     await page.screenshot({path:join(artifacts,'workspace-conversations.png')});
-    await page.locator('#search-dialog').getByRole('button',{name:'Weekend plans',exact:true}).click();await page.locator('#room-label').filter({hasText:'Weekend plans'}).waitFor();
+    await page.locator('#room-list [data-conversation=weekend]').click();await page.locator('#room-label').filter({hasText:'Weekend plans'}).waitFor();
     expect(await page.locator('#search-dialog').evaluate(node=>node.open)).toBe(false);
     for(const width of [320,768,1024,1700]){
       await page.setViewportSize({width,height:700});
@@ -102,7 +104,7 @@ test('workspace dock separates conversations, agents, and tools while keeping ch
       for(const id of ['agents','tools']){
         await chatAction(page,'#'+id+'-open');
         expect(await page.locator('#'+id+'-dialog').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
-        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');await page.waitForFunction(()=>document.documentElement.dataset.screen==='chat'&&!document.documentElement.dataset.destination);
       }
       await chatAction(page,'#menu-button');expect(await page.locator('#search-dialog').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);await page.keyboard.press('Escape');
       await chatAction(page,'#browser-toggle');expect(await page.locator('#browser-panel').evaluate(node=>node.inert)).toBe(false);await page.keyboard.press('Escape');

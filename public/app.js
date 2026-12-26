@@ -1,3 +1,4 @@
+import {syncTheme} from './theme.js';
 import {setupCharacters} from './characters-ui.js';
 import {renderConnections,setupConnections} from './connections-ui.js';
 import {renderAudit,setupAudit} from './audit-ui.js';
@@ -11,7 +12,7 @@ import {setupWorkspaceHomes} from './workspace-homes.js';
 import {setupWorkspaceSettings} from './workspace-settings.js';
 import { renderWorkflows, setupWorkflows } from './workflows-ui.js';
 import { $, esc, icon, hydrateIcons, api, isPendingRequest, toast, handleError, activeStatuses, date, workspaceUrl, workspaceId, storageKey, richText } from './ui.js';
-import { renderHome, renderAgentRoster, renderChat, insertMessages, patchChatNode, quoteMarkup, colorMentions, renderRuns, renderRoutines, renderFiles, renderActivity, conversationHistory } from './views.js';
+import { plainPreview, renderHome, renderAgentRoster, renderChat, insertMessages, patchChatNode, quoteMarkup, colorMentions, renderRuns, renderRoutines, renderFiles, renderActivity, conversationHistory } from './views.js';
 import { setupBrowser, updateBrowser, setBrowserVisible } from './browser-ui.js';
 import { setupCustomization, applyProfile, openCustomization, fillWorkspaceAppearance, readWorkspaceAppearance } from './customize.js';
 import { defaults, agentColor, choices, ownerPreferenceKeys, avatarSvg, currencies, effortLevels } from './profile.js';
@@ -51,12 +52,15 @@ $('#sidebar-collapse').onclick = () => {
 const mobileLayout = matchMedia('(max-width:760px)');
 function positionWorkspacePicker() {
   const picker = $('.workspace-home-picker');
-  const parent = mobileLayout.matches ? (document.documentElement.dataset.screen === 'home' ? $('.breadcrumb') : $('#chat-workspace-menu')) : $('.rail-heading');
-  if (picker.parentElement !== parent) parent.append(picker);
   const inChat=document.documentElement.dataset.screen==='chat';
+  const parent = mobileLayout.matches ? (inChat ? $('#chat-workspace-menu') : $('.breadcrumb')) : $('.rail-heading');
+  if (picker.parentElement !== parent) parent.append(picker);
   const workspaceSurface=inChat?$('#chat-workspace-menu'):$('#conversation-menu');
   $('#search-open').setAttribute('aria-label',inChat?'Conversations':'Search conversations');
-  for(const id of ['search-open','new-room-top','oddy-open']){
+  const room=$('#new-room-top');
+  if(inChat && room.parentElement!==workspaceSurface)workspaceSurface.append(room);
+  if(!inChat && room.parentElement!==$('.header-actions'))$('#conversation-menu-open').before(room);
+  for(const id of ['search-open','oddy-open']){
     const button=$('#'+id);
     if(button && !button.closest('dialog') && button.parentElement!==workspaceSurface)workspaceSurface.append(button);
   }
@@ -75,11 +79,14 @@ $('#conversation-menu').addEventListener('beforetoggle',event => {
   if (event.newState === 'closed') $('#message-options').open = false;
 });
 $('#chat-back').onclick=()=>navigate('home');
+$('#tools-back').onclick=()=>$('#tools-open').click();
+$('#chat-character').onclick=()=>$('#chat-character-settings').click();
+$('#chat-history').onclick=()=>openAgentHistory(currentRoom()?null:agentId,true);
 $('#chat-agent-history').onclick=()=>openAgentHistory(agentId);
 $('#chat-room-preferences').onclick=()=>$('#room-details-open').click();
 $('#chat-character-settings').onclick=()=>{openCustomization(); $('[data-custom-step="0"]').click(); $('#character-choices input:checked')?.focus();};
 $('#chat-workspace-menu').addEventListener('beforetoggle',event=>{
-  if(event.newState==='open')event.currentTarget.style.setProperty('--workspace-menu-left',`${$('#chat-workspace-open').getBoundingClientRect().left}px`);
+  if(event.newState==='open')event.currentTarget.style.setProperty('--workspace-menu-left',Math.max(12,$('#chat-workspace-open').getBoundingClientRect().right-285)+'px');
 });
 $('#chat-workspace-menu').addEventListener('click',event=>{
   const button=event.target.closest('button');
@@ -94,7 +101,54 @@ $('#conversation-menu').addEventListener('click',event => {
 });
 
 const navigationDock = $('#workspace-navigation'), dockItems = [...navigationDock.querySelectorAll('.dock-item')];
+const icons=$('#icon-style');
+const iconStyle=localStorage.getItem('odwyn-icons');
+icons.value=iconStyle==='studio'?'studio':'outline';
+navigationDock.dataset.icons=icons.value;
+icons.onchange=()=>{
+  navigationDock.dataset.icons=icons.value;
+  localStorage.setItem('odwyn-icons',icons.value);
+};
+const iconShades={
+  '#ff8e6b':'--dock-icon-light','#ff9a76':'--dock-icon-light','#ff8660':'--dock-icon-light',
+  '#ff8c66':'--dock-icon-light','#ff8e69':'--dock-icon-light','#ffbfa8':'--dock-icon-pale','#ffc4ae':'--dock-icon-pale',
+  '#e85d38':'--dock-icon-accent','#d94e2a':'--dock-icon-accent','#d94e28':'--dock-icon-accent',
+  '#e05632':'--dock-icon-accent','#e65a35':'--dock-icon-accent','#e35834':'--dock-icon-accent',
+  '#b83b1b':'--dock-icon-dark','#b03618':'--dock-icon-dark','#b23819':'--dock-icon-dark'
+};
+dockItems.forEach((button,i)=>{
+  const holder=button.querySelector('.dock-icon');
+  holder.insertAdjacentHTML('beforeend',icon(['home','chat','workflow','users','settings'][i]));
+  const fallback=holder.querySelector('img');
+  fetch(fallback.src).then(response=>{if(!response.ok)throw Error('Icon unavailable');return response.text();}).then(source=>{
+    const svg=new DOMParser().parseFromString(source,'image/svg+xml').documentElement;
+    if(svg.tagName!=='svg')return;
+    for(const node of svg.querySelectorAll('*'))for(const attribute of ['fill','stroke','stop-color']){
+      const shade=iconShades[node.getAttribute(attribute)?.toLowerCase()];
+      if(shade)node.setAttribute(attribute,`var(${shade})`);
+    }
+    const ids=new Map([...svg.querySelectorAll('[id]')].map(node=>[node.id,`dock-${i}-${node.id}`]));
+    for(const node of svg.querySelectorAll('*')){
+      for(const attribute of [...node.attributes]){
+        const value=attribute.value.replace(/url\(#([^)]*)\)/g,(match,id)=>ids.has(id)?`url(#${ids.get(id)})`:match);
+        if(value!==attribute.value)node.setAttribute(attribute.name,value);
+      }
+      if(ids.has(node.id))node.id=ids.get(node.id);
+    }
+    svg.classList.add('dock-dimensional');svg.setAttribute('aria-hidden','true');
+    holder.append(document.importNode(svg,true));
+  }).catch(()=>{});
+});
+navigationDock.addEventListener('keydown',event=>{
+  const index=dockItems.indexOf(event.target);
+  if(index<0)return;
+  const action={Home:0,End:dockItems.length-1,ArrowRight:index+1,ArrowLeft:index-1,ArrowDown:index+1,ArrowUp:index-1}[event.key];
+  if(action===undefined)return;
+  event.preventDefault();
+  dockItems.at(action%dockItems.length).focus();
+});
 function magnifyDock(clientX = null) {
+  if(document.documentElement.dataset.navigation!=='dock'||mobileLayout.matches)return;
   for (const item of dockItems) {
     const bounds = item.getBoundingClientRect();
     const distance = clientX === null ? 1 : Math.min(1,Math.abs(clientX - bounds.x - bounds.width / 2) / (bounds.width * 2));
@@ -115,7 +169,7 @@ navigationDock.addEventListener('focusout',() => magnifyDock());
 for (const key of ['language','detail']) $(`#global-${key}`).innerHTML = Object.entries(choices[key]).map(([value,label])=>`<option value="${value}">${label}</option>`).join('');
 
 let state = null, conversationId = null, view = 'home', filter = 'all', signature = '', busy = false, attachments = [], pendingAttachments = [], providerAgentId = null, providerGlobal = false, providerAdding = false;
-let workspace = null, agentId = localStorage.getItem(storageKey('odwyn-agent')), switching = false, dockSignature = '', rosterSignature = '';
+let workspace = null, agentId = localStorage.getItem(storageKey('odwyn-agent')), switching = false, pendingNavigation = null, dockSignature = '', rosterSignature = '';
 const drafts = new Map(JSON.parse(sessionStorage.getItem(storageKey('odwyn-drafts')) || '[]'));
 const agentViews=new Map(JSON.parse(sessionStorage.getItem(storageKey('odwyn-agent-views')) || '[]'));
 const draftKey=(id=conversationId,owner=agentId)=>id||'new:'+owner;
@@ -208,7 +262,11 @@ function selectState() {
 
 function renderDock() {
   const active = workspace.jobs.find(j => j.id === workspace.runtime.activeJobId);
-  const data = workspace.agents.map(agent => ({ ...agent, status:active?.agentId === agent.id ? active.status : workspace.jobs.find(j => j.agentId === agent.id && activeStatuses.includes(j.status))?.status }));
+  const data = workspace.agents.map(agent => {
+    const jobs=workspace.jobs.filter(job=>job.agentId===agent.id);
+    const waiting=jobs.find(job=>job.pending || ['waiting','takeover'].includes(job.status));
+    return {...agent,status:waiting ? (waiting.pending ? 'waiting' : waiting.status) : (active?.agentId===agent.id ? active.status : jobs.find(job=>activeStatuses.includes(job.status))?.status)};
+  });
   const room = currentRoom();
   const next = JSON.stringify([agentId, transitionAgentId, [...closedAgents], room?.id,room?.memberIds, data.map(a => [a.id,a.customization,a.provider.type,a.status])]);
   if (dockSignature !== next && !drag) {
@@ -216,8 +274,9 @@ function renderDock() {
     const openMenu = $('.agent-menu[open]')?.dataset.manageAgent, menuFocus = document.activeElement.closest('.agent-menu')?.dataset.manageAgent, menuAction = document.activeElement.dataset.agentAction;
     $('#sidebar-agent-list').innerHTML = data.map(agent => {
       const p = {...defaults,...agent.customization}, selected = agent.id === agentId;
-      const label = selected ? 'Active' : closedAgents.has(agent.id) ? 'Closed' : 'Minimized';
-      return `<div class="sidebar-agent-row"><button class="sidebar-agent" aria-label="Open ${esc(p.name)}" data-status="${esc(agent.status || '')}" data-select-agent="${esc(agent.id)}" aria-pressed="${selected}" title="Open ${esc(p.name)}">${avatarSvg(p)}<span><strong>${esc(p.name)}</strong><small>${esc(providers[agent.provider.type][0])} · ${agent.status === 'waiting' ? 'Needs you' : label}</small></span></button><details class="agent-menu" data-manage-agent="${esc(agent.id)}" ${openMenu === agent.id ? 'open' : ''}><summary aria-label="Manage ${esc(p.name)}" title="Manage ${esc(p.name)}">⋯</summary><div class="agent-menu-actions"><button data-agent-action="customize" data-agent-id="${esc(agent.id)}">Customize agent</button><button data-agent-action="settings" data-agent-id="${esc(agent.id)}">AI provider</button><button class="delete-agent" data-agent-action="delete" data-agent-id="${esc(agent.id)}" ${data.length === 1 ? 'disabled title="Add a replacement before deleting your last agent"' : ''}>Delete agent</button></div></details></div>`;
+      const connected=!!agent.runtime?.account||agent.provider.type==='openai'&&agent.provider.configured;
+      const label=agent.status==='waiting'?'Needs you':agent.status==='takeover'?'Waiting for you':agent.status==='running'?'Working':agent.status==='queued'?'Queued':!connected?'Connect provider':closedAgents.has(agent.id)?'Closed':selected?'Available':'Minimized';
+      return `<div class="sidebar-agent-row"><button class="sidebar-agent" data-status="${esc(agent.status || '')}" data-select-agent="${esc(agent.id)}" aria-pressed="${selected}" title="Open ${esc(p.name)}"><span class="roster-avatar" data-agent-portrait="${esc(agent.id)}">${avatarSvg(p)}</span><span><strong>${esc(p.name)}</strong><small>${esc(providers[agent.provider.type][0])} · ${label}</small>${p.specialization?`<span class="agent-role">${esc(plainPreview(p.specialization))}</span>`:''}</span></button><details class="agent-menu" data-manage-agent="${esc(agent.id)}" ${openMenu === agent.id ? 'open' : ''}><summary aria-label="Manage ${esc(p.name)}" title="Manage ${esc(p.name)}">⋯</summary><div class="agent-menu-actions"><button data-agent-action="${selected?'minimize':'restore'}" data-agent-id="${esc(agent.id)}">${selected?'Minimize agent':'Restore agent'}</button><button data-agent-action="customize" data-agent-id="${esc(agent.id)}">Customize agent</button><button data-agent-action="settings" data-agent-id="${esc(agent.id)}">AI provider</button><button class="delete-agent" data-agent-action="delete" data-agent-id="${esc(agent.id)}" ${data.length === 1 ? 'disabled title="Add a replacement before deleting your last agent"' : ''}>Delete agent</button></div></details></div>`;
     }).join('');
     $('#reply-agent').innerHTML = (room ? '<option value="all">All agents</option>' : '') + data.filter(a => !room || room.memberIds.includes(a.id)).map(a => `<option value="${esc(a.id)}">${esc(a.customization?.name || defaults.name)}</option>`).join('');
     const recipient = roomRecipients.get(room?.id) || 'all';
@@ -424,7 +483,7 @@ $('#agent-dock').addEventListener('keydown',event => {
 addEventListener('resize',positionBubbles);
 
 async function animateAgent(id, restoring) {
-  if (!id || state.appearance?.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!id || document.documentElement.dataset.reduceMotion==='true' || state.appearance?.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const panel = $('#agent-workspace'), slot = document.querySelector(`#agent-dock [data-bubble="${id}"]`);
   if (!slot) return;
   const box = panel.getBoundingClientRect(), target = slot.getBoundingClientRect();
@@ -437,13 +496,14 @@ async function animateAgent(id, restoring) {
   await panel.animate(restoring ? [small,full] : [full,small], { duration:200, easing:restoring ? 'cubic-bezier(.2,.8,.2,1)' : 'ease-in' }).finished;
 }
 
-async function switchAgent(nextId, { closing = false, sharedChat = null, keepDraft = false } = {}) {
+async function switchAgent(nextId, { closing = false, sharedChat = null, keepDraft = false, updateHistory = true } = {}) {
   if (!workspace || nextId === agentId || switching || busy || nextId && !workspace.agents.some(a => a.id === nextId)) return;
   if (nextId) closedAgents.delete(nextId);
   if (closing && agentId) closedAgents.add(agentId);
   localStorage.setItem(storageKey('odwyn-closed-agents'),JSON.stringify([...closedAgents]));
   switching = true; transitionAgentId = agentId; renderDock();
   const panel = $('#agent-workspace'); panel.inert = true;
+  let failure;
   try {
     saveDraft();
     await animateAgent(agentId,false);
@@ -454,14 +514,18 @@ async function switchAgent(nextId, { closing = false, sharedChat = null, keepDra
     conversationId=sharedChat||keepDraft?sharedChat:previous?.conversationId||null;
     filter=previous?.filter||'all';
     selectState(); const draft = restoreDraft();
-    signature = ''; render(); setNavigation(false);
+    signature = ''; render();
+    if(updateHistory || !location.hash.startsWith('#conversations'))setNavigation(false);
     $('#view').scrollTo({top:draft?.scroll || 0,behavior:'instant'}); panel.scrollTo({top:draft?.mainScroll || 0,behavior:'instant'});
-    history.replaceState(null,'',view === 'chat' && conversationId ? `#chat/${conversationId}` : `#${view}`);
+    if(updateHistory)history.replaceState(null,'',view === 'chat' && conversationId ? `#chat/${conversationId}` : `#${view}`);
     await animateAgent(agentId,true);
     $('#agent-announcement').textContent = agentId ? `${state.customization?.name || 'Odwyn'} restored` : closing ? 'Conversation closed. Available in history.' : 'All agents minimized';
-  } finally { switching = false; transitionAgentId = null; panel.inert = false; renderDock(); renderRooms(); }
+  } catch(error) {failure=error;} finally { switching = false; transitionAgentId = null; panel.inert = false; renderDock(); renderRooms(); }
+  if(pendingNavigation){const pending=pendingNavigation;pendingNavigation=null;navigate(...pending);if(failure)throw failure;return false;}
+  if(failure)throw failure;
   if (agentId && view === 'chat') $('#prompt').focus();
   else document.querySelector('.bubble-restore')?.focus();
+  return true;
 }
 
 function closeAgent(id) {
@@ -473,7 +537,8 @@ function closeAgent(id) {
 
 function saveDraft() {
   if (!agentId) return;
-  drafts.set(draftKey(), { ownerAgentId:agentId, view, conversationId, filter, recipient:roomRecipients.get(conversationId)||'all', replyTo:quoteDrafts.get(conversationId) || null, prompt:$('#prompt').value, height:$('#prompt').style.height, attachments, mode:$('#interaction-mode').value, scroll:$('#view').scrollTop, mainScroll:$('#agent-workspace').scrollTop, paused:document.body.classList.contains('mascot-paused') });
+  const scroll=view==='chat'?$('#view').scrollTop:drafts.get(draftKey())?.scroll||0;
+  drafts.set(draftKey(), { ownerAgentId:agentId, view, conversationId, filter, recipient:roomRecipients.get(conversationId)||'all', replyTo:quoteDrafts.get(conversationId) || null, prompt:$('#prompt').value, height:$('#prompt').style.height, attachments, mode:$('#interaction-mode').value, scroll, mainScroll:$('#agent-workspace').scrollTop, paused:document.body.classList.contains('mascot-paused') });
   agentViews.set(agentId,{view,conversationId,filter});persistDrafts();
 }
 addEventListener('pagehide',saveDraft);
@@ -501,30 +566,136 @@ function renderAttachments() {
     return `<div class="attachment-chip">${image && !file.uploading ? `<button type="button" class="attachment-preview" data-preview-file="${esc(file.id)}" aria-label="Preview ${esc(file.name)}">${content}</button>` : `<div class="attachment-preview">${content}</div>`}${file.uploading ? '' : `<button type="button" class="attachment-remove" data-remove-attachment="${esc(file.id)}" aria-label="Remove ${esc(file.name)}">${icon('close')}</button>`}</div>`;
   }).join('');
 }
-function setNavigation(open, {focusSearch = true} = {}) {
-  const focusTarget = focusSearch ? $('#search-input') : $('#search-dialog .modal-top button');
-  if (open && $('#search-dialog').open) { focusTarget.focus(); return; }
-  for (const id of ['search-dialog','agents-dialog','tools-dialog']) {
-    if ($('#'+id).open) $('#'+id).close();
+const destinations={conversations:'search-dialog',agents:'agents-dialog',tools:'tools-dialog',settings:'settings-dialog'};
+let destination=null,settingsDirty=false,pendingPageBack=false,queuedPageNavigation=null;
+const destinationScroll=new Map();
+function canLeaveDestination(){
+  if(destination!=='settings')return true;
+  if($('#preferences-form').getAttribute('aria-busy')==='true'){toast('Wait for settings to finish saving.');return false;}
+  return !settingsDirty||confirm('Discard unsaved settings?');
+}
+function closeDestination(){
+  const previous=destination;destination=null;
+  delete document.documentElement.dataset.destination;
+  $('#view').inert=false;$('#view').removeAttribute('aria-hidden');
+  if(previous)destinationScroll.set(previous,$('#'+destinations[previous]).scrollTop);
+  for(const id of Object.values(destinations)){const node=$('#'+id);if(node.open&&node.classList.contains('workspace-page'))node.close();}
+}
+function openDestination(name,{restoring=false,focusSearch=false}={}){
+  if(switching){pendingNavigation=[name,null,restoring];return false;}
+  if(pendingPageBack){queuedPageNavigation=()=>name==='settings'?openSettings(false,{restoring}):setNavigationForPage(name,{restoring,focusSearch});return false;}
+  const node=$('#'+destinations[name]);
+  if(destination===name&&node.open)return true;
+  if(!canLeaveDestination())return false;
+  saveDraft();closeDestination();
+  if(view!=='home'){if(view!=='chat')scrollPositions.set(view,$('#view').scrollTop);view='home';signature='';render();}
+  destination=name;
+  document.documentElement.dataset.destination=name;
+  $('#view').inert=true;$('#view').setAttribute('aria-hidden','true');
+  node.classList.add('workspace-page');node.setAttribute('role','region');
+  $('#agent-workspace').append(node);node.show();node.scrollTop=destinationScroll.get(name)||0;
+  node.getAnimations().forEach(animation=>animation.cancel());
+  if(document.documentElement.dataset.motion!=='reduced'&&document.documentElement.dataset.reduceMotion!=='true'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){const style=getComputedStyle(node);node.animate([{opacity:.5,transform:`translateX(${restoring?-8:8}px)`},{opacity:1,transform:'none'}],{duration:Math.min(420,parseFloat(style.getPropertyValue('--duration'))||220),easing:style.getPropertyValue('--ease').trim()||'ease-out'});}
+  const hash='#'+name+(name==='conversations'&&historyAgentId?'/'+encodeURIComponent(historyAgentId):'');
+  if(!restoring&&location.hash!==hash)history.pushState({odwynDestination:true},'',hash);
+  signature='';render();
+  (focusSearch?$('#search-input'):node.querySelector('h2')).focus({preventScroll:true});
+  return true;
+}
+function setNavigationForPage(name,options){if(openDestination(name,options)&&name==='conversations')void search();}
+function setNavigation(open,{focusSearch=true,restoring=false}={}){
+  if(open&&pendingPageBack){queuedPageNavigation=()=>setNavigation(open,{focusSearch,restoring});return;}
+  if(open){if(openDestination('conversations',{restoring,focusSearch}))void search();}
+  else closeDestination();
+}
+for(const [name,id] of Object.entries(destinations)){
+  const node=$('#'+id);node.querySelector('h2').tabIndex=-1;
+  node.querySelector('.modal-top button').innerHTML=icon('chevron');
+  node.querySelector('.modal-top button').dataset.pageBack='';
+  node.querySelector('.modal-top button').title='Back to previous screen';
+  if(name==='agents'){const toolbar=node.querySelector('.library-heading');toolbar.firstElementChild.remove();toolbar.classList.add('agents-toolbar');const add=$('#add-agent');add.type='button';add.className='primary-button';toolbar.append(add);}
+  node.querySelector('.modal-top').addEventListener('submit',event=>{if(!event.defaultPrevented&&destination===name&&!canLeaveDestination())event.preventDefault();});
+  node.addEventListener('close',()=>{
+    const button={conversations:'menu-button',agents:'agents-open',tools:'tools-open',settings:'settings-open'}[name];
+    $('#'+button).setAttribute('aria-expanded','false');
+    if(node.open||destination!==name)return;
+    closeDestination();settingsDirty=false;signature='';render();
+    if(history.state?.settingsCategory){pendingPageBack=true;history.go(-2);}
+    else if(history.state?.odwynDestination||history.state?.odwynConversations){pendingPageBack=true;history.back();}
+    else navigate('home',null,true);
+  });
+}
+$('#preferences-form').addEventListener('input',event=>{if(event.target.id!=='tutorial-hide')settingsDirty=true;});
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&destination&&!document.querySelector('dialog:modal')&&!document.querySelector('[popover]:popover-open')){
+    if(destination==='agents'&&$('#agents-dialog .agent-menu[open]'))return;
+    if(destination==='settings'&&mobileLayout.matches&&!$('#settings-dialog').hasAttribute('data-settings-overview')){
+      event.preventDefault();$('#settings-dialog [data-page-back]').click();return;
+    }
+    event.preventDefault();if(canLeaveDestination())$('#'+destinations[destination]).close();
   }
-  if (open) { $('#search-dialog').showModal(); search(); focusTarget.focus(); }
-}
-for (const [buttonId, dialogId] of [['menu-button','search-dialog'],['agents-open','agents-dialog'],['tools-open','tools-dialog']]) {
-  $('#'+dialogId).addEventListener('close', () => {$('#'+buttonId).setAttribute('aria-expanded','false');if(document.documentElement.dataset.screen==='chat'&&document.activeElement===document.body&&!document.querySelector('dialog[open]'))$('#conversation-menu-open').focus({preventScroll:true});});
-  $('#'+buttonId).setAttribute('aria-expanded','false');
-}
+});
 
-function navigate(next = 'chat', id = null) {
-  if (switching) return;
+const scrollPositions = new Map();
+const routes=['home','chat','audit','runs','routines','files','workflows','skills','connections','knowledge'];
+const historyAgent=id=>/^[A-Za-z0-9_-]{1,128}$/.test(id||'')?id:null;
+function restoreLocation(){
+  const [next,id]=location.hash.slice(1).split('/');
+  if(destination&&next!==destination&&!canLeaveDestination()){history.pushState({odwynDestination:true},'','#settings'+($('#settings-dialog').dataset.category?'/'+$('#settings-dialog').dataset.category:''));return;}
+  if(state&&Object.hasOwn(destinations,next)){
+    if(next==='conversations')historyAgentId=historyAgent(id);
+    if(next==='settings')void openSettings(false,{restoring:true,section:id});
+    else if(openDestination(next,{restoring:true})&&next==='conversations')void search();
+    return;
+  }
+  closeDestination();
+  if(!state || next && !routes.includes(next))return;
+  navigate(next||'home',id||null,true);
+}
+addEventListener('popstate',()=>{
+  pendingPageBack=false;const queued=queuedPageNavigation;queuedPageNavigation=null;restoreLocation();if(queued)queued();
+});
+addEventListener('hashchange',()=>{
+  const [next,id]=location.hash.slice(1).split('/');
+  if(Object.hasOwn(destinations,next)?destination!==next||next==='settings'&&($('#settings-dialog').dataset.category||'')!==(id||''):destination||view!==(next||'home')||next==='chat'&&conversationId!==(id||null))restoreLocation();
+});
+function navigate(next = 'chat', id = null, restoring=false) {
+  if(pendingPageBack){queuedPageNavigation=()=>navigate(next,id,restoring);return;}
+  if(destination&&!canLeaveDestination())return;
+  if (switching) {pendingNavigation=[next,id,restoring];return;}
+  if(Object.hasOwn(destinations,next)){if(next==='settings')void openSettings(false,{restoring,section:id});else setNavigationForPage(next,{restoring});return;}
   if (next === 'home') id = conversationId;
   const chat = workspace.conversations.find(c => c.id === id), owner = chat?.lastAgentId || chat?.agentId;
-  if (!['home','audit'].includes(next) && (owner && id !== conversationId && owner !== agentId || !agentId)) { void switchAgent(owner || workspace.agents[0].id,{sharedChat:id}).then(() => { if (agentId) navigate(next,id); }); return; }
-  saveDraft();view = next; if (next === 'chat') {conversationId = id;restoreDraft();} signature = ''; render();if(refreshing)refreshPending=true;else void refresh();
+  const destinationAgent=workspace.agents.find(agent=>agent.id===owner)?.id;
+  const hash=next==='chat' && id ? `#chat/${id}` : `#${next}`;
+  if(view!=='chat')scrollPositions.set(view,$('#view').scrollTop);
+  if (!['home','audit'].includes(next) && (destinationAgent && id !== conversationId && destinationAgent !== agentId || (!agentId && !(restoring && next==='chat' && !id)))) {
+    if(busy)return;
+    if(location.hash!==hash)history[restoring?'replaceState':'pushState'](null,'',hash);
+    void switchAgent(destinationAgent || workspace.agents[0].id,{sharedChat:id,updateHistory:false}).then(completed => {
+      if(completed===false)return;
+      if(location.hash!==hash)restoreLocation();
+      else if(agentId)navigate(next,id,restoring);
+    });
+    return;
+  }
+  saveDraft();
+  view = next;
+  let draft;
+  if (next === 'chat') {conversationId = id;draft=restoreDraft();}
+  signature = ''; render();if(refreshing)refreshPending=true;else void refresh();
   $('#agent-workspace').scrollTop = 0;
   setNavigation(false);
-  if (view === 'chat') $('#prompt').focus();
-  history.replaceState(null, '', view === 'home' ? '#home' : id ? `#chat/${id}` : `#${view}`);
-  if (view === 'home') $('#view').scrollTop = 0;
+  if (view === 'chat') {
+    if(draft){
+      $('#view').scrollTop=draft.scroll;
+      followingLatest=$('#view').scrollHeight-$('#view').scrollTop-$('#view').clientHeight<64;
+      readAnchor=chatScrollAnchor();
+    }
+    if(!restoring)$('#prompt').focus({preventScroll:true});
+  }
+  if(location.hash!==hash)history[restoring?'replaceState':'pushState'](null,'',hash);
+  if(view!=='chat')$('#view').scrollTop=scrollPositions.get(view)||0;
 }
 
 function renderQuotePreview() {
@@ -573,6 +744,7 @@ function render() {
   document.documentElement.dataset.screen = view;
   positionWorkspacePicker();
   applyProfile(agentId ? state.customization : null,state.appearance,state.owner);
+  syncTheme(agentId,state.appearance,agentId ? state.customization : null);
   $('#composer-area').setAttribute('aria-label','Message your assistant');
   renderRooms();
   $('.connection').classList.toggle('connected', !!workspace.globalRuntime.account);
@@ -603,15 +775,29 @@ function render() {
   $('#agent-workspace').classList.toggle('chat-start', view === 'chat' && !conversation);
   $('#page-title').textContent = view === 'chat' ? conversation?.title || 'New conversation' : { home:'Home', audit:'Audit log', runs:'Task runs', routines:'Routines', files:'Files & results', workflows:'Workflows', skills:'Skills', connections:'Connections', knowledge:'Knowledge' }[view];
   $('#agent-name').textContent = view === 'home' ? 'Odwyn' : state.customization?.name || defaults.name;
+  if($('[data-chat-portrait]').dataset.agentPortrait!==(agentId||''))$('[data-chat-portrait]').dataset.agentPortrait=agentId||'';
   $('#page-title').disabled = view !== 'chat' || !conversation;
   $('#rename-conversation').hidden = view !== 'chat' || !conversation;
   $('#export-report').hidden = view !== 'chat' || !conversation;
   $('#page-title').title = conversation && view === 'chat' ? 'Rename conversation' : '';
   $('#page-title').setAttribute('aria-label',conversation && view === 'chat' ? `Rename conversation: ${conversation.title}` : $('#page-title').textContent);
   document.querySelectorAll('[data-view]').forEach(button => button.classList.toggle('active',button.dataset.view === view));
-  $('#menu-button').classList.toggle('active',view === 'chat');
-  $('#tools-open').classList.toggle('active',['audit','routines','workflows','skills','connections','knowledge','files','runs'].includes(view));
-  if ($('#search-dialog').open) search();
+  $('#menu-button').classList.toggle('active',destination==='conversations'||!destination&&view==='chat');
+  $('#agents-open').classList.toggle('active',destination==='agents');
+  $('#settings-open').classList.toggle('active',destination==='settings');
+  if(destination)document.querySelectorAll('[data-view]').forEach(button=>button.classList.remove('active'));
+  $('#tools-open').classList.toggle('active',destination==='tools'||!destination&&['audit','routines','workflows','skills','connections','knowledge','files','runs'].includes(view));
+  for(const button of dockItems){
+    if(button.classList.contains('active'))button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  }
+  if ($('#search-dialog').open) {
+    const historyState=JSON.stringify([
+      workspace.agents.map(agent=>[agent.id,agent.customization?.name]),
+      workspace.conversations.map(({id,title,activityAt,preview,messageCount})=>[id,title,activityAt,preview,messageCount])
+    ]);
+    if(historyState!==historySignature){historySignature=historyState;search();}
+  }
   if (!agentId && !['home','audit'].includes(view)) {
     $('#agent-workspace').classList.remove('chat-start'); $('#main').classList.remove('chat-start'); $('#composer-area').hidden = true;
     $('#page-title').textContent = 'No conversation open';
@@ -630,7 +816,7 @@ function render() {
     const homeFocus = view === 'home' && $('#view').contains(document.activeElement) ? document.activeElement.closest('[data-conversation],[data-agent]') : null;
     const disclosures=[...$('#view').querySelectorAll('[data-room-disclosure]')].map(node=>({key:node.dataset.roomDisclosure,open:node.open,focused:node.querySelector('summary')===document.activeElement}));
     const previousThread = $('#view .conversation');
-    const markup = view === 'connections' ? renderConnections(state) : view === 'knowledge' ? renderKnowledge(state) : view === 'audit' ? renderAudit() : view === 'home' ? renderHome(workspace,{conversationId,hasDraft:!!$('#prompt').value.trim() || attachments.length > 0}) : view === 'chat' ? renderChat(state, conversationId) : view === 'runs' ? renderRuns(state,filter) : view === 'routines' ? renderRoutines(state,filter) : ['workflows','skills'].includes(view) ? renderWorkflows(state,view) : renderFiles(state);
+    const markup = view === 'connections' ? renderConnections(state) : view === 'knowledge' ? renderKnowledge(state) : view === 'audit' ? renderAudit() : view === 'home' ? renderHome(workspace,{agentId,conversationId,hasDraft:!!$('#prompt').value.trim() || attachments.length > 0}) : view === 'chat' ? renderChat(state, conversationId) : view === 'runs' ? renderRuns(state,filter) : view === 'routines' ? renderRoutines(state,filter) : ['workflows','skills'].includes(view) ? renderWorkflows(state,view) : renderFiles(state);
     if(view==='chat' && previousThread?.dataset.conversationId===conversationId){
       const template=document.createElement('template');template.innerHTML=markup;
       patchChatNode(previousThread,template.content.firstElementChild);
@@ -922,13 +1108,20 @@ function providerFields() {
   $('#provider-base-url').required = isAPI;
   $('#provider-hint').textContent = type === 'antigravity' ? 'Uses your Antigravity subscription via agy. Set AI Credit Overages to Never. Use default, or a model slug from agy models.' : type === 'claude' ? 'Uses Claude Code on this server with your Claude account. Connect below after saving.' : isAPI ? 'Use a base URL such as https://api.openai.com/v1. Model must support tool calling; screenshots need vision.' : 'Uses Codex App Server with your ChatGPT subscription. Connect below after saving.';
 }
-let workspaceSetup = false;
-async function openSettings(onboarding = false) {
+let workspaceSetup = false,settingsRequest=0;
+async function openSettings(onboarding = false,{restoring=false,section}={}) {
+  if(switching&&!onboarding){pendingNavigation=['settings',section||null,restoring];return;}
+  if(pendingPageBack){queuedPageNavigation=()=>openSettings(onboarding,{restoring,section});return;}
+  if(!onboarding&&destination==='settings'&&$('#settings-dialog').open){$('#settings-dialog').dispatchEvent(new CustomEvent('settings-section',{detail:section||null}));return;}
   workspaceSetup = onboarding === true;
-  $('#settings-dialog').showModal();$('#settings-dialog').dispatchEvent(new CustomEvent('settings-open'));$('#settings-status').textContent='Loading settings…';$('#preferences-form > .form-footer button.primary-button').disabled=true;
-  try{Object.assign(workspace,await api('/api/settings',undefined,'GET'));}catch(error){$('#settings-status').textContent='Could not load settings. Close and reopen to retry.';handleError(error);return;}
+  if(onboarding)$('#settings-dialog').showModal();
+  else if(!openDestination('settings',{restoring}))return;
+  settingsDirty=false;$('#settings-dialog').dispatchEvent(new CustomEvent('settings-open'));$('#settings-status').textContent='Loading settings…';$('#preferences-form > .form-footer button.primary-button').disabled=true;
+  const request=++settingsRequest;
+  try{const settings=await api('/api/settings',undefined,'GET');if(request!==settingsRequest||!$('#settings-dialog').open)return;Object.assign(workspace,settings);}catch(error){if(request===settingsRequest){$('#settings-status').textContent='Could not load settings. Close and reopen to retry.';handleError(error);}return;}
+  if(!$('#settings-dialog').open)return;
   updateMemoryStatus();
-  $('#settings-title').textContent = workspaceSetup ? 'Set up your workspace' : 'Odwyn settings';
+  if(workspaceSetup)$('#settings-title').textContent='Set up your workspace';
   $('#preferences-form > .form-footer button.primary-button').innerHTML = workspaceSetup ? `Continue to first agent${icon('arrow-up-right')}` : `Save${icon('check')}`;
   providerGlobal = true; providerAdding = false; providerOddy=false; providerSelection++; watchOddyProvider(); $('#preferences-form > .form-footer button.primary-button').disabled=false; $('#settings-provider-target').value='workspace'; $('#oddy-provider-inherit-row').hidden=true;
   $('#settings-provider-editor').append($('#provider-editor'));
@@ -942,7 +1135,8 @@ async function openSettings(onboarding = false) {
   $('#workspace-timezone').value = timeZone;
   $('#preferred-currency').value = workspace.currency || 'source';
   $('#preferences').value = workspace.preferences || ''; $('#settings-status').textContent = '';
-  $('#settings-dialog').showModal();
+  if(!onboarding&&section)$('#settings-dialog').dispatchEvent(new CustomEvent('settings-section',{detail:section}));
+  settingsDirty=false;
 }
 function openAgentProvider() {
   openCustomization(false,false,false,true);
@@ -1007,17 +1201,39 @@ $('#provider-type').onchange = () => {
 };
 const providerInput = () => ({type:$('#provider-type').value,model:$('#provider-model').value,effort:$('#provider-effort').value,baseUrl:$('#provider-base-url').value,apiKey:$('#provider-api-key').value});
 let historyAgentId = null;
-function openAgentHistory(id) {
+function openAgentHistory(id,focusSearch=false) {
   historyAgentId = id;
   $('#search-input').value = '';
-  setNavigation(true,{focusSearch:false});
-  search();
+  setNavigation(true,{focusSearch});
 }
-let historyRequest=0;
+$('#history-filter').onchange=event=>{historyAgentId=event.target.value||null;if(location.hash.startsWith('#conversations'))history.replaceState(history.state,'',`#conversations${historyAgentId?'/'+encodeURIComponent(historyAgentId):''}`);search();};
+function historyRow(c,currentId) {
+  const agent=workspace.agents.find(a=>a.id===c.agentId);
+  const author=c.kind==='room'?'Room':agent?.customization?.name || defaults.name;
+  const preview=plainPreview(c.preview || c.messages?.at(-1)?.text);
+  return `<button class="search-result" data-conversation="${esc(c.id)}">${icon(c.kind==='room'?'users':'chat')}<span><strong>${esc(plainPreview(c.title)||'Untitled')}</strong>${preview?`<small>${esc(preview)}</small>`:''}<small>${esc(author)} · ${esc(date(c.activityAt||c.createdAt))}${c.id===currentId?' · Current conversation':''}</small></span>${icon('arrow-up-right')}</button>`;
+}
+function groupedHistory(rows,currentId,previous='') {
+  const today=new Date();today.setHours(0,0,0,0);
+  const yesterday=new Date(today);yesterday.setDate(today.getDate()-1);
+  const week=new Date(today);week.setDate(today.getDate()-7);
+  return rows.map(row=>{
+    const at=new Date(row.activityAt||row.createdAt);
+    const group=at>=today?'Today':at>=yesterday?'Yesterday':at>=week?'Previous seven days':'Earlier';
+    const heading=group===previous?'':`<h4 class="history-period" data-history-period="${group}">${group}</h4>`;
+    previous=group;
+    return heading+historyRow(row,currentId);
+  }).join('');
+}
+let historyRequest=0,historySignature='';
 async function search() {
   const query = $('#search-input').value.trim().toLowerCase();
   $('.library-browse').hidden=!!query;$('#search-results').hidden=!query;if(query)$('#search-results').innerHTML='<p role="status">Searching conversations…</p>';
   const agent = workspace.agents.find(a=>a.id === historyAgentId);
+  const picker=$('#history-filter');
+  const options='<option value="">All agents</option>'+workspace.agents.map(a=>`<option value="${esc(a.id)}">${esc(a.customization?.name||defaults.name)}</option>`).join('');
+  if(picker.innerHTML!==options)picker.innerHTML=options;
+  picker.value=historyAgentId||'';
   $('#library-title').textContent = agent ? `${agent.customization?.name || defaults.name} conversations` : 'Conversations';
   const currentId=historyAgentId===agentId?conversationId:agentViews.get(historyAgentId)?.conversationId;
   const current=workspace.conversations.find(c=>c.id===currentId&&c.kind!=='room'&&c.agentId===historyAgentId);
@@ -1025,7 +1241,7 @@ async function search() {
   const request=++historyRequest,parameters=new URLSearchParams({...query?{q:query}:{},...historyAgentId?{agentId:historyAgentId}:{}});
   let page;
   try{page=await api('/api/conversations?'+parameters,undefined,'GET');}catch(error){if(request===historyRequest)handleError(error);return;}
-  if(request!==historyRequest)return;
+  if(request!==historyRequest||!$('#search-dialog').open)return;
   for(const conversation of page.conversations){const previous=workspace.conversations.find(row=>row.id===conversation.id);if(previous)Object.assign(previous,{...conversation,messages:previous.messages,messagesLoaded:previous.messagesLoaded});else workspace.conversations.push(conversation);}
   const conversations=conversationHistory({...workspace,conversations:page.conversations},historyAgentId,query);
   const history = query ? conversationHistory(workspace,historyAgentId) : conversations;
@@ -1035,7 +1251,7 @@ async function search() {
   $('#rooms-group').hidden = !!agent;
   $('.library-browse').hidden = !!query;
   $('#search-results').hidden = !query;
-  const rows = conversations.map(c => `<button class="search-result" data-conversation="${esc(c.id)}">${icon('chat')}<span><strong>${esc(c.title)}</strong><small>${esc(date(c.activityAt))}${c.id === currentId ? ' · Current conversation' : ''}</small></span>${icon('arrow-up-right')}</button>`).join('');
+  const rows = query ? conversations.map(c=>historyRow(c,currentId)).join('') : groupedHistory(conversations,currentId);
   const content = rows || '<p class="search-empty">No conversations found.</p>';
   if (query) $('#search-results').innerHTML = content;
   else $('#history').innerHTML = content+(page.nextCursor?`<button type="button" class="secondary-button" data-load-conversations="${esc(page.nextCursor)}">Load more conversations</button>`:'');
@@ -1140,8 +1356,12 @@ $('#interaction-mode').onchange = async () => {
 };
 $('#settings-open').onclick = () => openSettings();
 $('#schedule-open').onclick = () => openSchedule();
-$('#menu-button').onclick = $('#search-open').onclick = () => { historyAgentId = null; setNavigation(true); search(); $('#menu-button').setAttribute('aria-expanded','true'); };
-for (const id of ['agents','tools']) $('#'+id+'-open').onclick = () => { setNavigation(false); $('#'+id+'-dialog').showModal(); $('#'+id+'-open').setAttribute('aria-expanded','true'); };
+$('#menu-button').onclick = $('#search-open').onclick = event => {
+  historyAgentId=null;
+  setNavigation(true,{focusSearch:event.currentTarget.id==='search-open'||!mobileLayout.matches});
+  $('#menu-button').setAttribute('aria-expanded','true');
+};
+for(const id of ['agents','tools'])$('#'+id+'-open').onclick=()=>{if(openDestination(id))$('#'+id+'-open').setAttribute('aria-expanded','true');};
 $('#search-input').oninput = search;
 $('#image-preview-image').onload = () => { if (!$('#image-preview-image').hidden) $('#image-preview-status').textContent = ''; };
 $('#image-preview-image').onerror = () => { if ($('#image-preview-image').hidden) return; $('#image-preview-image').hidden = true; $('#image-preview-status').textContent = 'Image preview unavailable.'; };
@@ -1260,9 +1480,13 @@ $('#preferences-form').onsubmit = async event => {
     controls.forEach(([control])=>control.disabled=true);
     if(oddyInput) await api('/api/oddy/provider',oddyInput,'PUT');
     await api('/api/preferences',input,'PUT');
-    await refresh(); $('#provider-api-key').value = ''; $('#settings-dialog').close();
+    await refresh();
+    if(!$('#settings-dialog').dispatchEvent(new Event('settings-saved',{cancelable:true}))) throw Error('Settings saved, but the theme could not be saved on this device.');
+    $('#provider-api-key').value = ''; settingsDirty=false; $('#settings-dialog').close();
     if (continueSetup) openCustomization(true);
-    toast('Settings saved. Applies to your next task.');
+    const notifySaved=()=>toast('Settings saved. Applies to your next task.');
+    if(destination==='settings'&&history.state?.odwynDestination) addEventListener('popstate',notifySaved,{once:true});
+    else notifySaved();
   } catch (error) { $('#settings-status').textContent = '';handleError(error); }
   finally { controls.forEach(([control,disabled])=>control.disabled=disabled);button.innerHTML=label;$('#preferences-form').removeAttribute('aria-busy'); }
 };
@@ -1293,7 +1517,7 @@ $('#schedule-form').onsubmit = async event => {
       agentId:selectedAgent, title:$('#schedule-title').value.trim(), interactionMode:$('#schedule-approval').value,
       actions, at:new Date($('#schedule-at').value).toISOString(), intervalMinutes
     },editingId ? 'PATCH' : 'POST');
-    $('#schedule-dialog').close(); await refresh(); await switchAgent(selectedAgent); navigate('routines'); toast(editingId ? 'Routine updated.' : 'Routine scheduled.');
+    $('#schedule-dialog').close(); await refresh(); const completed=await switchAgent(selectedAgent); if(completed!==false)navigate('routines'); toast(editingId ? 'Routine updated.' : 'Routine scheduled.');
   } catch(error) {
     if ($('#schedule-dialog').open) status.textContent=error.message;
     else handleError(error);
@@ -1375,6 +1599,8 @@ document.addEventListener('click', event => {
     if (busy || switching) return;
     const id = target.dataset.agentId, action = target.dataset.agentAction, agent = workspace.agents.find(a=>a.id===id);
     target.closest('details').open = false;
+    if(action==='minimize'){void switchAgent(null,{updateHistory:false}).then(completed=>{if(completed!==false)openDestination('agents',{restoring:true});});return;}
+    if(action==='restore'){void switchAgent(id,{updateHistory:false}).then(completed=>{if(completed!==false)openAgentHistory(id);});return;}
     if (action === 'delete') {
       if (confirm(`Delete ${agent.customization?.name || defaults.name}? Its routines will be removed. Chat history and files stay saved.`)) void perform(async () => {
         await api(`/api/agents/${id}`,{},'DELETE');
@@ -1383,14 +1609,17 @@ document.addEventListener('click', event => {
         await refresh(); localStorage.setItem(storageKey('odwyn-agent'),agentId || 'minimized');
         toast('Agent deleted. Chat history and files kept.');
       });
-    } else void switchAgent(id).then(() => { setNavigation(false); if (action === 'customize') openCustomization(); else openAgentProvider(); });
+    } else void switchAgent(id).then(completed => { if(completed===false)return; setNavigation(false); if (action === 'customize') openCustomization(); else openAgentProvider(); });
     return;
   }
   if(target.dataset.loadConversations){
     target.disabled=true;target.textContent='Loading conversations…';
     void api('/api/conversations?'+new URLSearchParams({before:target.dataset.loadConversations,...historyAgentId?{agentId:historyAgentId}:{}}),undefined,'GET').then(page=>{
       for(const row of page.conversations)if(!workspace.conversations.some(existing=>existing.id===row.id))workspace.conversations.push(row);
-      target.insertAdjacentHTML('beforebegin',page.conversations.map(row=>`<button class="search-result" data-conversation="${esc(row.id)}">${icon('chat')}<span><strong>${esc(row.title)}</strong><small>${esc(date(row.activityAt||row.createdAt))}</small></span>${icon('arrow-up-right')}</button>`).join(''));
+      if(!target.isConnected)return;
+      const previous=$('#history').querySelector('[data-history-period]:last-of-type')?.dataset.historyPeriod;
+      const loaded=new Set([...$('#history').querySelectorAll('[data-conversation]')].map(row=>row.dataset.conversation));
+      target.insertAdjacentHTML('beforebegin',groupedHistory(page.conversations.filter(row=>!loaded.has(row.id)),conversationId,previous));
       if(page.nextCursor){target.dataset.loadConversations=page.nextCursor;target.disabled=false;target.textContent='Load more conversations';}else target.remove();
     }).catch(error=>{target.disabled=false;target.textContent='Load more conversations';handleError(error);});return;
   }
@@ -1405,25 +1634,28 @@ document.addEventListener('click', event => {
   if (target.hasAttribute('data-mascot-toggle')) {
     document.body.classList.toggle('mascot-paused');saveDraft();render();return;
   }
+  if (target.hasAttribute('data-look-open')) { $('#chat-character').click(); return; }
   if (target.hasAttribute('data-open-agent-history')) { openAgentHistory(agentId); return; }
   if (target.hasAttribute('data-show-activity')) { setBrowserVisible(true,{activity:true}); $('#activity-tab').click(); $('#activity-tab').focus(); return; }
-  if (target.dataset.roomAgent) { $('#room-header').close(); const room = currentRoom(); void switchAgent(target.dataset.roomAgent,{sharedChat:room.id,keepDraft:true}).then(()=>openAgentProvider()); return; }
+  if (target.dataset.roomAgent) { $('#room-header').close(); const room = currentRoom(); void switchAgent(target.dataset.roomAgent,{sharedChat:room.id,keepDraft:true}).then(completed=>{if(completed!==false)openAgentProvider();}); return; }
   if (target.dataset.selectAgent) { openAgentHistory(target.dataset.selectAgent); return; }
   if (target.dataset.closeAgent) { closeAgent(target.dataset.closeAgent); return; }
   if (target.dataset.agent) {
     if (busy || switching) return;
     if (target.matches('.roster-item')) openAgentHistory(target.dataset.agent);
-    else void switchAgent(target.dataset.agent).then(()=>navigate('chat',conversationId));
+    else void switchAgent(target.dataset.agent).then(completed=>{if(completed!==false)navigate('chat',conversationId);});
     return;
   }
   if (target.hasAttribute('data-open-agents')) { $('#agents-open').click(); return; }
   if (target.hasAttribute('data-home-search')) { $('#search-open').click(); return; }
+  if (target.dataset.shortcut) { navigate(target.dataset.shortcut); return; }
   if (target.dataset.view) { event.preventDefault(); navigate(target.dataset.view); }
   if (target.dataset.conversation) { $('#search-dialog').close(); navigate('chat',target.dataset.conversation); }
   if (target.hasAttribute('data-new-chat')) {
     const id = $('#search-dialog').open && historyAgentId;
+    if(id && id!==agentId && location.hash.startsWith('#conversations'))history.pushState(null,'','#chat');
     setNavigation(false);
-    if (id && id !== agentId) void switchAgent(id).then(()=>navigate());
+    if (id && id !== agentId) void switchAgent(id,{updateHistory:false}).then(completed=>{if(completed!==false)navigate();});
     else navigate();
   }
   if (target.dataset.prompt) { $('#prompt').value = target.dataset.prompt; $('#prompt').focus(); $('#prompt').dispatchEvent(new Event('input')); }
@@ -1503,11 +1735,16 @@ setupRoomWork(()=>workspace,currentRoom,refresh,id=>navigate('chat',id));
 setupWorkspaceHomes();
 setupOddy(()=>({view,conversationId:conversationId||'',agentId:agentId||''}));
 const initial=location.hash.slice(1).split('/');
-if(['home','chat','audit','runs','routines','files','workflows','skills','connections','knowledge'].includes(initial[0])){view=initial[0];if(view==='chat')conversationId=initial[1]||null;}
+if(routes.includes(initial[0])){view=initial[0];if(view==='chat')conversationId=initial[1]||null;}
 await refresh();
 if (state && agentId) { if(initial[0]==='chat'&&!initial[1]&&recoveredConversationId)conversationId=recoveredConversationId;restoreDraft(); signature = ''; render(); }
+if(state&&Object.hasOwn(destinations,initial[0])){
+  if(initial[0]==='conversations')historyAgentId=historyAgent(initial[1]);
+  if(initial[0]==='settings')await openSettings(false,{restoring:true,section:initial[1]});
+  else if(openDestination(initial[0],{restoring:true})&&initial[0]==='conversations')void search();
+}
 
-if (['home','chat','audit','runs','routines','files','workflows','skills','connections','knowledge'].includes(initial[0]) && (agentId || ['home','audit'].includes(initial[0]))) { view = initial[0]; conversationId = initial[0] === 'home' ? conversationId : initial[1] || (initial[0]==='chat'?recoveredConversationId:null) || null; if(recoveredConversationId && initial[0]==='chat' && !initial[1])history.replaceState(null,'',`#chat/${conversationId}`); signature = ''; render(); }
+if (routes.includes(initial[0]) && (agentId || ['home','audit'].includes(initial[0]))) { view = initial[0]; conversationId = initial[0] === 'home' ? conversationId : initial[1] || (initial[0]==='chat'?recoveredConversationId:null) || null; if(recoveredConversationId && initial[0]==='chat' && !initial[1])history.replaceState(null,'',`#chat/${conversationId}`); signature = ''; render(); }
 if (!initial[0] && state) { view = 'home'; signature = ''; render(); }
 if (state && agentId && !state.customization) await openSettings(true);
 else if (state && agentId && !workspace.globalProvider.configured) await openSettings();

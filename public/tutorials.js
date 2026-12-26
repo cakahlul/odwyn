@@ -117,7 +117,9 @@ export function setupTutorials() {
    const selector=control?.id?'#'+control.id:control?.dataset.manageNew?`[data-manage-new="${control.dataset.manageNew}"]`:null;
    if(selector)steps.push([selector,'Try the controls','Click the highlighted control to explore. Changes apply only when saved, except tutorial preferences, which save immediately.']);
   }else [title,steps]=guides[id]||[];
+  const heading=root.id==='view'&&root.querySelector('.home-heading');
   if(context?.id===id&&context.root===root){
+   if(heading&&!heading.contains(context.replay))heading.append(context.replay);
    if(active){if(!overlay.isConnected){root.append(overlay);overlay.showPopover();}position();}
    return;
   }
@@ -125,7 +127,12 @@ export function setupTutorials() {
   if(!steps||!visible(root))return;
   context={id,title,steps,root};
   const replay=document.createElement('button');replay.type='button';replay.className='icon-button tutorial-replay';replay.textContent='?';replay.title='Replay tutorial';replay.setAttribute('aria-label',`Tutorial: ${title}`);replay.onclick=start;
-  if(root.id==='view'){replay.id='main-tutorial';$('#agent-workspace').prepend(replay);}else {
+  context.replay=replay;
+  if(root.id==='view'){
+   replay.id='main-tutorial';
+   if(heading)heading.append(replay);
+   else $('#agent-workspace').prepend(replay);
+  }else {
    const header=root.querySelector('.profile-top,.modal-top')||root;
    const close=header.querySelector(':scope > button');
    header.insertBefore(replay,close);

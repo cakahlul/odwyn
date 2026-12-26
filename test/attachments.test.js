@@ -1,7 +1,7 @@
 import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import { test, expect } from 'bun:test';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
@@ -55,15 +55,19 @@ for (const type of ['codex','claude','openai']) test(`${type} receives attachmen
     expect((await request('/api/provider','PUT',{type,model:type==='claude' ? 'sonnet' : 'vision-model'})).status).toBe(200);
     await app.runtime.refreshAccount();
     const image = await upload('photo-with-wrong-mime',png), notes = await upload('notes.txt',Buffer.from('Attachment-specific evidence.'));
+    const documents = [];
+    for (const extension of ['pdf','docx','xlsx']) documents.push(await upload(`report.${extension}`,readFileSync(new URL(`./fixtures/documents/report.${extension}`,import.meta.url))));
     expect(image.mimeType).toBe('image/png'); expect(image.size).toBe(png.length);
     const preview = await request(`/api/files/${image.id}/preview`);
     expect(preview.headers.get('content-type')).toBe('image/png'); expect(Buffer.from(await preview.arrayBuffer())).toEqual(png);
-    const first = app.runtime.submit({prompt:'Inspect these',attachments:[image.id,notes.id,image.id]});
+    const first = app.runtime.submit({prompt:'Inspect these',attachments:[image.id,notes.id,image.id,...documents.map(file=>file.id)]});
     await wait(()=>first.status==='completed');
     expectImage(inputs[0]); expect(inputs[0].some(p=>p.text?.includes('Attachment-specific evidence.'))).toBe(true);
-    expect(first.attachments).toEqual([image.id,notes.id]); expect(app.runtime.conversation(first).messages[0].attachments).toEqual(first.attachments);
+    expect(inputs[0].filter(p=>p.text?.includes('Apples'))).toHaveLength(3);
+    expect(first.attachments).toEqual([image.id,notes.id,...documents.map(file=>file.id)]); expect(app.runtime.conversation(first).messages[0].attachments).toEqual(first.attachments);
     const follow = app.runtime.submit({conversationId:first.conversationId,prompt:'What about that image?'});
     await wait(()=>follow.status==='completed'); expectImage(inputs[1]);
+    expect(inputs[1].filter(p=>p.text?.includes('Apples'))).toHaveLength(3);
     const separate = app.runtime.submit({prompt:'Separate conversation'});
     await wait(()=>separate.status==='completed'); expect(JSON.stringify(inputs[2])).not.toContain(png.toString('base64'));
     const second = {id:crypto.randomUUID(),customization:{...defaults,name:'Second'}};
@@ -76,7 +80,7 @@ for (const type of ['codex','claude','openai']) test(`${type} receives attachmen
     expect(app.runtime.state.jobs.length).toBe(count);
     expect((await request('/api/jobs','POST',{prompt:'Invalid',attachments:['missing']})).status).toBe(400);
   } finally {await app.close();rmSync(directory,{recursive:true,force:true});}
-});
+},20_000);
 
 test('image picker and paste show removable previews; image-only sends persist in chat',async()=>{
   const directory = mkdtempSync(join(tmpdir(),'odwyn-attachment-ui-')), inputs = []; let app;

@@ -64,6 +64,12 @@ test('agent looks preview, save, survive reload and cancel without changing iden
     for(const width of [320,390,768]) {
       await page.setViewportSize({width,height:844});
       expect(await page.locator('#customize-dialog').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+      if(width<=760){
+        await page.locator('[data-custom-step="3"]').click();
+        expect(await page.locator('#customize-form .profile-footer').evaluate(node=>Math.abs(node.getBoundingClientRect().bottom-innerHeight))).toBeLessThanOrEqual(1);
+        if(width===390)await page.screenshot({path:join(artifacts,'agent-provider-mobile.png'),animations:'disabled'});
+        await page.locator('[data-custom-step="0"]').click();
+      }
       await page.locator('[data-avatar-preset=tide]').click();
       expect(await page.locator('input[name=shape][value=pebble]').isChecked()).toBe(true);
       if(width===390) await page.screenshot({path:join(artifacts,'agent-appearance-mobile.png'),animations:'disabled'});

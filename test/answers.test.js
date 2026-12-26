@@ -166,13 +166,21 @@ test('assistant cards cover shopping outcomes, preserve fallback content, and fi
     }, block(products))).toEqual([0, 3]);
     const command = "printf '<script>unsafe</script>'\n# preserve line breaks";
     expect(await page.evaluate(async command => {
-      const { renderChat } = await import('/views.js');
+      const { renderChat, patchChatNode } = await import('/views.js');
       const { defaults } = await import('/profile.js');
       const job = { id:'terminal', conversationId:'terminal-chat', status:'waiting', events:[], files:[], pending:{id:'approval',type:'terminal',title:'Run terminal command?',detail:'Check terminal',target:'/workspace',preview:command} };
-      document.querySelector('#view').innerHTML = renderChat({customization:defaults,agents:[],jobs:[job],runtime:{activeJobId:job.id},conversations:[{id:'terminal-chat',createdAt:new Date().toISOString(),messages:[]}]},'terminal-chat');
+      const state={customization:defaults,agents:[],jobs:[job],runtime:{activeJobId:job.id},conversations:[{id:'terminal-chat',createdAt:new Date().toISOString(),messages:[]}]};
+      const view=document.querySelector('#view');
+      view.innerHTML=renderChat(state,'terminal-chat');
+      const allow=view.querySelector('[data-decision=allow]');
+      allow.focus();
+      job.pending.detail='Updated terminal approval';
+      const template=document.createElement('template');
+      template.innerHTML=renderChat(state,'terminal-chat');
+      patchChatNode(view.firstElementChild,template.content.firstElementChild);
       const code = document.querySelector('.approval-preview code');
-      return [code.textContent, getComputedStyle(code).whiteSpace, document.querySelectorAll('.approval-card script').length, [...document.querySelectorAll('.approval-card [data-decision]')].map(button=>button.dataset.decision)];
-    }, command)).toEqual([command, 'pre-wrap', 0, ['allow','deny','allow-run']]);
+      return [code.textContent, getComputedStyle(code).whiteSpace, document.querySelectorAll('.approval-card script').length, [...document.querySelectorAll('.approval-card [data-decision]')].map(button=>button.dataset.decision),view.querySelector('.approval-card p').textContent,document.activeElement===allow];
+    }, command)).toEqual([command, 'pre-wrap', 0, ['allow','deny','allow-run'], 'Updated terminal approval', true]);
     expect(await page.evaluate(async () => {
       const { insertMessages } = await import('/views.js');
       const { defaults } = await import('/profile.js');

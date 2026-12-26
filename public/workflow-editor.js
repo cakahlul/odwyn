@@ -18,7 +18,7 @@ const slug=name=>{const value=name.toLowerCase().replace(/[^a-z0-9]+/g,'-').repl
 const WIDTH=200,HEIGHT=112;
 
 export function createWorkflowEditor(getState,refresh,onRun) {
-  document.body.insertAdjacentHTML('beforeend',`<dialog id="workflow-editor" class="modal workflow-canvas-modal" aria-labelledby="workflow-editor-title"><h2 id="workflow-editor-title" class="sr-only">Create workflow</h2><form id="workflow-form" novalidate><header class="workflow-editor-bar"><span class="workflow-editor-mark" aria-hidden="true">${icon('workflow')}</span><div class="workflow-editor-identity"><label class="sr-only" for="workflow-name">Workflow name</label><input id="workflow-name" data-wf-field="workflow.name" required maxlength="80" placeholder="Name your workflow"><label class="workflow-command"><span>/</span><input aria-label="Workflow command" data-wf-field="workflow.command" required pattern="[a-z][a-z0-9_-]{0,59}" placeholder="command"></label></div><div class="workflow-editor-actions"><button type="button" class="secondary-button" data-wf-add>+ Add step</button><button type="button" class="icon-button" data-wf-settings aria-label="Workflow settings" title="Workflow settings">${icon('settings')}</button><button class="primary-button" type="submit">Save</button><button type="button" class="secondary-button" data-wf-save-run>${icon('play')}<span>Run</span></button><button type="button" class="icon-button" data-wf-close aria-label="Close workflow editor">${icon('close')}</button></div></header><div class="workflow-workspace"><section class="workflow-canvas" aria-label="Workflow canvas"><div id="workflow-viewport" tabindex="0" aria-label="Pan workflow canvas"><div id="workflow-world"><div id="workflow-plane"><svg id="workflow-edges" aria-label="Workflow connections"></svg><div id="workflow-steps"></div></div></div></div><div class="workflow-canvas-controls" role="group" aria-label="Canvas controls"><button type="button" class="icon-button" data-wf-zoom="out" aria-label="Zoom out">−</button><output id="workflow-zoom">100%</output><button type="button" class="icon-button" data-wf-zoom="in" aria-label="Zoom in">+</button><button type="button" class="secondary-button" data-wf-fit>Fit</button><button type="button" class="secondary-button" data-wf-arrange>Arrange</button></div><div id="workflow-link-controls" class="workflow-link-controls" hidden><span>Connection selected</span><button type="button" class="secondary-button" data-wf-unlink>Delete connection</button></div></section><aside id="workflow-panel" class="workflow-panel" aria-label="Workflow configuration" hidden><div class="workflow-panel-heading"><h3 id="workflow-panel-title"></h3><button type="button" class="icon-button" data-wf-panel-close aria-label="Back to canvas">${icon('close')}</button></div><div id="workflow-palette" hidden><label class="sr-only" for="workflow-block-search">Search steps</label><input id="workflow-block-search" type="search" placeholder="Search steps…"><div id="workflow-blocks"></div></div><section id="workflow-step-editor" aria-label="Selected step" hidden></section><section id="workflow-settings" hidden></section></aside></div><footer class="workflow-editor-footer"><span id="workflow-canvas-hint">Drag nodes to move · Connect output to input · Click a node to configure</span><small id="workflow-error" role="status"></small></footer></form></dialog>`);
+  document.body.insertAdjacentHTML('beforeend',`<dialog id="workflow-editor" class="modal workflow-canvas-modal" aria-labelledby="workflow-editor-title"><h2 id="workflow-editor-title" class="sr-only">Create workflow</h2><form id="workflow-form" novalidate><header class="workflow-editor-bar"><span class="workflow-editor-mark" aria-hidden="true">${icon('workflow')}</span><div class="workflow-editor-identity"><label class="sr-only" for="workflow-name">Workflow name</label><input id="workflow-name" data-wf-field="workflow.name" required maxlength="80" placeholder="Name your workflow"><label class="workflow-command"><span>/</span><input aria-label="Workflow command" data-wf-field="workflow.command" required pattern="[a-z][a-z0-9_-]{0,59}" placeholder="command"></label></div><div class="workflow-editor-actions"><button type="button" data-undo aria-label="Undo edit">↶</button><button type="button" data-redo aria-label="Redo edit">↷</button><button type="button" class="secondary-button" data-wf-add>+ Add step</button><button type="button" class="icon-button" data-wf-settings aria-label="Workflow settings" title="Workflow settings">${icon('settings')}</button><button class="primary-button" type="submit">Save</button><button type="button" class="secondary-button" data-wf-save-run aria-label="Save and run">${icon('play')}<span>Run</span></button><button type="button" class="icon-button" data-wf-close aria-label="Close workflow editor">${icon('close')}</button></div></header><div class="workflow-workspace"><section class="workflow-canvas" aria-label="Workflow canvas"><div id="workflow-viewport" tabindex="0" aria-label="Pan workflow canvas"><div id="workflow-world"><div id="workflow-plane"><svg id="workflow-edges" aria-label="Workflow connections"></svg><div id="workflow-steps"></div></div></div></div><div class="workflow-canvas-controls" role="group" aria-label="Canvas controls"><button type="button" class="icon-button" data-wf-zoom="out" aria-label="Zoom out">−</button><output id="workflow-zoom">100%</output><button type="button" class="icon-button" data-wf-zoom="in" aria-label="Zoom in">+</button><button type="button" class="secondary-button" data-wf-fit>Fit</button><button type="button" class="secondary-button" data-wf-arrange>Arrange</button></div><div id="workflow-link-controls" class="workflow-link-controls" hidden><span>Connection selected</span><button type="button" class="secondary-button" data-wf-unlink>Delete connection</button></div></section><aside id="workflow-panel" class="workflow-panel" aria-label="Workflow configuration" hidden><div class="workflow-panel-heading"><h3 id="workflow-panel-title"></h3><button type="button" class="icon-button" data-wf-panel-close aria-label="Back to canvas">${icon('close')}</button></div><div id="workflow-palette" hidden><label class="sr-only" for="workflow-block-search">Search steps</label><input id="workflow-block-search" type="search" placeholder="Search steps…"><div id="workflow-blocks"></div></div><section id="workflow-step-editor" aria-label="Selected step" hidden></section><section id="workflow-settings" hidden></section></aside></div><footer class="workflow-editor-footer"><span id="workflow-canvas-hint">Drag nodes to move · Connect output to input · Click a node to configure</span><small id="workflow-error" role="status"></small></footer></form></dialog>`);
   let draft,selected=-1,panel=null,addFrom=null,link=null,selectedLink=null,drag=null,zoom=1,suppressUntil=0,lastField=null,autoCommand=false;
   const viewport=$('#workflow-viewport'),plane=$('#workflow-plane'),editor=$('#workflow-editor');
   const error=problem=>{handleError(problem);};
@@ -100,11 +100,56 @@ export function createWorkflowEditor(getState,refresh,onRun) {
     $('#workflow-step-editor').replaceChildren();$('#workflow-settings').replaceChildren();lastField=null;
     $('#workflow-panel-title').textContent=panel==='palette' ? 'What happens next?':panel==='settings' ? 'Workflow settings':draft.steps[selected]?.name || 'Step';
     if(panel==='node')paintNode();if(panel==='settings')paintSettings();if(panel==='palette')paintPalette();
-    if(wasOpen!==!!panel)fit();else resizeWorld();
+    placeCommand();
+    if(wasOpen!==!!panel && !narrow.matches)fit();else resizeWorld();
   }
   function showPalette(from){sync();addFrom=from || {from:selected>=0 ? draft.steps[selected].id:draft.steps.at(-1)?.id || '$start',port:'next'};panel='palette';$('#workflow-block-search').value='';paintPanel();paintCanvas();$('#workflow-block-search').focus();}
-  function fit(){const size=dimensions();zoom=Math.min(1,Math.max(.2,Math.min((viewport.clientWidth-48)/size.width,(viewport.clientHeight-48)/size.height)));resizeWorld();viewport.scrollLeft=0;viewport.scrollTop=0;}
-  function open(workflow){draft=structuredClone(workflow);draft.inputs ||= [];draft.steps ||= [];selected=-1;panel=null;link=null;selectedLink=null;zoom=1;autoCommand=!draft.id;if(!draft.name)draft.name='Untitled workflow';if(!draft.command)draft.command=uniqueCommand(draft.name);draft.steps.forEach((step,index)=>{if(!step.position || !Number.isFinite(step.position.x) || !Number.isFinite(step.position.y))step.position={x:340+(index%4)*300,y:220+Math.floor(index/4)*240};if(step.next===undefined)step.next=draft.steps[index+1]?.id || null;});draft.start ||= draft.steps[0]?.id || null;$('#workflow-editor-title').textContent=draft.id ? 'Edit workflow':'Create workflow';$('#workflow-name').value=draft.name;editor.querySelector('[data-wf-field="workflow.command"]').value=draft.command;$('#workflow-error').textContent='';paintPanel();paintCanvas();editor.showModal();requestAnimationFrame(fit);}
+  const command=editor.querySelector('.workflow-command');
+  const narrow=matchMedia('(max-width:760px)');
+  function placeCommand(){
+    if(narrow.matches)$('#workflow-panel').insertBefore(command,$('#workflow-palette'));
+    else $('.workflow-editor-identity').append(command);
+    command.hidden=narrow.matches && panel!=='settings';
+  }
+  narrow.addEventListener('change',placeCommand);
+  function fit(overview=false){
+    const points=[source('$start').position,...draft.steps.map(s=>s.position)];
+    if(!draft.steps.length)points.push(narrow.matches?{x:48,y:408}:{x:390,y:220});
+    const w=Math.max(...points.map(p=>p.x))+WIDTH+36,h=Math.max(...points.map(p=>p.y))+HEIGHT+48;
+    zoom=Math.min(1,Math.max(overview ? .2 : .8,Math.min(viewport.clientWidth/w,(viewport.clientHeight-64)/h)));
+    resizeWorld();
+    const center=overview || !narrow.matches ? {x:w/2,y:h/2}:{x:148,y:draft.steps.length?276:350};
+    viewport.scrollLeft=center.x*zoom-viewport.clientWidth/2;
+    viewport.scrollTop=center.y*zoom-(viewport.clientHeight-64)/2;
+  }
+  const undo=[],redo=[];
+  let original;
+  function remember(){
+    const value=JSON.stringify(draft);
+    if(value!==undo.at(-1)){
+      undo.push(value);
+      if(undo.length>40)undo.shift();
+      redo.length=0;
+    }
+  }
+  function travel(from,to){
+    sync();
+    const value=JSON.stringify(draft);
+    while(from.at(-1)===value)from.pop();
+    if(!from.length)return;
+    to.push(value);
+    open(JSON.parse(from.pop()),true);
+  }
+  function canClose(){
+    try{sync();if(JSON.stringify(draft)===original)return true;}catch{}
+    return confirm('Discard unsaved workflow changes?');
+  }
+  editor.addEventListener('cancel',event=>{if(!canClose())event.preventDefault();});
+  editor.addEventListener('input',event=>{if(event.target.matches('[data-wf-field],[data-input-field]'))remember();},true);
+  function open(workflow,restore=false){draft=structuredClone(workflow);draft.inputs ||= [];draft.steps ||= [];selected=-1;panel=null;link=null;selectedLink=null;zoom=1;autoCommand=!draft.id;if(!draft.name)draft.name='Untitled workflow';if(!draft.command)draft.command=uniqueCommand(draft.name);draft.steps.forEach((step,index)=>{if(!step.position || !Number.isFinite(step.position.x) || !Number.isFinite(step.position.y))step.position={x:340+(index%4)*300,y:220+Math.floor(index/4)*240};if(step.next===undefined)step.next=draft.steps[index+1]?.id || null;});draft.start ||= draft.steps[0]?.id || null;$('#workflow-editor-title').textContent=draft.id ? 'Edit workflow':'Create workflow';$('#workflow-name').value=draft.name;editor.querySelector('[data-wf-field="workflow.command"]').value=draft.command;$('#workflow-error').textContent='';paintPanel();paintCanvas();if(!restore){original=JSON.stringify(draft);undo.length=redo.length=0;}
+    if(!editor.open)editor.showModal();
+    requestAnimationFrame(()=>fit());
+  }
   async function save(run=false){
     sync();if(!$('#workflow-name').reportValidity() || !editor.querySelector('[data-wf-field="workflow.command"]').reportValidity())return;
     if(!draft.steps.length){showPalette({from:'$start',port:'next'});throw new Error('Add your first step before saving.');}
@@ -122,7 +167,10 @@ export function createWorkflowEditor(getState,refresh,onRun) {
     const target=event.target.closest('button,[data-wf-edge]');if(!target)return;
     if(target.closest('#workflow-steps') && performance.now()<suppressUntil)return;
     try {
-      if(target.hasAttribute('data-wf-close')){sync();editor.close();}
+      if(target.hasAttribute('data-wf-close')){if(canClose())editor.close();return;}
+      if(target.hasAttribute('data-undo'))return travel(undo,redo);
+      if(target.hasAttribute('data-redo'))return travel(redo,undo);
+      if(target.matches('[data-wf-add-type],[data-wf-input],[data-wf-unlink],[data-wf-start],[data-wf-remove],[data-wf-input-add],[data-wf-input-remove],[data-wf-arrange],[data-wf-json-apply],[data-wf-room-configure]')){sync();remember();}
       if(target.hasAttribute('data-wf-save-run'))void save(true).catch(error);
       if(target.hasAttribute('data-wf-settings')){sync();panel='settings';selected=-1;paintPanel();paintCanvas();}
       if(target.hasAttribute('data-wf-panel-close')){sync();panel=null;paintPanel();paintCanvas();}
@@ -130,7 +178,9 @@ export function createWorkflowEditor(getState,refresh,onRun) {
       if(target.hasAttribute('data-wf-add-after'))showPalette({from:target.dataset.wfAddAfter,port:target.dataset.port || 'next'});
       if(target.dataset.wfAddType){
         sync();const type=target.dataset.wfAddType,previous=source(addFrom.from);let id=`${type}-${draft.steps.length+1}`;while(draft.steps.some(s=>s.id===id))id+='-new';
-        const next=previous[addFrom.port] || null,step={id,name:blocks[type].label,type,prompt:type==='output' && addFrom.from!=='$start' ? `{{steps.${addFrom.from}}}`:'',skills:[],tools:['browser','search','ask'],next,position:addFrom.point || {x:previous.position.x+300,y:previous.position.y+(addFrom.port==='otherwise' ? 200:0)}};
+        const next=previous[addFrom.port] || null,step={id,name:blocks[type].label,type,prompt:type==='output' && addFrom.from!=='$start' ? `{{steps.${addFrom.from}}}`:'',skills:[],tools:['browser','search','ask'],next,position:addFrom.point || (narrow.matches && !draft.steps.length
+          ? {x:previous.position.x,y:previous.position.y+188}
+          : {x:previous.position.x+300,y:previous.position.y+(addFrom.port==='otherwise' ? 200:0)})};
         if(type==='browser')step.action={action:'navigate',url:'',reason:'Open a website'};
         if(type==='terminal')step.action={command:'',reason:'Run workflow command',timeoutMs:30000};
         if(type==='condition')Object.assign(step,{value:'',compare:'',operator:'equals',otherwise:null});
@@ -147,14 +197,30 @@ export function createWorkflowEditor(getState,refresh,onRun) {
       if(target.hasAttribute('data-wf-insert')){const input=lastField?.isConnected ? lastField:$('#workflow-step-editor [data-wf-field="step.prompt"], #workflow-step-editor [data-wf-field="action.url"], #workflow-step-editor [data-wf-field="action.command"], #workflow-step-editor [data-wf-field="step.value"]');if(input){input.focus();input.setRangeText(target.dataset.wfInsert,input.selectionStart ?? input.value.length,input.selectionEnd ?? input.value.length,'end');input.dispatchEvent(new Event('input',{bubbles:true}));}}
       if(target.hasAttribute('data-wf-input-add')){sync();let name=`input-${draft.inputs.length+1}`;while(draft.inputs.some(i=>i.name===name))name+='-new';draft.inputs.push({name,label:'',required:true});paintSettings();}
       if(target.hasAttribute('data-wf-input-remove')){sync();draft.inputs.splice(Number(target.dataset.wfInputRemove),1);paintSettings();}
-      if(target.hasAttribute('data-wf-json-apply')){const next=JSON.parse($('#workflow-json').value);if(!Array.isArray(next.steps) || !Array.isArray(next.inputs))throw new Error('Definition needs steps and inputs arrays.');const id=draft.id;editor.close();open({...next,id});}
-      if(target.hasAttribute('data-wf-fit'))fit();
+      if(target.hasAttribute('data-wf-json-apply')){const next=JSON.parse($('#workflow-json').value);if(!Array.isArray(next.steps) || !Array.isArray(next.inputs))throw new Error('Definition needs steps and inputs arrays.');const id=draft.id;open({...next,id},true);}
+      if(target.hasAttribute('data-wf-fit'))fit(true);
       if(target.dataset.wfZoom){zoom=Math.max(.2,Math.min(2,zoom+(target.dataset.wfZoom==='in' ? .1:-.1)));resizeWorld();}
       if(target.hasAttribute('data-wf-arrange')){sync();draft.steps.forEach((step,index)=>step.position={x:340+(index%4)*300,y:220+Math.floor(index/4)*240});paintCanvas();fit();}
     } catch(problem){error(problem);}
   });
   const canvasPoint=event=>{const bounds=viewport.getBoundingClientRect();return {x:(event.clientX-bounds.left+viewport.scrollLeft)/zoom,y:(event.clientY-bounds.top+viewport.scrollTop)/zoom};};
+  const touches=new Map();
+  let pinch;
+  function gesture(){
+    const [a,b]=touches.values();
+    return {clientX:(a.clientX+b.clientX)/2,clientY:(a.clientY+b.clientY)/2,distance:Math.max(1,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY))};
+  }
   viewport.addEventListener('pointerdown',event=>{
+    if(event.pointerType==='touch'){
+      touches.set(event.pointerId,event);
+      if(touches.size>=2){
+        const center=gesture();
+        pinch={...canvasPoint(center),scale:zoom/center.distance};
+        drag=link=null;
+        for(const id of touches.keys())viewport.setPointerCapture(id);
+        return;
+      }
+    }
     if(event.button!==0)return;
     const port=event.target.closest('[data-wf-output]'),node=event.target.closest('[data-node]');
     if(event.target.closest('[data-wf-input],[data-wf-add-after],[data-wf-edge]'))return;
@@ -164,10 +230,23 @@ export function createWorkflowEditor(getState,refresh,onRun) {
     else if(!event.target.closest('button'))drag={kind:'pan',x:event.clientX,y:event.clientY,left:viewport.scrollLeft,top:viewport.scrollTop};
   });
   viewport.addEventListener('pointermove',event=>{
-    if(!drag)return;const dx=event.clientX-drag.x,dy=event.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>4)drag.moved=true;if(drag.moved && !viewport.hasPointerCapture(event.pointerId))viewport.setPointerCapture(event.pointerId);
+    if(touches.has(event.pointerId))touches.set(event.pointerId,event);
+    if(pinch && touches.size>=2){
+      const center=gesture(),rect=viewport.getBoundingClientRect();
+      zoom=Math.max(.2,Math.min(2,pinch.scale*center.distance));
+      resizeWorld();
+      viewport.scrollLeft=pinch.x*zoom-center.clientX+rect.left;
+      viewport.scrollTop=pinch.y*zoom-center.clientY+rect.top;
+      return;
+    }
+    if(!drag)return;const dx=event.clientX-drag.x,dy=event.clientY-drag.y;if(!drag.moved && Math.abs(dx)+Math.abs(dy)>4){if(drag.kind!=='pan')remember();drag.moved=true;}if(drag.moved && !viewport.hasPointerCapture(event.pointerId))viewport.setPointerCapture(event.pointerId);
     if(drag.kind==='node' && drag.moved){const point={x:Math.max(0,Math.min(10000,drag.position.x+dx/zoom)),y:Math.max(0,Math.min(10000,drag.position.y+dy/zoom))};draft.steps[drag.index].position=point;drag.node.style.left=`${point.x}px`;drag.node.style.top=`${point.y}px`;resizeWorld();paintEdges();}
     if(drag.kind==='wire' && drag.moved){link.point=canvasPoint(event);paintEdges();}
     if(drag.kind==='pan'){viewport.scrollLeft=drag.left-dx;viewport.scrollTop=drag.top-dy;}
+  });
+  for(const type of ['pointerup','pointercancel','pointerleave'])viewport.addEventListener(type,event=>{
+    touches.delete(event.pointerId);
+    if(touches.size<2)pinch=null;
   });
   viewport.addEventListener('pointerup',event=>{
     if(!drag)return;const current=drag;drag=null;if(viewport.hasPointerCapture(event.pointerId))viewport.releasePointerCapture(event.pointerId);if(!current.moved)return;suppressUntil=performance.now()+200;
@@ -178,8 +257,8 @@ export function createWorkflowEditor(getState,refresh,onRun) {
   editor.addEventListener('keydown',event=>{
     if(event.key==='Escape' && link){event.preventDefault();link=null;drag=null;paintEdges();return;}
     if(event.target.matches('[data-wf-edge]') && ['Enter',' '].includes(event.key)){event.preventDefault();event.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}
-    if(event.target.matches('[data-wf-edge]') && ['Delete','Backspace'].includes(event.key)){event.preventDefault();setTarget(event.target.dataset.wfEdge,event.target.dataset.port,null);selectedLink=null;paintCanvas();}
-    if(event.target.matches('[data-wf-select]') && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();const index=Number(event.target.dataset.wfSelect),point=position(index);point.x=Math.max(0,Math.min(10000,point.x+(event.key==='ArrowRight' ? 20:event.key==='ArrowLeft' ? -20:0)));point.y=Math.max(0,Math.min(10000,point.y+(event.key==='ArrowDown' ? 20:event.key==='ArrowUp' ? -20:0)));paintCanvas();editor.querySelector(`[data-wf-select="${index}"]`).focus();}
+    if(event.target.matches('[data-wf-edge]') && ['Delete','Backspace'].includes(event.key)){event.preventDefault();sync();remember();setTarget(event.target.dataset.wfEdge,event.target.dataset.port,null);selectedLink=null;paintCanvas();}
+    if(event.target.matches('[data-wf-select]') && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();sync();remember();const index=Number(event.target.dataset.wfSelect),point=position(index);point.x=Math.max(0,Math.min(10000,point.x+(event.key==='ArrowRight' ? 20:event.key==='ArrowLeft' ? -20:0)));point.y=Math.max(0,Math.min(10000,point.y+(event.key==='ArrowDown' ? 20:event.key==='ArrowUp' ? -20:0)));paintCanvas();editor.querySelector(`[data-wf-select="${index}"]`).focus();}
   });
   new ResizeObserver(()=>{if(editor.open)resizeWorld();}).observe(viewport);
   return {open};

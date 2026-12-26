@@ -121,7 +121,9 @@ test('conversation rooms create, discuss, target agents, stop, edit, and survive
     expect(readFileSync(await downloaded.path(),'utf8')).toBe('City,Days\nKyoto,2\n');
     await page.locator('#view').evaluate(node=>node.scrollTo({top:0,behavior:'instant'}));
     await page.screenshot({path:join(artifacts,'room-conversation.png'),fullPage:true});
-    expect(second.calls.find(c=>c.method==='thread/start').params.developerInstructions).toContain('Pip suggests Kyoto.');
+    const turn=second.calls.find(c=>c.method==='turn/start').params;
+    const initial=second.calls.find(c=>c.method==='thread/start').params.developerInstructions;
+    expect(initial+turn.input.map(item=>item.text||'').join('')).toContain('Pip suggests Kyoto.');
     await app.runtime.drain();
     const automatic = app.runtime.state.jobs.slice(0,2);
     expect(automatic.every(j=>j.roomCycle===2)).toBe(true);
@@ -231,7 +233,8 @@ test('conversation rooms create, discuss, target agents, stop, edit, and survive
     if(!await page.locator('#search-dialog').evaluate(node=>node.open)) await chatAction(page,'#menu-button');
     expect(await page.locator('#room-list [data-conversation]').count()).toBe(0);
     expect(app.runtime.state.agents).toHaveLength(3);
-    await page.reload(); await page.getByRole('heading',{name:/^Message /,level:1}).waitFor();
+    await page.reload();await page.locator('#search-dialog[open]').waitFor();
+    expect(new URL(page.url()).hash).toMatch(/^#conversations(?:\/|$)/);
     expect(await page.locator('#history [data-conversation],#room-list [data-conversation]').count()).toBe(0);
     expect(errors).toEqual([]);
   } finally {await browser.close(); await server.stop(); await app.close(); rmSync(directory,{recursive:true,force:true});}

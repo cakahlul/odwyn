@@ -23,7 +23,7 @@ test('tutorials guide first visits, replay, persist, hide, reset and fit mobile'
   await page.locator('#main-tutorial').click();await card.waitFor();await skip();
   await chatAction(page,'#settings-open');await card.waitFor();await skip();
   await page.locator('[data-settings-section=tutorials]').click();await card.waitFor();await skip();
-  await page.locator('#tutorial-hide').check();await page.reload();await page.locator('#view h1').first().waitFor();await expectHidden();
+  await page.locator('#tutorial-hide').check();await page.reload();await page.locator('#settings-dialog[open]').waitFor();await page.getByRole('button',{name:'Close settings',exact:true}).click();await page.locator('#view h1').first().waitFor();await expectHidden();
   await chatAction(page,'#agents-open');await page.locator('#agents-dialog[open]').waitFor();await expectHidden();
   await page.locator('#agents-dialog .tutorial-replay').click();await card.waitFor();await skip();await page.getByRole('button',{name:'Close agents',exact:true}).click();
   await chatAction(page,'#settings-open');await page.locator('[data-settings-section=tutorials]').click();expect(await page.locator('#tutorial-hide').isChecked()).toBe(true);

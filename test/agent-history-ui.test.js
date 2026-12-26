@@ -39,6 +39,7 @@ test('agent history searches only that agent and opens current or latest activit
       await page.screenshot({path:`artifacts/conversation-search-${width}.png`});
     }
     expect(await page.locator('#history [data-conversation]').count()).toBe(2);
+    expect(await page.locator("#history [data-history-period]").count()).toBeGreaterThan(0);
     expect(await page.locator('#agent-history-latest').getAttribute('data-conversation')).toBe(ids.latest);
     await page.locator('#search-input').fill('needle');await page.locator('#search-results [data-conversation]').waitFor();
     expect(await page.locator('#search-results [data-conversation]').count()).toBe(1);

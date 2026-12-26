@@ -1,4 +1,5 @@
 import {workspaceView,summaryFields} from './state-view.js';
+import {createCharacterCreations} from './character-creation.js';
 import {LocalEmbeddings} from './embeddings.js';
 import {openMemory} from './memory.js';
 import {validateTimezone} from './timezone.js';
@@ -25,13 +26,14 @@ import {SSEClientTransport} from '@modelcontextprotocol/sdk/client/sse.js';
 const root = import.meta.dir;
 const headers = {
   'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer',
-  'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+  'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
 };
 
 export function createApp(options = {}) {
   const desktop = options.desktop || createDesktopControl();
   const directory = resolve(options.directory || (process.env.ODWYN_DATA_DIR ?? process.env.SIDEKICK_DATA_DIR) || join(root, 'data'));
+  const characterCreations=createCharacterCreations({directory});
   const user = options.user || (process.env.ODWYN_USER ?? process.env.SIDEKICK_USER);
   const password = options.password || (process.env.ODWYN_PASSWORD ?? process.env.SIDEKICK_PASSWORD);
   if (!user || !password || password.length < 16) throw new Error('Set ODWYN_USER and an ODWYN_PASSWORD of at least 16 characters. Run bun run setup.');
@@ -472,6 +474,12 @@ export function createApp(options = {}) {
           }
           store.state.workspaceSharing[kind]=enabled; runtime.changed(); return response({ok:true});
         }
+        if(pathname==='/api/character-creations'&&req.method==='POST')return response(await characterCreations.create(await json(req,2048)),201);
+        const creationAsset=pathname.match(/^\/api\/character-creations\/([a-f0-9]{32})\/(model\.glb|portrait\.png)$/);
+        if(creationAsset&&req.method==='GET'){
+          const file=characterCreations.asset(creationAsset[1],creationAsset[2]);
+          return file?new Response(Bun.file(file),{headers:{...headers,'content-type':creationAsset[2]==='model.glb'?'model/gltf-binary':'image/png'}}):response({error:'Character asset not found.'},404);
+        }
         if (pathname === '/api/images' && req.method === 'GET') {
           if (req.headers.get('sec-fetch-site') === 'cross-site') return response({ error:'Request origin rejected.' }, 403);
           if (rateLimited('images', 120)) return response({ error:'Too many image requests.' }, 429);
@@ -841,9 +849,9 @@ export function createApp(options = {}) {
         if (pathname.startsWith('/api/')) return response({ error: 'Endpoint not found.' }, 404);
         if (!['GET','HEAD'].includes(req.method)) return response({ error: 'Method not allowed.' }, 405);
         if(pathname==='/diagram.html')return new Response(Bun.file(join(import.meta.dir,'public/diagram.html')),{headers:{...headers,'content-type':'text/html','x-frame-options':'SAMEORIGIN','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; frame-ancestors 'self'; form-action 'none'"}});
-        const characterAsset=pathname.match(/^\/characters\/(moro|nori|tavi)\.(glb|png)$/);
-        if(characterAsset)return new Response(Bun.file(join(root,'public',pathname)),{headers:{...headers,'content-type':characterAsset[2]==='glb'?'model/gltf-binary':'image/png'}});
-        const files = { '/chat.css':'chat.css', '/characters.js':'characters.js', '/characters-ui.js':'characters-ui.js', '/character-renderer.bundle.js':'character-renderer.bundle.js', '/conversation-reports-ui.js':'conversation-reports-ui.js', '/diagrams.js':'diagrams.js', '/diagram-renderer.js':'diagram-renderer.js', '/vendor/mermaid.js':'../node_modules/mermaid/dist/mermaid.min.js', '/curl-import.js':'curl-import.js', '/connections-ui.js':'connections-ui.js', '/audit-ui.js':'audit-ui.js', '/': 'index.html', '/app.js': 'app.js', '/oddy-ui.js':'oddy-ui.js', '/chat-composer.js':'chat-composer.js', '/oddy.css':'oddy.css', '/workspace.css':'workspace.css', '/tutorials.js':'tutorials.js', '/knowledge-ui.js':'knowledge-ui.js', '/workspace-settings.js':'workspace-settings.js', '/workspace-homes.js':'workspace-homes.js', '/ui.js': 'ui.js', '/profile.js': 'profile.js', '/customize.js': 'customize.js', '/views.js': 'views.js', '/room-policy.js':'room-policy.js', '/room-work-ui.js':'room-work-ui.js', '/browser-ui.js': 'browser-ui.js', '/workflows-ui.js':'workflows-ui.js', '/workflow-editor.js':'workflow-editor.js', '/style.css': 'style.css', '/mark.svg': 'mark.svg', '/icons/studio/home.svg':'icons/studio/home.svg', '/icons/studio/conversations.svg':'icons/studio/conversations.svg', '/icons/studio/tools.svg':'icons/studio/tools.svg', '/icons/studio/agents.svg':'icons/studio/agents.svg', '/icons/studio/settings.svg':'icons/studio/settings.svg', '/icons/fluent/home.png':'icons/fluent/home.png', '/icons/fluent/conversations.png':'icons/fluent/conversations.png', '/icons/fluent/tools.png':'icons/fluent/tools.png', '/icons/fluent/agents.png':'icons/fluent/agents.png', '/icons/fluent/settings.png':'icons/fluent/settings.png', '/icons/lucide/panel-left-close.svg':'icons/lucide/panel-left-close.svg', '/icons/lucide/panel-left-open.svg':'icons/lucide/panel-left-open.svg', '/vendor/marked.js': '../node_modules/marked/lib/marked.esm.js' };
+        if(/^\/characters\/(moro|nori|tavi|classic|rabbit|owl)((-low)?\.glb|(-normal)?\.png)$/.test(pathname))
+          return new Response(Bun.file(join(root,'public',pathname)),{headers:{...headers,'content-type':pathname.endsWith('.glb')?'model/gltf-binary':'image/png'}});
+        const files = { '/library.css':'library.css', '/valley.svg':'valley.svg', '/stage.css':'stage.css', '/theme.js':'theme.js', '/theme.css':'theme.css', '/chat.css':'chat.css', '/characters.js':'characters.js', '/characters-ui.js':'characters-ui.js', '/character-renderer.bundle.js':'character-renderer.bundle.js', '/conversation-reports-ui.js':'conversation-reports-ui.js', '/diagrams.js':'diagrams.js', '/diagram-renderer.js':'diagram-renderer.js', '/vendor/mermaid.js':'../node_modules/mermaid/dist/mermaid.min.js', '/curl-import.js':'curl-import.js', '/connections-ui.js':'connections-ui.js', '/audit-ui.js':'audit-ui.js', '/': 'index.html', '/app.js': 'app.js', '/oddy-ui.js':'oddy-ui.js', '/chat-composer.js':'chat-composer.js', '/oddy.css':'oddy.css', '/workspace.css':'workspace.css', '/tutorials.js':'tutorials.js', '/knowledge-ui.js':'knowledge-ui.js', '/workspace-settings.js':'workspace-settings.js', '/workspace-homes.js':'workspace-homes.js', '/ui.js': 'ui.js', '/profile.js': 'profile.js', '/customize.js': 'customize.js', '/views.js': 'views.js', '/room-policy.js':'room-policy.js', '/room-work-ui.js':'room-work-ui.js', '/browser-ui.js': 'browser-ui.js', '/workflows-ui.js':'workflows-ui.js', '/workflow-editor.js':'workflow-editor.js', '/style.css': 'style.css', '/mark.svg': 'mark.svg', '/icons/studio/home.svg':'icons/studio/home.svg', '/icons/studio/conversations.svg':'icons/studio/conversations.svg', '/icons/studio/tools.svg':'icons/studio/tools.svg', '/icons/studio/agents.svg':'icons/studio/agents.svg', '/icons/studio/settings.svg':'icons/studio/settings.svg', '/icons/fluent/home.png':'icons/fluent/home.png', '/icons/fluent/conversations.png':'icons/fluent/conversations.png', '/icons/fluent/tools.png':'icons/fluent/tools.png', '/icons/fluent/agents.png':'icons/fluent/agents.png', '/icons/fluent/settings.png':'icons/fluent/settings.png', '/icons/lucide/panel-left-close.svg':'icons/lucide/panel-left-close.svg', '/icons/lucide/panel-left-open.svg':'icons/lucide/panel-left-open.svg', '/vendor/marked.js': '../node_modules/marked/lib/marked.esm.js' };
         if (!files[pathname]) return response({ error: 'Not found.' }, 404);
         return new Response(Bun.file(join(root, 'public', files[pathname])), { headers });
       } catch (error) { let message='Something went wrong. Try again.';try{message=store.credentials.redact(error.message||message);}catch{}return response({error:message},400); }

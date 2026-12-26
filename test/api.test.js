@@ -285,3 +285,28 @@ test('linked deletion requires the current dependency confirmation and refuses a
   expect(app.runtime.state.conversations).toHaveLength(0);expect(app.runtime.state.jobs).toHaveLength(0);
  }finally{await app.close();rmSync(directory,{recursive:true,force:true});}
 });
+
+test('conversation history pages by latest activity, including completed run events', async () => {
+  const directory=mkdtempSync(join(tmpdir(),'odwyn-activity-'));
+  const app=createApp({directory,user:'owner',password:'history-test-password',origin:'https://assistant.test',
+    codex:Object.assign(new EventEmitter(),{request:async()=>({account:null}),stop(){}}),browser:{close:async()=>{}}});
+  const get=async path=>(await app.fetch(new Request('https://assistant.test'+path,{
+    headers:{authorization:'Basic '+Buffer.from('owner:history-test-password').toString('base64')}
+  }))).json();
+  try{
+    const state=app.runtime.state,agentId=state.agents[0].id;
+    state.conversations=['old','new'].map((id,i)=>({id,agentId,title:id,createdAt:`2025-01-0${i+1}T00:00:00.000Z`,messages:[]}));
+    const job=createJob(state,{conversationId:'old',agentId,prompt:'Resume earlier work'},false);
+    job.createdAt=state.conversations[0].createdAt;
+    job.status='completed';
+    job.events=[{id:'event',label:'Done',at:'2025-01-03T00:00:00.000Z'}];
+    app.runtime.changed();
+    const home=await get('/api/state');
+    expect(home.conversations.map(row=>row.id)).toEqual(['old','new']);
+    const page=await get('/api/conversations?limit=1');
+    expect(page.conversations.map(row=>row.id)).toEqual(['old']);
+    expect(page.conversations[0].activityAt).toBe(job.events[0].at);
+    const next=await get('/api/conversations?limit=1&before='+page.nextCursor);
+    expect(next.conversations.map(row=>row.id)).toEqual(['new']);
+  }finally{await app.close();rmSync(directory,{recursive:true,force:true});}
+});

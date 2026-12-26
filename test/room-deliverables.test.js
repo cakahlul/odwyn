@@ -40,8 +40,12 @@ test('required deliverables retain versions, enforce authors/reviewers and wait 
     expect((await call('odwyn_artifact_write',{artifactId:artifact.id,versionId:original,text:'# Design\nAPI contract v2 with errors'})).success).toBe(true);
     expect(artifact.versions).toHaveLength(2);const version=artifact.versions.at(-1).id;
     expect(artifact.versions[0].reviews[primary].decision).toBe('changes_requested');
+    // A warm provider reuses its thread. Restart the fixture process to exercise real resume.
+    const previousThread=lead.calls.findLast(call=>call.method==='turn/start').params.threadId;
+    lead.child={};
     await call('odwyn_room_next',{agentId:primary,reason:'Review updated contract'});await finish();
     expect(lead.calls.findLast(call=>call.method==='thread/resume')?.params.threadId).toBe(runtime.active.threadId);
+    expect(runtime.active.threadId).toBe(previousThread);
     const updated=await call('odwyn_room_read',{});expect(updated.value.artifacts[0].version).toMatchObject({id:version,text:'# Design\nAPI contract v2 with errors'});
     expect(lead.calls.findLast(call=>call.method==='turn/start').params.input[0].text).toContain(version);
     expect((await call('odwyn_artifact_review',{artifactId:artifact.id,versionId:original,decision:'approve',summary:'Stale'})).success).toBe(false);

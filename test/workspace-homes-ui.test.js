@@ -64,6 +64,7 @@ test('create and switch homes, preserve drafts, link settings, and scope downloa
     expect(await page.evaluate(async fileId=>(await fetch('/api/files/'+fileId)).status,uploaded.id)).toBe(404);
     expect(await page.evaluate(async fileId=>(await fetch('/api/files/'+fileId+location.search)).text(),uploaded.id)).toBe('Research file');
     await chatAction(page,'#settings-open');await page.locator('[data-settings-section=sharing]').click();
+    expect(await page.locator('[data-share-setting=appearance]').locator('..').evaluate(node=>[getComputedStyle(node).display,getComputedStyle(node).gap,node.getBoundingClientRect().height>=44])).toEqual(['flex','8px',true]);
     await page.locator('[data-share-setting=appearance]').check();
     await page.locator('#toast').filter({hasText:'Shared.'}).waitFor();
     await page.locator('[data-share-setting=provider]').check();

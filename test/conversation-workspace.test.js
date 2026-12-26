@@ -24,6 +24,8 @@ test('persistent roster restores drafts, updates previews and keeps menus keyboa
   try {
     const css=await page.request.get(server.url.href+'workspace.css');expect(css.ok()).toBe(true);expect(css.headers()['content-type']).toContain('text/css');
     await page.goto(server.url.href+'#chat/trip');await page.locator('.message-assistant').waitFor();
+    expect((await page.locator('.topbar .breadcrumb').boundingBox()).width).toBeLessThanOrEqual(96);
+    expect(await page.locator('#agent-name').evaluate(node=>{const style=getComputedStyle(node);return [style.borderTopWidth,style.backgroundColor,style.boxShadow];})).toEqual(['0px','rgba(0, 0, 0, 0)','none']);
     expect(await page.locator('#agent-roster .roster-item').count()).toBe(2);
     expect(await page.locator(`#agent-roster [data-agent="${first}"]`).getAttribute('aria-pressed')).toBe('true');
     expect(await page.locator('#agent-workspace').evaluate(node=>node.getBoundingClientRect().left)).toBeGreaterThan(200);
@@ -70,11 +72,12 @@ test('persistent roster restores drafts, updates previews and keeps menus keyboa
           const material=await page.locator(selector).first().evaluate(node=>({image:getComputedStyle(node).backgroundImage,shadow:getComputedStyle(node).boxShadow}));
           expect(material.image).toBe('none');expect(material.shadow).toBe('none');
         }
-        const summary=page.locator('#settings-dialog details>summary').first();
+        const summary=page.locator('#settings-dialog details:visible>summary').first();
         if(await summary.count()) {expect(await summary.evaluate(node=>getComputedStyle(node).listStyleType)).toBe('none');await summary.focus();await page.keyboard.press('Enter');expect(await summary.evaluate(node=>node.parentElement.open)).toBe(true);expect(await summary.evaluate(node=>getComputedStyle(node,'::after').content)).toBe('"−"');}
       }
       if(section==='settings') await page.locator('.settings-scroll').evaluate(node=>node.scrollTop=0);
       await page.screenshot({path:join(artifacts,'conversation-workspace-'+section+'.png'),animations:'disabled'});await page.keyboard.press('Escape');
+      await page.waitForFunction(()=>document.documentElement.dataset.screen==='chat'&&!document.documentElement.dataset.destination);
     }
     state.appearance={...state.appearance,palette:'graphite',motion:'reduced'};app.runtime.changed();
     await page.waitForFunction(()=>document.documentElement.dataset.scheme==='dark');

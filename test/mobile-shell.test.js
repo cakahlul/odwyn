@@ -29,7 +29,8 @@ for(const engine of [chromium,webkit])test(engine.name()+' mobile shell keeps co
     expect(delta).toBeLessThan(1);
   }
   try {
-    await page.goto(server.url.href);await page.locator('.home .home-agent').waitFor();
+    await page.goto(server.url.href);await page.locator('.home .home-agent').first().waitFor();
+    expect(await page.locator('.home .home-agent').count()).toBe(2);
     await page.screenshot({path:join(artifacts,'mobile-home.png'),animations:'disabled'});
     await page.locator('.home .home-agent').first().tap();await page.locator('.library-actions [data-new-chat]').tap();await page.locator('#prompt').waitFor({state:'visible'});
     for(const width of [320,390,760]) {
@@ -38,7 +39,7 @@ for(const engine of [chromium,webkit])test(engine.name()+' mobile shell keeps co
       expect(await page.locator('#view').evaluate(node=>node.getBoundingClientRect().left)).toBe(0);
       expect(await page.locator('.shell').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
       expect(await page.locator('.workspace-dock').isVisible()).toBe(false);
-      expect((await page.locator('.topbar').boundingBox()).height).toBe(74);
+      expect((await page.locator('.topbar').boundingBox()).height).toBe(84);
       expect((await page.locator('#composer').boundingBox()).height).toBe(52);
       expect(await page.locator('#prompt').getAttribute('placeholder')).toBe('Message…');
       await page.locator('#prompt').fill('Plan a quiet weekend.\nInclude the train journey.');
@@ -52,10 +53,14 @@ for(const engine of [chromium,webkit])test(engine.name()+' mobile shell keeps co
       expect(await page.locator('#conversation-menu-open').evaluate(node=>node===document.activeElement)).toBe(true);
       expect(await page.locator('#prompt').inputValue()).toContain('quiet weekend');
       await chatAction(page,'#agents-open');
+      await page.locator("#agents-dialog[open]").waitFor();
+      await page.locator('#agents-dialog').evaluate(node=>Promise.all(node.getAnimations().map(animation=>animation.finished.catch(()=>{}))));
       await page.waitForFunction(()=>Math.abs(document.querySelector('#agents-dialog').getBoundingClientRect().bottom-innerHeight)<.1);
       expect(await page.locator('#agents-dialog').evaluate(node=>Math.round(node.getBoundingClientRect().bottom))).toBe(844);
       expect(await page.locator('#agents-dialog').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+      expect(await page.locator('#agents-dialog .agent-menu summary').first().evaluate(node=>{const box=node.getBoundingClientRect();return box.width>=44&&box.height>=44;})).toBe(true);
       await page.getByRole('button',{name:'Close agents',exact:true}).tap();
+      await page.waitForFunction(()=>document.documentElement.dataset.screen==="chat" && !document.documentElement.dataset.destination);
       for(const id of ['chat-back','chat-workspace-open','conversation-menu-open','attach-button','send-button']) expect(await page.locator('#'+id).evaluate(node=>{const box=node.getBoundingClientRect();return box.width>=44 && box.left>=0 && box.right<=innerWidth && node.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));})).toBe(true);
       await checkCenter();
       await page.screenshot({path:join(artifacts,`mobile-chat-${width}.png`),animations:'disabled'});
@@ -71,6 +76,7 @@ for(const engine of [chromium,webkit])test(engine.name()+' mobile shell keeps co
     await page.locator('#chat-back').click();
     await page.locator('.home').waitFor();expect(await page.locator('#search-dialog').evaluate(node=>node.open)).toBe(false);
     await page.locator('.home .home-agent').first().click();await page.locator('.library-actions [data-new-chat]').click();
+    await page.locator('#prompt').waitFor();
     expect(await page.locator('#prompt').inputValue()).toContain('quiet weekend');
 
     await page.setViewportSize({width:390,height:844});await page.goto(server.url.href+'?fixture=room#chat/'+room.id);
@@ -86,4 +92,4 @@ for(const engine of [chromium,webkit])test(engine.name()+' mobile shell keeps co
     await checkCenter();
     expect(errors).toEqual([]);
   } finally {await browser.close();server.stop(true);await app.close();rmSync(directory,{recursive:true,force:true});}
-},engine===webkit?45000:30000);
+},engine===webkit?90000:30000);

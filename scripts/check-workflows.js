@@ -1,4 +1,4 @@
-import {newPageWithoutTutorials} from '../tests/browser-page.js';
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import { chromium } from 'playwright';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
@@ -27,18 +27,19 @@ const page=await newPageWithoutTutorials(context),errors=[];
 page.on('pageerror',error=>errors.push(error.message));
 try {
   await page.goto(server.url.href);
-  await page.locator('#tools-open').click();
+  await chatAction(page,'#tools-open');
   await page.locator('[data-view="workflows"]').click();
   await page.getByRole('heading',{name:'Workflows',exact:true}).waitFor();
-  await page.locator('#tools-open').click();await page.locator('[data-view=skills]').click();
+  await chatAction(page,'#tools-open');await page.locator('[data-view=skills]').click();
   await page.locator('[data-skill-new]').click();
   await page.locator('#skill-form [name="name"]').fill('Sources');
   await page.locator('#skill-form [name="command"]').fill('sources');
   await page.locator('#skill-form [name="instructions"]').fill('Cite verified sources.');
   await page.locator('#skill-form button[type="submit"], #skill-form .primary-button').click();
   await page.locator('#skill-editor').waitFor({state:'hidden'});
-  await page.locator('#tools-open').click();await page.locator('[data-view=workflows]').click();
+  await chatAction(page,'#tools-open');await page.locator('[data-view=workflows]').click();
   await page.locator('#workflow-import-file').setInputFiles({name:'research.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({name:'Research and report',command:'research',description:'Research a topic, review the draft, then prepare the final report.',inputs:[{name:'topic',label:'Topic',required:true}],start:'research',maxSteps:100,steps:[{id:'research',name:'Research',type:'agent',prompt:'Research {{inputs.topic}}. Cite sources.',tools:['browser','search','ask'],skills:[],next:'review'},{id:'review',name:'Review draft',type:'approval',prompt:'Review the draft below.\n{{steps.research}}',next:'report'},{id:'report',name:'Final report',type:'agent',prompt:'Prepare the final report from {{steps.research}} and {{steps.review.answer}}',tools:[],skills:[],next:null}]}))});
+  await page.locator("#workflow-editor[open]").waitFor();
   const bounds=await page.locator('#workflow-editor').boundingBox();
   assert.ok(bounds.width>=1440*.9 && bounds.height>=960*.9,'Editor should fill the viewport');
   assert.ok(await page.locator('.workflow-edge').count()>=3,'Canvas should show connected steps');
@@ -68,7 +69,7 @@ try {
   await page.locator('#owner-answer').fill('Approved report');
   await page.locator('.answer-form .primary-button').click();
   await page.locator('#messages').getByText('Final: Approved report',{exact:true}).waitFor();
-  await page.locator('#new-chat').click();
+  await chatAction(page,'#new-chat');
   await page.locator('#prompt').fill('/res');
   await page.locator('[data-workflow-command="/research"]').click();
   assert.equal(await page.locator('#prompt').inputValue(),'/research ');
@@ -80,7 +81,7 @@ try {
   await page.locator('.answer-form .primary-button').click();
   await page.locator('#messages').getByText('Final: Command worked',{exact:true}).waitFor();
   await page.reload();
-  await page.locator('#tools-open').click();
+  await chatAction(page,'#tools-open');
   await page.locator('[data-view="workflows"]').click();
   await page.locator('[data-workflow-history]').first().click();
   await page.locator('#workflow-history').waitFor();
@@ -115,6 +116,11 @@ try {
   await page.mouse.up();
   const after=await agent.boundingBox();
   assert.ok(after.y>before.y+80,'Dragging moves the node');
+  const initialTop=await agent.evaluate(node=>node.parentElement.style.top);
+  await agent.focus();await page.keyboard.press('ArrowDown');
+  assert.notEqual(await agent.evaluate(node=>node.parentElement.style.top),initialTop,'Keyboard moves the node');
+  await page.locator('[data-undo]').click();
+  assert.equal(await agent.evaluate(node=>node.parentElement.style.top),initialTop,'Undo restores keyboard movement');
   await page.waitForTimeout(220);
   await page.locator('[data-wf-add-after="agent-2"]').click();
   await page.locator('[data-wf-add-type="condition"]').click();
@@ -135,6 +141,10 @@ try {
   await page.mouse.move(output.x+output.width/2,output.y+output.height/2);await page.mouse.down();
   await page.mouse.move(input.x+input.width/2,input.y+input.height/2,{steps:8});await page.mouse.up();
   assert.equal(await edge.count(),1,'Dragging between ports creates a connection');
+  await edge.focus();await page.keyboard.press('Delete');
+  assert.equal(await edge.count(),0,'Keyboard deletes a dragged connection');
+  await page.locator('[data-undo]').click();
+  assert.equal(await edge.count(),1,'Undo restores a keyboard-deleted connection');
   await page.screenshot({path:'artifacts/workflow-canvas.png'});
   await page.locator('#workflow-form button[type="submit"]').click();
   await page.locator('#workflow-editor').waitFor({state:'hidden'});
@@ -145,11 +155,18 @@ try {
   assert.ok(saved.steps[1].position.y>300);
   assert.equal(saved.steps[2].otherwise,'output-4');
   assert.equal(saved.steps[2].next,'agent-2');
-  await page.reload();await page.locator('#tools-open').click();await page.locator('[data-view="workflows"]').click();
+  await page.reload();await chatAction(page,'#tools-open');await page.locator('[data-view="workflows"]').click();
   await page.locator(`[data-workflow-edit="${saved.id}"]`).click();
   assert.equal(await page.locator('[data-node="agent-2"]').evaluate(node=>Number.parseFloat(node.style.top)),saved.steps[1].position.y);
   await page.setViewportSize({width:320,height:960});
+  await page.screenshot({path:'artifacts/workflow-canvas-320.png'});
+  for(const button of await page.locator('.workflow-editor-actions button,.workflow-canvas-controls button').all()){
+    const bounds=await button.boundingBox();
+    assert.ok(bounds && bounds.x>=0 && bounds.x+bounds.width<=320 && bounds.height>=44,`Mobile workflow control remains reachable: ${await button.getAttribute('aria-label') || await button.textContent()} ${JSON.stringify(bounds)}`);
+  }
   await page.locator('[data-wf-select="0"]').click();
+  await page.screenshot({path:'artifacts/workflow-inspector-320.png'});
+  assert.equal(await page.locator('#workflow-panel').evaluate(node=>node.scrollWidth<=node.clientWidth),true,'Mobile inspector fits the viewport');
   await page.locator('[data-wf-field="action.url"]').fill('https://example.com');
   await page.locator('#workflow-form button[type="submit"]').click();
   await page.locator('#workflow-editor').waitFor({state:'hidden'});

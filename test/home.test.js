@@ -20,12 +20,21 @@ test('Home prioritizes work across agents, updates live, preserves drafts and re
   app.runtime.state.conversations=[conversation('waiting','Review weekend plans',second),conversation('running','Compare desk prices'),conversation('ready','Trip itinerary'),conversation('recent','A previous conversation')];
   app.runtime.state.conversations[2].messages.push({id:'result',jobId:'ready-job',role:'assistant',text:'The itinerary is ready.',agentId:first,at});
   app.runtime.state.jobs=[{...job('waiting-job','waiting','waiting',second),pending:{id:'question',type:'question',title:'Which dates work for you?',detail:'Choose travel dates.'}},job('running-job','running','running'),job('ready-job','ready','completed')];
+  app.runtime.state.jobs.unshift(job('queued-job','waiting','queued',second));
   app.runtime.changed();
   const browser=await chromium.launch(),page=await newPageWithoutTutorials(browser,{httpCredentials:{username:'owner',password:'test-password-long-enough'},viewport:{width:1440,height:1000}});
   page.setDefaultTimeout(5000);const errors=[];page.on('pageerror',error=>errors.push(error.message));
   const artifacts=join(import.meta.dir,'../artifacts');mkdirSync(artifacts,{recursive:true});
   try {
     await page.goto(server.url.href);await page.locator('.home').waitFor();
+    expect(await page.evaluate(async()=>{
+      const {plainPreview}=await import('/views.js');
+      return plainPreview('## Field guide\n| Stop | Look for |\n| :--- | ---: |\n| Estuary | **Herons** |\n1. [Read more](https://example.invalid)');
+    })).toBe('Field guide Stop Look for Estuary Herons Read more');
+    expect(await page.evaluate(async()=>{
+      const {plainPreview}=await import('/views.js');
+      return plainPreview('```javascript\nconst value = 1;\n```');
+    })).toBe('const value = 1;');
     expect(await page.locator('#page-title').textContent()).toBe('Home');expect(await page.locator('#composer-area').isVisible()).toBe(false);
     expect(await page.locator('.conversation-controls').isVisible()).toBe(false);
     expect(await page.locator(':root').getAttribute('data-navigation')).toBe('sidebar');
@@ -50,11 +59,11 @@ test('Home prioritizes work across agents, updates live, preserves drafts and re
     expect(await page.locator('#prompt').inputValue()).toBe('Keep these details for the trip');expect(page.url()).toContain('#chat/waiting');
     await page.locator('#prompt').fill('');await chatAction(page,'.workspace-dock [data-view=home]');
     await page.locator('.home [data-conversation="ready"]').focus();
-    app.runtime.state.jobs[0].pending.title='What is your budget?';app.runtime.changed();
+    app.runtime.state.jobs.find(item=>item.id==='waiting-job').pending.title='What is your budget?';app.runtime.changed();
     await page.locator('.home').filter({hasText:'What is your budget?'}).waitFor();
     expect(await page.locator('.home [data-conversation="ready"]').evaluate(node=>document.activeElement===node)).toBe(true);
     await page.locator('.home .home-agent').first().focus();
-    app.runtime.state.jobs[0].pending.title='Choose departure time';app.runtime.changed();
+    app.runtime.state.jobs.find(item=>item.id==='waiting-job').pending.title='Choose departure time';app.runtime.changed();
     await page.locator('.home').filter({hasText:'Choose departure time'}).waitFor();
     expect(await page.locator('.home .home-agent').first().evaluate(node=>node===document.activeElement)).toBe(true);
     await page.locator('#view').evaluate(node=>node.scrollTop=0);
@@ -76,7 +85,7 @@ test('Home prioritizes work across agents, updates live, preserves drafts and re
         await page.screenshot({path:join(artifacts,'home-mobile.png')});
       }
     }
-    await page.locator('.home').getByRole('button',{name:'Find a conversation',exact:true}).click();await page.locator('#search-dialog[open]').waitFor();await page.keyboard.press('Escape');
+    await page.locator('.home').getByRole('button',{name:'Find a conversation',exact:true}).click();await page.locator('#search-dialog[open]').getByRole('heading',{name:'Conversations',exact:true}).waitFor();await page.keyboard.press('Escape');
     await page.locator('.home [data-conversation="ready"]').click();await page.locator('.message-assistant').waitFor();
     expect(await page.locator('.message-assistant').textContent()).toContain('The itinerary is ready.');
     await page.reload();await page.locator('.message-assistant').waitFor();expect(await page.locator('.home').count()).toBe(0);
@@ -84,9 +93,9 @@ test('Home prioritizes work across agents, updates live, preserves drafts and re
     await chatAction(page,'#agents-open');await page.locator(`[data-select-agent="${first}"]`).click();await page.locator('#agent-history-latest').click();await page.locator('#composer-area').waitFor();
     expect(await page.locator('.home').count()).toBe(0);
     await chatAction(page,'.workspace-dock [data-view=home]');await page.locator('.home').waitFor();
-    await page.getByRole('button',{name:'Start a conversation',exact:true}).click();await page.locator('.welcome').waitFor();expect(await page.locator('#prompt').isVisible()).toBe(true);
+    await page.locator('.home').getByRole('button',{name:'New chat',exact:true}).click();await page.locator('.welcome').waitFor();expect(await page.locator('#prompt').isVisible()).toBe(true);
     app.runtime.state.jobs=[];app.runtime.state.conversations=[];app.runtime.changed();
-    await page.goto(server.url.href);await page.getByRole('heading',{name:'Conversations'}).waitFor();
+    await page.goto(server.url.href);await page.getByRole('heading',{name:'Home',exact:true}).waitFor();
     expect(await page.locator('.home-section').count()).toBe(0);
     expect(await page.locator('.home .home-agent').first().textContent()).toContain('Connect provider');
     await page.locator('.home .home-agent').first().click();await page.locator('.library-actions [data-new-chat]').click();await page.locator('.welcome').waitFor();
@@ -95,7 +104,7 @@ test('Home prioritizes work across agents, updates live, preserves drafts and re
     await chatAction(page,'.workspace-dock [data-view=home]');await page.locator('.home').waitFor();
     await page.evaluate(()=>localStorage.setItem('odwyn-agent','minimized'));await page.reload();await page.locator('.home').waitFor();
     expect(await page.locator('.workspace-dock [data-view=home]').isDisabled()).toBe(false);
-    await page.getByRole('button',{name:'Start a conversation',exact:true}).click();await page.locator('.welcome').waitFor();
+    await page.locator('.home').getByRole('button',{name:'New chat',exact:true}).click();await page.locator('.welcome').waitFor();
     expect(errors).toEqual([]);
   } finally {await browser.close();await app.close();await server.stop(true);rmSync(directory,{recursive:true,force:true});}
 },25_000);

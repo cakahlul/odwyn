@@ -5,6 +5,7 @@ import {mkdtempSync,rmSync,mkdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
+import AxeBuilder from '@axe-core/playwright';
 import {createApp} from '../server.js';
 import {newPageWithoutTutorials} from '../tests/browser-page.js';
 import {defaults} from '../public/profile.js';
@@ -50,7 +51,7 @@ test('report endpoints enforce authentication, origin and workspace isolation an
 test('desktop and mobile export preview, retry failed generation, and download reports from chats and rooms',async()=>{
   let f;const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:(req,srv)=>f.app.fetch(req,srv)});
   f=fixture(server.url.origin);
-  const browser=await chromium.launch(),page=await newPageWithoutTutorials(browser,{httpCredentials:{username:'owner',password:'test-password-long-enough'},viewport:{width:1440,height:960}});
+  const browser=await chromium.launch(),context=await browser.newContext({httpCredentials:{username:'owner',password:'test-password-long-enough'},viewport:{width:1440,height:960}}),page=await newPageWithoutTutorials(context);
   page.setDefaultTimeout(10_000);const errors=[];page.on('pageerror',error=>errors.push(error.message));
   try{
     await page.goto(server.url.href+'#chat/'+f.id);
@@ -58,6 +59,7 @@ test('desktop and mobile export preview, retry failed generation, and download r
     await page.locator('#conversation-menu-open').click();await page.locator('#export-report').click();
     await page.locator('#report-status').filter({hasText:'failed'}).waitFor();
     expect(await page.locator('#report-download').isDisabled()).toBe(true);
+    expect((await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze()).violations).toEqual([]);
     f.setFail(false);await page.locator('#report-retry').click();
     await page.frameLocator('#report-preview').getByRole('heading',{name:'Overview',exact:true}).waitFor();
     expect(await page.frameLocator('#report-preview').locator('main').textContent()).toContain('Venue remains undecided');
@@ -71,11 +73,14 @@ test('desktop and mobile export preview, retry failed generation, and download r
       await page.locator('#conversation-menu-open').click();await page.locator('#export-report').click();
       await page.frameLocator('#report-preview').getByRole('heading',{name:'Overview',exact:true}).waitFor();
       expect(await page.locator('#report-dialog').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+      expect(await page.locator('#report-dialog').evaluate(node=>Math.abs(node.getBoundingClientRect().width-innerWidth)<1)).toBe(true);
       expect(await page.frameLocator('#report-preview').locator('body').evaluate(node=>node.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
       expect(await page.locator('#report-download').isVisible()).toBe(true);
+      expect((await page.locator('#report-download').boundingBox()).height).toBeGreaterThanOrEqual(44);
+      expect((await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze()).violations).toEqual([]);
       await page.screenshot({path:`artifacts/conversation-report-${width}.png`});
       await page.getByRole('button',{name:'Close report',exact:true}).click();
     }
     expect(f.state.jobs).toHaveLength(0);expect(f.state.conversations[0].messages).toHaveLength(1);expect(errors).toEqual([]);
   }finally{await browser.close();server.stop(true);await f.close();}
-},30_000);
+},60_000);

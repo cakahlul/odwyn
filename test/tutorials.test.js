@@ -28,22 +28,24 @@ test('tutorial navigation, dismissal, replay, reset, storage failures and worksp
  globalThis.window={addEventListener(){}};globalThis.innerWidth=320;globalThis.innerHeight=600;
  globalThis.localStorage={getItem:key=>storage.get(key)||null,setItem:(key,value)=>{if(writesBlocked)throw Error('Blocked');storage.set(key,value);}};
  globalThis.MutationObserver=class{observe(){}};globalThis.requestAnimationFrame=callback=>{frames.push(callback);return frames.length;};
- mock.module('../public/ui.js',()=>({$:selector=>document.querySelector(selector),storageKey:key=>key+':test-workspace'}));
+ const writes=[];
+ mock.module('../public/ui.js',()=>({api:async(path,value,method)=>{if(method==='PUT')writes.push(structuredClone(value));return {};},$:selector=>document.querySelector(selector),storageKey:key=>key+':test-workspace'}));
  const flush=()=>{while(frames.length)frames.shift()();},click=id=>nodes.get('#'+id).onclick();
  try{
   const {setupTutorials}=await import('../public/tutorials.js');
-  let visit=setupTutorials();visit('home');flush();
+  let visit=setupTutorials();visit('home');await Bun.sleep(0);flush();
   expect(nodes.get('#main-tutorial').textContent).toBe('?');
   expect(nodes.get('#tutorial-progress').textContent).toBe('Home · 1 / 2');expect(nodes.get('#tutorial-back').disabled).toBe(true);
   click('tutorial-next');expect(nodes.get('#tutorial-progress').textContent).toBe('Home · 2 / 2');expect(nodes.get('#tutorial-next').textContent).toBe('Finish');
   click('tutorial-back');expect(nodes.get('#tutorial-progress').textContent).toBe('Home · 1 / 2');
   events.keydown({key:'Escape',preventDefault(){},stopImmediatePropagation(){}});
   expect(JSON.parse(storage.get('odwyn-tutorials:test-workspace')).seen).toEqual(['home']);
-  visit=setupTutorials();visit('home');flush();expect(nodes.get('#tutorial-progress').textContent).toBe('');
+  expect(writes.at(-1)).toEqual({hidden:false,seen:['home']});
+  visit=setupTutorials();visit('home');await Bun.sleep(0);flush();expect(nodes.get('#tutorial-progress').textContent).toBe('');
   click('main-tutorial');expect(nodes.get('#tutorial-progress').textContent).toBe('Home · 1 / 2');click('tutorial-skip');
   nodes.get('#tutorial-hide').onchange({target:{checked:true}});click('tutorial-reset');
   expect(JSON.parse(storage.get('odwyn-tutorials:test-workspace'))).toEqual({hidden:true,seen:[]});
-  visit=setupTutorials();visit('home');flush();expect(nodes.get('#tutorial-hide').checked).toBe(true);expect(nodes.get('#tutorial-progress').textContent).toBe('');
+  visit=setupTutorials();visit('home');await Bun.sleep(0);flush();expect(nodes.get('#tutorial-hide').checked).toBe(true);expect(nodes.get('#tutorial-progress').textContent).toBe('');
   click('main-tutorial');expect(nodes.get('#tutorial-progress').textContent).toBe('Home · 1 / 2');click('tutorial-skip');
   nodes.get('#tutorial-hide').onchange({target:{checked:false}});click('tutorial-reset');
   writesBlocked=true;click('tutorial-reset');expect(nodes.get('#tutorial-settings-status').textContent).toContain('could not be saved');

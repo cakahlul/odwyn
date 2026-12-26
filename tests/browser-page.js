@@ -11,6 +11,7 @@ export async function newPageWithoutTutorials(browserOrContext, options) {
 
 // Use the workspace sheet or chat preferences when a control is tucked away.
 export async function chatAction(page,selector){
+ if(["#agents-open","#settings-open","#tools-open"].includes(selector))await page.locator(selector+":visible, #chat-workspace-open:visible").first().waitFor();
  let target=page.locator(selector);
  if(!await target.isVisible()){
   if(selector==='#menu-button')target=page.locator('#search-open');

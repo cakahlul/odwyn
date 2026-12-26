@@ -17,35 +17,71 @@ export function conversationHistory(state, agentId = null, query = '') {
   return recentConversations(state).filter(c => (!agentId || c.kind !== 'room' && c.agentId === agentId) && (!term || c.title.toLowerCase().includes(term) || c.searchMatch===term || c.preview?.toLowerCase().includes(term) || c.messages.some(m=>m.text?.toLowerCase().includes(term))));
 }
 
+export function plainPreview(text='') {
+  return String(text ?? '').slice(0,600)
+    .replace(/^\s*(?:```|~~~)[^\n]*$/gm,'')
+    .replace(/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/gm,'')
+    .replace(/!?\[([^\]]+)\]\([^)]+\)/g,'$1')
+    .replace(/^\s*(?:#{1,6}|>|[-*+]|\d+[.)])\s+/gm,'')
+    .replace(/\*\*|__|~~|`+|\*([^*\n]+)\*/g,'$1')
+    .replace(/\|/g,' ')
+    .replace(/\s+/g,' ').trim().slice(0,140);
+}
+
 export function renderAgentRoster(state, selectedId = null) {
   const conversations = recentConversations(state);
   return state.agents.map(agent => {
     const profile = {...defaults,...agent.customization};
     const conversation = conversations.find(c=>c.kind !== 'room' && c.agentId === agent.id);
-    const job = state.jobs.find(j=>j.agentId === agent.id && (activeStatuses.includes(j.status) || j.pending));
+    const jobs=state.jobs.filter(j=>j.agentId===agent.id);
+    const job=jobs.find(j=>j.pending || ['waiting','takeover'].includes(j.status)) || jobs.find(j=>activeStatuses.includes(j.status));
     const needs = !!job?.pending || ['waiting','takeover'].includes(job?.status);
-    const status = needs ? 'Needs you' : job ? 'Working' : agent.runtime?.account ? 'Available' : 'Connect provider';
+    const status = needs ? 'Needs you' : job?.status==='queued' ? 'Queued' : job ? 'Working' : agent.runtime?.account ? 'Available' : 'Connect provider';
+    const provider={codex:'Codex',claude:'Claude Code',antigravity:'Antigravity',openai:'OpenAI-compatible API'}[agent.provider?.type];
     const message = conversation?.messages.findLast(m=>m.text?.trim());
-    const preview = job?.pending?.title || (job && job.events?.at(-1)?.detail) || message?.text || conversation?.preview || profile.specialization || 'Start a conversation';
-    return `<button class="home-agent roster-item" data-agent="${esc(agent.id)}" data-status="${needs ? 'waiting' : job ? 'running' : 'idle'}" aria-label="${esc(profile.name)} conversations" title="${esc(profile.name)} conversations" aria-haspopup="dialog" aria-pressed="${agent.id === selectedId}"><span class="roster-avatar">${avatarSvg(profile,'home-agent-avatar')}</span><span class="roster-copy"><span class="roster-title"><strong>${esc(profile.name)}</strong><small class="home-agent-status">${status}</small></span><span class="roster-preview">${esc(preview.slice(0,140))}</span></span></button>`;
+    const preview = job?.pending?.title || (job && job.events?.at(-1)?.detail) || message?.text || conversation?.preview || [provider,profile.specialization].filter(Boolean).join(' · ') || 'Start a conversation';
+    return `<button class="home-agent roster-item" data-agent="${esc(agent.id)}" data-status="${needs ? 'waiting' : job ? 'running' : 'idle'}" title="${esc(profile.name)} conversations" aria-controls="search-dialog" aria-pressed="${agent.id === selectedId}"><span class="roster-avatar" data-agent-portrait="${esc(agent.id)}">${avatarSvg(profile,'home-agent-avatar')}</span><span class="roster-copy"><span class="roster-title"><strong>${esc(profile.name)}</strong><small class="home-agent-status">${status}</small></span><span class="roster-preview">${esc(plainPreview(preview))}</span></span></button>`;
   }).join('');
 }
 
 export function renderHome(state, draft = {}) {
-  const conversations = recentConversations(state).map(conversation=>({...conversation,job:state.jobs.find(job=>job.conversationId===conversation.id)}));
+  const conversations = recentConversations(state).map(conversation=>{
+    const jobs=state.jobs.filter(job=>job.conversationId===conversation.id);
+    const job=jobs.find(item=>item.pending || ['waiting','takeover'].includes(item.status)) ||
+      jobs.find(item=>activeStatuses.includes(item.status)) || jobs[0];
+    return {...conversation,job};
+  });
   const needs = conversations.filter(c=>c.job?.pending || ['waiting','takeover','failed','interrupted'].includes(c.job?.status));
   const working = conversations.filter(c=>activeStatuses.includes(c.job?.status) && !needs.includes(c));
   const results = conversations.filter(c=>c.job?.status==='completed' && (c.lastRole==='assistant' || c.messages.some(m=>m.role==='assistant') || c.job.files?.length)).slice(0,3);
   const featured = new Set([...needs,...working,...results].map(c=>c.id));
   const recent = conversations.filter(c=>!featured.has(c.id)).slice(0,4);
   const agents = renderAgentRoster(state);
+  const available=state.agents.filter(agent=>agent.runtime?.account && !state.jobs.some(job=>job.agentId===agent.id && activeStatuses.includes(job.status))).length;
+  const overview=`${available} available${needs.length ? ` · ${needs.length} ${needs.length===1 ? 'needs' : 'need'} attention` : ''}`;
   const rows = (items,action) => items.map(conversation=> {
     const job = conversation.job, agent = state.agents.find(a=>a.id===(job?.agentId || conversation.agentId));
     const detail = job?.pending?.title || job?.error || (activeStatuses.includes(job?.status) ? job.events?.at(-1)?.detail : '') || (conversation.kind === 'room' ? `${conversation.memberIds.length} agents in this room` : agent?.customization?.name || defaults.name);
-    return `<button class="home-item" data-conversation="${esc(conversation.id)}"><span class="home-item-icon">${icon(conversation.kind === 'room' ? 'chat' : action==='Review' ? 'shield' : action==='Open result' ? 'check' : 'history')}</span><span class="home-item-copy"><strong>${esc(conversation.title)}</strong><small>${esc(detail)}</small><time datetime="${esc(conversation.activityAt)}">${esc(date(conversation.activityAt))}</time></span><span class="home-item-action">${action}</span>${icon('arrow-up-right')}</button>`;
+    return `<button class="home-item" data-conversation="${esc(conversation.id)}"><span class="home-item-icon">${icon(conversation.kind === 'room' ? 'chat' : action==='Review' ? 'shield' : action==='Open result' ? 'check' : 'history')}</span><span class="home-item-copy"><strong>${esc(plainPreview(conversation.title))}</strong><small>${esc(plainPreview(detail))}</small><time datetime="${esc(conversation.activityAt)}">${esc(date(conversation.activityAt))}</time></span><span class="home-item-action">${action}</span>${icon('arrow-up-right')}</button>`;
   }).join('');
   const section = (title,items,action) => items.length ? `<section class="home-section" aria-label="${title}"><div class="home-section-heading"><h2>${title}</h2><span class="section-count" aria-label="${items.length} conversations">${items.length}</span></div>${rows(items,action)}</section>` : '';
-  return `<div class="home"><header class="home-heading"><span class="eyebrow">WORKSPACE</span><h1>Conversations</h1><p>${needs.length ? 'Review what needs you, or start something new.' : working.length ? 'Your agents are working. Check in whenever you need.' : 'Your agents and latest work.'}</p></header><section class="home-team" aria-labelledby="home-team-title"><div class="home-section-heading"><h2 id="home-team-title">Messages</h2><span>Pick up a conversation</span></div><div class="home-agents">${agents}</div></section><div class="home-actions"><button class="primary-button" ${draft.hasDraft && draft.conversationId ? `data-conversation="${esc(draft.conversationId)}"` : 'data-new-chat'}>${draft.hasDraft ? 'Continue your draft' : 'Start a conversation'}${icon('arrow-up-right')}</button><button class="text-button" data-home-search>${icon('search')}Find a conversation</button></div>${section('Needs you',needs,'Review')}${section('In progress',working,'Continue')}${section('Recent results',results,'Open result')}${section('Recent conversations',recent,'Continue')}${!conversations.length ? `<section class="home-first-step"><span>${icon('chat')}</span><div><h2>Begin with what you need.</h2><p>Ask a question, share a file, or describe a task. You can choose an agent when you start.</p></div></section>` : ''}</div>`;
+  return `<div class="home">
+    <header class="home-heading">
+      <div class="home-intro"><h1>Home</h1><p>${esc(overview)}</p></div>
+      <div class="home-actions">
+        <button class="primary-button" ${draft.hasDraft && draft.conversationId ? `data-conversation="${esc(draft.conversationId)}"` : 'data-new-chat'}>${icon('chat')}${draft.hasDraft ? 'Continue your draft' : 'New chat'}</button>
+        <button class="secondary-button" data-home-search aria-label="Find a conversation">${icon('search')}</button>
+      </div>
+    </header>
+    ${section('Needs you',needs,'Review')}${section('In progress',working,'Continue')}
+    <section class="home-team" aria-labelledby="home-team-title">
+      <div class="home-section-heading"><h2 id="home-team-title">Your agents</h2><button class="text-button" data-open-agents>Manage ${icon('arrow-up-right')}</button></div>
+      <div class="home-agents">${agents}</div>
+    </section>
+    ${section('Recent results',results,'Open result')}${section('Recent conversations',recent,'Continue')}
+    <section class="home-shortcuts${conversations.length ? ' desktop-shortcuts' : ''}"><div class="home-section-heading"><h2>Quick access</h2></div>
+      <div class="shortcuts"><button data-shortcut="workflows">${icon('workflow')}Workflows</button><button data-shortcut="knowledge">${icon('knowledge')}Knowledge</button><button data-shortcut="routines">${icon('clock')}Routines</button></div></section>
+  </div>`;
 }
 
 function roomReviewCard(state,room){
@@ -68,7 +104,7 @@ export function renderChat(state, conversationId) {
   const latest = roundJobs.find(j=>j.pendingSend) || roundJobs.find(j=>activeStatuses.includes(j.status) && j.status !== 'queued') || roundJobs.find(j=>j.status === 'queued') || (conversation?.kind === 'room' && roundJobs.find(j=>j.error)) || jobs[0];
   if(!conversation&&conversationId)return '<p class="loading-state" role="status">Loading conversation…</p>';
   if (!conversation) {
-    return `<div class="welcome chat-welcome"><h1>Start a conversation</h1><button type="button" class="text-button" data-open-agent-history>${icon('history')} Agent conversation history</button></div>`;
+    return `<div class="welcome chat-welcome"><button class="welcome-portrait" aria-label="Edit appearance" data-look-open>${avatarSvg(profile)}</button><h1>Message ${esc(profile.name)}</h1><button type="button" class="text-button" data-open-agent-history>${icon('history')} Agent conversation history</button></div>`;
   }
   if(conversation.messagesLoaded===false&&conversation.messageCount)return '<p class="loading-state" role="status">Loading conversation…</p>';
   if (conversation.kind === 'room' && !conversation.messages.length) return '<div class="room-welcome"><span class="eyebrow">Your room</span><h2>Start the conversation</h2><p>Send a message to everyone, or @mention an agent to bring them in.</p></div>'+renderRoomWork(state,conversation);
@@ -123,7 +159,12 @@ export function patchChatNode(current, next) {
   }
   for (const attr of [...current.attributes]) if (!next.hasAttribute(attr.name) && !(current.matches('details') && attr.name === 'open')) current.removeAttribute(attr.name);
   for (const attr of next.attributes) if (!(current.matches('details') && attr.name === 'open') && current.getAttribute(attr.name) !== attr.value) current.setAttribute(attr.name, attr.value);
-  const key = node => node.nodeType === Node.ELEMENT_NODE ? node.dataset.messageId || node.id || node.dataset.request || node.dataset.roomDisclosure || (node.dataset.roomOwner ? `owner:${node.dataset.proposal}` : '') : '';
+  const key = node => {
+    if(node.nodeType!==Node.ELEMENT_NODE)return '';
+    const {messageId,request,decision,roomDisclosure,roomOwner,proposal}=node.dataset;
+    return messageId || node.id || (request && decision ? `${request}:${decision}` : request) ||
+      roomDisclosure || (roomOwner ? `owner:${proposal}` : '');
+  };
   const children = [...current.childNodes], keyed = new Map(children.filter(key).map(node => [key(node), node]));
   let cursor = current.firstChild;
   for (const child of [...next.childNodes]) {
@@ -237,7 +278,7 @@ export function renderRuns(state, filter, scheduled = false) {
 }
 
 export function renderRoutines(state, filter = 'all') {
-  return `<section class="collection"><div class="collection-heading"><h1>Routines</h1><p>Scheduled tasks and recurring checks.</p></div><div class="collection-toolbar"><span>${state.schedules.filter(s => s.enabled).length} active routines</span><button class="primary-button" data-schedule-open>New routine ${icon('clock')}</button></div>${state.schedules.length ? `<div class="routine-list">${state.schedules.map(schedule => `<article class="routine-row"><span class="routine-symbol">${icon('clock')}</span><div><span class="routine-frequency">${schedule.intervalMinutes === 1440 ? 'DAILY' : schedule.intervalMinutes === 10080 ? 'WEEKLY' : schedule.intervalMinutes === 60 ? 'HOURLY' : schedule.intervalMinutes ? `EVERY ${schedule.intervalMinutes} MINUTES` : 'ONE TIME'}</span><h2>${esc(schedule.title || schedule.prompt.slice(0,150))}</h2><p>${schedule.enabled ? `Next: ${esc(date(schedule.nextAt))}` : 'Paused'}${schedule.lastAt ? ` · Last: ${esc(date(schedule.lastAt))}` : ''} · ${({confirm:'Ask me',safe:'Auto-approve safe actions',allow:'Always approve'})[schedule.interactionMode] || 'Ask me'}${schedule.actions?.length > 1 ? ` · ${schedule.actions.length} actions` : ''}</p>${schedule.error ? `<p class="run-error">${esc(schedule.error)}</p>`:''}</div><button class="text-button" data-schedule-edit="${esc(schedule.id)}" aria-label="Edit routine">Edit</button><button class="icon-button" data-schedule-toggle="${esc(schedule.id)}" aria-label="${schedule.enabled ? 'Pause' : 'Enable'} routine">${icon(schedule.enabled ? 'pause' : 'play')}</button><button class="icon-button" data-schedule-delete="${esc(schedule.id)}" aria-label="Delete routine">${icon('trash')}</button></article>`).join('')}</div>` : empty('clock', 'No routines yet', 'A daily KPI check, a weekly shortlist, a reminder to follow up.', 'Create your first routine', 'data-schedule-open')}</section>` + renderRuns(state,filter,true);
+  return `<section class="collection"><div class="collection-heading"><h1>Routines</h1><p>Scheduled tasks and recurring checks.</p></div><div class="collection-toolbar"><span>${state.schedules.filter(s => s.enabled).length} active routines</span><button class="primary-button" data-schedule-open>New routine ${icon('clock')}</button></div>${state.schedules.length ? `<div class="routine-list">${state.schedules.map(schedule => `<article class="routine-row"><span class="routine-symbol">${icon('clock')}</span><div><span class="routine-frequency">${schedule.intervalMinutes === 1440 ? 'DAILY' : schedule.intervalMinutes === 10080 ? 'WEEKLY' : schedule.intervalMinutes === 60 ? 'HOURLY' : schedule.intervalMinutes ? `EVERY ${schedule.intervalMinutes} MINUTES` : 'ONE TIME'}</span><h2>${esc(schedule.title || schedule.prompt.slice(0,150))}</h2><p>${schedule.enabled ? `Next: ${esc(date(schedule.nextAt))}` : 'Paused'}${schedule.lastAt ? ` · Last: ${esc(date(schedule.lastAt))}` : ''} · ${({confirm:'Ask me',safe:'Auto-approve safe actions',allow:'Always approve'})[schedule.interactionMode] || 'Ask me'}${schedule.actions?.length > 1 ? ` · ${schedule.actions.length} actions` : ''}</p>${schedule.error ? `<p class="run-error">${esc(schedule.error)}</p>`:''}</div><button class="text-button" data-schedule-edit="${esc(schedule.id)}" aria-label="Edit routine">Edit</button><button class="icon-button" data-schedule-toggle="${esc(schedule.id)}" aria-label="${schedule.enabled ? 'Pause' : 'Enable'} routine">${icon(schedule.enabled ? 'pause' : 'play')}</button><button class="icon-button" data-schedule-delete="${esc(schedule.id)}" aria-label="Delete routine">${icon('trash')}</button></article>`).join('')}</div>` : empty('clock', 'No routines yet', 'A daily KPI check, a weekly shortlist, a reminder to follow up.', 'Create your first routine', 'data-schedule-open')}</section>` + (state.schedules.length || state.jobs.some(job=>job.scheduleId && job.agentId===state.agentId) ? renderRuns(state,filter,true) : '');
 }
 
 export function renderFiles(state) {

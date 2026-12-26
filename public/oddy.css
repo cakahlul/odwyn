@@ -1,4 +1,5 @@
 @layer foundation {
+.oddy-panel .oddy-message { overflow-wrap:anywhere; line-height:1.6; }
 .oddy-launcher {
   display:inline-flex;
   align-items:center;
@@ -220,3 +221,27 @@
 .oddy-working { display:flex; align-items:center; gap:8px; width:fit-content; margin:8px 20px; padding:8px 14px; border-radius:24px; background:var(--wash); font-size:12px; }
 .oddy-working .working-avatar { width:36px; height:36px; }
 .oddy-working[hidden] { display:none; }
+
+/* Focused assistant, review and report surfaces share the reading-first material. */
+.oddy-panel .oddy-message>strong { font-family:var(--font-sans); font-size:12px; letter-spacing:0; }
+.oddy-panel .oddy-message .message-text { font-size:15px; line-height:1.65; }
+.oddy-panel .oddy-decisions { flex-wrap:wrap; }
+.oddy-panel .oddy-decisions button { min-height:44px; }
+.oddy-panel .oddy-pending>strong { display:block; font-size:15px; }
+.oddy-panel .oddy-pending:focus-visible { outline:2px solid var(--focus); outline-offset:-3px; }
+.report-dialog #report-status { margin:12px 0; line-height:1.6; }
+.report-dialog[data-report-state=preparing] #report-status,
+.report-dialog[data-report-state=failed] #report-status { flex:1; display:flex; align-items:center; justify-content:center; padding:24px; max-width:56ch; align-self:center; text-align:center; font-size:16px; }
+.report-dialog[data-report-state=failed] #report-status { color:var(--danger); }
+.report-dialog .report-actions { flex:none; padding-top:16px; border-top:1px solid var(--divider); }
+.room-work .room-work-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.room-work .room-work-actions button { min-height:44px; }
+.room-work .room-owner-review { border-top:1px solid var(--divider); margin-top:20px; padding-top:20px; }
+.room-work .room-owner-review h3 { font-size:17px; margin:0 0 8px; }
+.room-work .room-owner-review textarea { display:block; width:100%; margin-top:8px; font-size:16px; }
+@media(max-width:760px) {
+ .oddy-panel .oddy-form textarea { font-size:16px; }
+ .oddy-panel .oddy-form :is(.send-button,.icon-button) { min-width:44px; min-height:44px; }
+ .room-work .room-work-actions button { flex:1 1 160px; }
+ .report-dialog .report-actions>button { min-height:44px; }
+}

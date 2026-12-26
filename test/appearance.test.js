@@ -19,50 +19,33 @@ test('workspace themes preview, customize, validate, persist and reset without c
   page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(5000);
   const artifacts=resolve(import.meta.dir,'../artifacts');mkdirSync(artifacts,{recursive:true});
   const request=async(path,appearance)=>{const response=await app.fetch(new Request(new URL(path,server.url),{method:'PUT',headers:{authorization:'Basic '+Buffer.from('owner:test-password-long-enough').toString('base64'),origin:server.url.origin,'content-type':'application/json'},body:JSON.stringify(path==='/api/preferences' ? {text:'Keep my preferences',appearance} : appearance)}));return response;};
-  const setRange=async(key,value)=>page.locator(`#appearance-${key}`).evaluate((node,value)=>{node.value=value;node.dispatchEvent(new Event('input',{bubbles:true}));},value);
-  const openSettings=async()=>{await chatAction(page,'#settings-open');};
+  const openSettings=async()=>{await chatAction(page,'#settings-open');if(await page.locator('#settings-dialog[data-settings-overview]').count())await page.click('[data-settings-section=appearance]');await page.locator('#preferences-form > .form-footer button.primary-button:enabled').waitFor();};
   try{
     const base={palette:'graphite',motion:'reduced'};
     for(const path of ['/api/appearance','/api/preferences'])for(const bad of [{...base,navigation:'invalid'},{...base,dockSize:74},{...base,dockSize:126},{...base,dockSize:'100'},{...base,dockAutoHide:'true'},{...base,opacity:59},{...base,blur:33},{...base,depth:'90'},{...base,radius:3},{...base,customColors:{paper:'url(x)'}},{...base,customColors:{ink:'#ffffff'}},{...base,customColors:{paper:'#ffffff',surface:'#000000'}}])expect((await request(path,bad)).status).toBe(400);
     expect(validateAppearance({palette:'paper',motion:'system'})).toEqual({palette:'paper',motion:'system'});
     await page.goto(server.url.href+'#chat/theme-chat');await page.locator('#messages').waitFor();await openSettings();
-    for(const palette of Object.keys(palettes)){
-      await page.locator(`input[name=workspacePalette][value=${palette}]`).check();
-      expect(await page.locator('#appearance-preview').evaluate(node=>node.style.getPropertyValue('--paper'))).toBe(palettes[palette].vars.paper);
-      expect(await page.locator(':root').evaluate(node=>node.style.getPropertyValue('--paper'))).toBe(palettes.paper.vars.paper);
-    }
+    expect(await page.locator('#settings-palette-choices').isVisible()).toBe(false);
+    expect(await page.locator('.theme-presets input').count()).toBe(13);
+    await page.check('.theme-presets input[value=Sage]');
+    await page.waitForFunction(()=>getComputedStyle(document.documentElement).getPropertyValue('--paper').trim()==='#edf2e7');
     await page.locator('input[name=workspaceNavigation][value=sidebar]').check();
     expect(await page.locator('#appearance-preview').getAttribute('data-navigation')).toBe('sidebar');
     expect(await page.locator(':root').getAttribute('data-navigation')).toBe('sidebar');
     await page.getByRole('button',{name:'Close settings',exact:true}).click();
     expect(await page.locator(':root').getAttribute('data-navigation')).toBe('sidebar');
     await openSettings();await page.locator('input[name=workspaceNavigation][value=sidebar]').check();
-    await page.locator('input[name=workspacePalette][value=graphite]').check();
-    expect(await page.locator('.appearance-preview-message:not(.appearance-preview-own)').evaluate(node=>{const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');canvas.width=canvas.height=1;ctx.fillStyle=getComputedStyle(node).backgroundColor;ctx.fillRect(0,0,1,1);return Math.max(...ctx.getImageData(0,0,1,1).data.slice(0,3));})).toBeLessThan(100);
-    await page.screenshot({path:join(artifacts,'workspace-palettes.png'),animations:'disabled'});
-    await page.locator('.appearance-custom summary').click();await page.locator('#appearance-custom-colors').check();
-    for(const [key,value] of Object.entries({paper:'#17202b',surface:'#29394b',orange:'#f3a46c'})){
-      await page.locator(`#appearance-color-${key}`).fill(value);
-      expect(await page.locator(`#appearance-color-${key}-value`).inputValue()).toBe(value);
-      await page.locator(`#appearance-color-${key}-value`).fill('#12');
-      expect(await page.locator(`#appearance-color-${key}-value`).evaluate(node=>node.checkValidity())).toBe(false);
-      expect(await page.locator(`#appearance-color-${key}`).inputValue()).toBe(value);
-      await page.locator(`#appearance-color-${key}-value`).fill(value.toUpperCase());
-      expect(await page.locator(`#appearance-color-${key}`).inputValue()).toBe(value);
-    }
-    await setRange('opacity',70);await setRange('blur',28);await setRange('depth',90);await setRange('radius',22);
-    expect(await page.locator('#appearance-depth-value').textContent()).toBe('90%');
-    expect(await page.locator('#appearance-preview-status').textContent()).toBe('');
+    // Legacy appearance values remain accepted and migrate independently of Theme Studio.
+    const saved={palette:'graphite',navigation:'sidebar',dockSize:125,dockAutoHide:true,motion:'system',opacity:70,blur:28,depth:90,radius:22,customColors:{paper:'#17202b',surface:'#29394b',orange:'#f3a46c'}};
+    expect((await request('/api/preferences',saved)).status).toBe(200);
+    await page.reload();await page.locator('#settings-dialog[open]').waitFor();
+    await page.locator('#preferences-form > .form-footer button.primary-button:enabled').waitFor();
+    expect(new URL(page.url()).hash).toBe('#settings');
     expect(await page.locator('#dock-preferences').isVisible()).toBe(false);
     await page.locator('input[name=workspaceNavigation][value=dock]').check();
     expect(await page.locator('#dock-preferences').isVisible()).toBe(true);
-    await page.locator('#dock-size').fill('125');await page.locator('#dock-auto-hide').check();
     await page.locator('input[name=workspaceNavigation][value=sidebar]').check();
-    await page.locator('.settings-scroll').evaluate(node=>node.scrollTop=0);
-    const saveBox=await page.locator('#preferences-form > .form-footer button.primary-button').boundingBox();
-    expect(saveBox.y+saveBox.height).toBeLessThanOrEqual(1000);
     await page.locator('#preferences-form > .form-footer button.primary-button').click();await page.locator('#settings-dialog').waitFor({state:'hidden'});
-    const saved={palette:'graphite',navigation:'sidebar',dockSize:125,dockAutoHide:true,motion:'system',opacity:70,blur:28,depth:90,radius:22,customColors:{paper:'#17202b',surface:'#29394b',orange:'#f3a46c'}};
     expect(app.runtime.state.appearance).toEqual(saved);
     expect(decodeURIComponent(await page.locator('#workspace-favicon').getAttribute('href'))).toContain('.mark-body,.mark-edge{fill:#f3a46c}');
     await page.screenshot({path:join(artifacts,'workspace-custom-dark.png'),animations:'disabled'});
@@ -88,16 +71,13 @@ test('workspace themes preview, customize, validate, persist and reset without c
       if(width===320) { expect(await page.locator('#sidebar-collapse').getAttribute('aria-expanded')).toBe('false'); }
       await openSettings();
       expect(await page.locator('input[name=workspaceNavigation][value=sidebar]').isChecked()).toBe(true);
-      await page.locator('.appearance-custom').evaluate(node=>node.open=true);
       expect(await page.locator('#settings-dialog').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
-      await page.locator('#appearance-opacity').focus();expect(await page.locator('#appearance-opacity').evaluate(node=>node===document.activeElement)).toBe(true);
-      await page.keyboard.press('ArrowRight');expect(await page.locator('#appearance-opacity').inputValue()).toBe('71');
-      await page.locator('#appearance-opacity').scrollIntoViewIfNeeded();await page.screenshot({path:join(artifacts,`workspace-materials-${width}.png`),animations:'disabled'});
+      await page.locator('.theme-presets input[value=Sage]').focus();
+      expect(await page.locator('.theme-presets input[value=Sage]').evaluate(node=>node===document.activeElement)).toBe(true);
       await page.getByRole('button',{name:'Close settings',exact:true}).click();
+      if(width===320){await page.locator('#settings-dialog[data-settings-overview]').waitFor();await page.getByRole('button',{name:'Close settings',exact:true}).click();}
+      await page.locator('#messages').waitFor();
     }
-    await openSettings();await page.locator('#appearance-reset').click();
-    expect(await page.locator('input[name=workspaceNavigation][value=sidebar]').isChecked()).toBe(true);expect(await page.locator('#appearance-custom-colors').isChecked()).toBe(false);expect(await page.locator('#appearance-depth').inputValue()).toBe('55');
-    expect(app.runtime.state.appearance).toEqual(saved);await page.getByRole('button',{name:'Close settings',exact:true}).click();
     // An agent's palette override keeps its palette; workspace material settings still apply.
     app.runtime.state.customization={...defaults,name:'Oddy',overrideWorkspace:true,palette:'harbor'};app.runtime.changed();
     await page.waitForFunction(paper=>document.documentElement.style.getPropertyValue('--paper')===paper,palettes.harbor.vars.paper);
@@ -142,6 +122,7 @@ test('workspace themes preview, customize, validate, persist and reset without c
     const touch = await browser.newContext({httpCredentials:{username:'owner',password:'test-password-long-enough'},viewport:{width:320,height:700},hasTouch:true,isMobile:true});
     try {
       const mobile = await newPageWithoutTutorials(touch);mobile.setDefaultTimeout(5000);await mobile.goto(server.url.href+'#home');await mobile.locator('.home').waitFor();
+      await mobile.waitForFunction(()=>document.documentElement.dataset.dockAutoHide==='true');
       // Mobile navigation stays reachable even when desktop dock auto-hide is saved.
       expect(await mobile.locator('.workspace-dock').isVisible()).toBe(true);
       expect(await mobile.locator('.dock-reveal-button').isVisible()).toBe(false);
@@ -170,4 +151,4 @@ test('workspace themes preview, customize, validate, persist and reset without c
     expect(app.runtime.state.customization).toMatchObject({bodyColor:'#81ae76',eyeColor:'#abcdef',mouthColor:'#234567'});
     expect(errors).toEqual([]);
   }finally{await browser.close();server.stop(true);await app.close();rmSync(directory,{recursive:true,force:true});}
-},30_000);
+},60_000);

@@ -29,7 +29,7 @@ test('Knowledge tools search, import, paginate, edit, assign and delete document
   expect(app.runtime.state.knowledge).toHaveLength(1);const doc=app.runtime.state.knowledge[0];
   expect(await page.locator('.workflow-row h3').textContent()).toBe('API <standards>');
   await page.locator('[data-knowledge-edit]').click();await page.locator('#knowledge-save').click();await page.locator('#knowledge-editor').waitFor({state:'hidden'});
-  expect(doc.version).toBe(1);expect(await page.locator('#toast').textContent()).toContain('No changes');
+  expect(doc.version).toBe(1);await page.locator('#toast').filter({hasText:'No changes'}).waitFor();
   await page.locator('[data-knowledge-edit]').click();await page.locator('#knowledge-content').fill('Use versioned API contracts and stable schemas.');await page.locator('#knowledge-save').click();await page.locator('#knowledge-editor').waitFor({state:'hidden'});
   expect(app.runtime.state.knowledge[0].version).toBe(2);
   await page.evaluate(async()=>{const {openCustomization}=await import('/customize.js');openCustomization();});

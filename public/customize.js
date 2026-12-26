@@ -4,7 +4,7 @@ import { defaults, resolveProfile, ownerPreferenceKeys, palettes, choices, avata
 
 let getState, saved, providerDraft = () => undefined, step = 0, firstRun = false, adding = false, editingId = null, lastApplied = '', appearanceOnly = false;
 const toneDetails = {warm:'Friendly, thoughtful, plainspoken.',crisp:'The answer first. Keep it short.',playful:'A little wit, plenty of useful work.',formal:'Courteous, precise, professional.',patient:'Calm explanations, one step at a time.',coach:'Practical next steps and encouragement.'};
-let ownerDraft = {};
+let ownerDraft = {}, originalDraft, originalProvider;
 const assignments = {skill:{selected:new Set(),query:'',page:1},knowledge:{selected:new Set(),query:'',page:1}};
 function renderAssignments(kind, renderOptions = true) {
   const picker=assignments[kind],items=getState()[kind==='skill'?'skills':'knowledge'] || [];
@@ -106,6 +106,8 @@ export function openCustomization(onboarding = false, newAgent = false, workspac
   showStep(appearanceOnly ? 0 : providerOnly ? 3 : 1); preview();
   $('#customize-dialog').dispatchEvent(new CustomEvent('customization-open',{detail:{adding:adding || firstRun && !appearanceOnly}}));
   $('#customize-dialog').showModal();
+  originalDraft=JSON.stringify(readDraft());
+  originalProvider=JSON.stringify(providerDraft());
   if (!appearanceOnly) $(providerOnly ? '#provider-source' : '#agent-name-input').focus();
 }
 
@@ -115,6 +117,7 @@ async function save(profile, resetAppearance = false) {
   $('#customize-status').textContent = 'Saving…';
   try {
     const result = workspaceSetup ? await api('/api/appearance',{...(resetAppearance ? {} : getState().appearance),palette:profile.palette,motion:profile.motion},'PUT') : await api(newAgent ? '/api/agents' : `/api/customization?agentId=${editingId}`,{...validateProfile(profile),provider:providerDraft()},newAgent ? 'POST' : 'PUT');
+    if (!workspaceSetup) $('#customize-dialog').dispatchEvent(new CustomEvent('character-save',{detail:newAgent?result.id:editingId}));
     $('#customize-dialog').close(); await saved(result,newAgent,agentSetup); toast(workspaceSetup ? 'Appearance saved.' : newAgent || agentSetup ? 'Agent created.' : 'Agent saved. Changes apply to its next task.');
     if (continueSetup) openCustomization(true);
   } catch (error) { $('#customize-status').textContent = ''; handleError(error); }
@@ -196,7 +199,15 @@ export function setupCustomization(state, onSaved, readProvider = () => undefine
   $('#appearance-reset').onclick = () => {
     const draft = readWorkspaceAppearance();fillWorkspaceAppearance({palette:draft.palette,motion:draft.motion,navigation:draft.navigation,dockSize:draft.dockSize,dockAutoHide:draft.dockAutoHide});
   };
-  $('#customize-close').onclick = () => $('#customize-dialog').close();
+  const dialog=$('#customize-dialog');
+  const canClose=()=>{
+    if($('#customize-save').disabled)return false;
+    const dirty=JSON.stringify(readDraft())!==originalDraft || JSON.stringify(providerDraft())!==originalProvider ||
+      !dialog.dispatchEvent(new Event('appearance-check',{cancelable:true}));
+    return !dirty || confirm('Discard unsaved agent changes?');
+  };
+  $('#customize-close').onclick = () => {if(canClose())dialog.close();};
+  dialog.addEventListener('cancel',event=>{if(!canClose())event.preventDefault();});
   $('#customize-cancel').onclick = () => $('#customize-dialog').close();
   $('#customize-defaults').onclick = () => save({...defaults},true);
   document.querySelectorAll('[data-custom-step]').forEach(button=>button.onclick=()=>showStep(Number(button.dataset.customStep)));

@@ -19,7 +19,10 @@ test('agent editor saves across sections, retains failed drafts, and preserves i
   form.querySelectorAll=selector=>['details','[data-color-for]'].includes(selector) ? [] : [...sections,...['customize-save','customize-cancel','customize-defaults'].map(id=>nodes.get('#'+id))];
   name.closest=selector=>selector==='[data-profile-step]' ? panels.find(panel=>panel.dataset.profileStep==='1') : null; name.reportValidity=()=>{};
   form.querySelector=()=>name.value ? null : name;
-  dialog.dispatchEvent=()=>{}; dialog.showModal=()=>{dialog.open=true;}; dialog.close=()=>{dialog.open=false;}; nodes.get('#settings-dialog').close=()=>{};
+  const dialogEvents=new EventTarget();
+  dialog.addEventListener=dialogEvents.addEventListener.bind(dialogEvents);
+  dialog.dispatchEvent=dialogEvents.dispatchEvent.bind(dialogEvents);
+  dialog.showModal=()=>{dialog.open=true;}; dialog.close=()=>{dialog.open=false;}; nodes.get('#settings-dialog').close=()=>{};
   const select=selector=>selector.startsWith('#customize-form select[name=') ? fields.get(selector.match(/name="([^"]+)"/)[1]) : nodes.get(selector);
   const previousDocument=globalThis.document, previousFormData=globalThis.FormData;
   globalThis.document={querySelector:select,querySelectorAll:selector=>selector==='[data-profile-step]' ? panels : selector==='[data-custom-step]' ? sections : []};

@@ -176,7 +176,8 @@ test('Oddy streams replies directly without refreshing its conversation or works
   let reads=0;page.on('request',request=>{if(request.method()==='GET'&&['/api/state','/api/oddy'].includes(new URL(request.url()).pathname))reads++;});
   try{
     await page.goto(server.url.href);
-    if(!await page.locator('#oddy-open').isVisible())await page.locator('#chat-workspace-open').click();
+    await page.locator('.home').waitFor();
+    if(!await page.locator('#oddy-open').isVisible())await page.locator('#conversation-menu-open').click();
     await page.locator('#oddy-open').click();await page.locator('#oddy-prompt').fill('Stream this reply');
     await page.waitForFunction(()=>!document.querySelector('#oddy-send').disabled);await page.locator('#oddy-send').click();
     await page.waitForFunction(()=>document.querySelector('#oddy-prompt').value==='');
@@ -307,6 +308,10 @@ test('reload reconciles an uncertain new conversation and retains its newer draf
   app.runtime.state.customization={...defaults};app.runtime.state.globalProvider.configured=true;await app.runtime.refreshAccount();
   const browser=await chromium.launch(),page=await newPageWithoutTutorials(browser,{httpCredentials:{username:'owner',password:'test-password-long-enough'}});page.setDefaultTimeout(5000);
   try{
+    // Lose both acknowledgement channels until reload. An accepted SSE event would resolve delivery.
+    await page.addInitScript(()=>{window.EventSource=class extends EventSource{
+      addEventListener(type,...rest){if(type!=='accepted')super.addEventListener(type,...rest);}
+    };});
     await page.goto(server.url.href+'#chat');await page.locator('#prompt').fill('An accepted message');
     await page.route('**/api/state?*',route=>route.fulfill({status:204}));
     await page.route('**/api/jobs',async route=>{await route.fetch();await route.abort('failed');});
