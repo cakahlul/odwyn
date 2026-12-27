@@ -183,7 +183,7 @@
 .theme-presets { border:0; margin:24px 0; padding:0; }
 .theme-presets legend { font-size:15px; font-weight:650; }
 .theme-presets p { color:var(--muted); font-size:13px; margin:4px 0 12px; }
-.theme-presets>div { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:8px; }
+.theme-presets>div { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr)); gap:8px; }
 .theme-presets label { display:flex; align-items:center; gap:8px; min-height:52px; margin:0; padding:8px 10px; border:1px solid var(--glass-border); border-radius:14px; background:var(--glass-sheen),var(--glass-fill); box-shadow:var(--glass-bevel); cursor:pointer; transition:background-color var(--duration),border-color var(--duration); }
 .theme-presets label:has(:checked) { background:var(--glass-sheen),var(--selected); border-color:var(--focus); }
 .theme-presets label:focus-within { outline:2px solid var(--focus); outline-offset:2px; }

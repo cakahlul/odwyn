@@ -2282,7 +2282,7 @@ input[type=color]::-moz-color-swatch { border:0; border-radius:6px; }
 .workspace-page .tool-card { padding:20px; grid-template-columns:44px minmax(0,1fr) 20px; }
 .workspace-page .tool-card strong { font-size:16px; }
 .workspace-page .tool-card small { font-size:14px; line-height:1.5; }
-.workspace-page .agent-list { max-width:900px; }
+.workspace-page #agents-group { max-width:960px; }
 :root[data-destination] #workspace-navigation { z-index:6; }
 :root[data-destination] .topbar .header-actions>#agents-open,:root[data-destination] .topbar .header-actions>#settings-open { opacity:.6; }
 @media(max-width:760px) {
@@ -2400,7 +2400,7 @@ input[type=color]::-moz-color-swatch { border:0; border-radius:6px; }
 .home .home-agent .roster-preview { display:block; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 /* Agents: portraits and roles are the selection surface; management stays contextual. */
 .workspace-page .agents-toolbar { display:flex; align-items:center; justify-content:space-between; gap:16px; margin:0 0 16px; }
-.workspace-page .sidebar-agent-list { max-width:960px; }
+.workspace-page .sidebar-agent-list { grid-template-columns:minmax(0,1fr); }
 .workspace-page .sidebar-agent-row { display:flex; align-items:center; border-bottom:1px solid var(--divider); padding:8px 0; }
 .workspace-page .sidebar-agent { flex:1; display:flex; align-items:center; gap:20px; padding:12px; border:0; border-radius:12px; background:none; box-shadow:none; min-width:0; }
 .workspace-page .sidebar-agent[aria-pressed=true] { background:var(--wash); }
@@ -2409,7 +2409,8 @@ input[type=color]::-moz-color-swatch { border:0; border-radius:6px; }
 .workspace-page .sidebar-agent>span:last-child { flex:1; min-width:0; }
 .workspace-page .sidebar-agent strong { font-size:18px; font-weight:600; }
 .workspace-page .sidebar-agent small { display:block; font-family:var(--font-sans); font-size:13px; margin-top:6px; color:var(--muted); }
-.workspace-page .agent-role { display:block; margin-top:8px; font-size:14px; line-height:1.5; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.workspace-page .agent-role { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; margin-top:8px; font-size:14px; line-height:1.5; color:var(--muted); }
+.workspace-page .sidebar-agent-row:first-child .agent-menu-actions { top:100%; bottom:auto; }
 .workspace-page .agent-menu summary { width:44px; height:44px; display:grid; place-items:center; }
 @media(max-width:760px){.workspace-page .sidebar-agent { gap:12px; padding:12px 4px; }.workspace-page .sidebar-agent .roster-avatar { width:60px; height:68px; }.workspace-page .sidebar-agent strong { font-size:17px; }}
 .home .home-team { width:100%; min-width:0; }

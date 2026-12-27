@@ -22,8 +22,8 @@
 .tool-workspace .library-pagination[hidden] { display:none; }
 .tool-workspace .tool-history { margin-top:16px; }
 .tool-audit { display:flex; flex-direction:column; }
-.tool-audit #audit-filters.tool-filterbar { display:grid; grid-template-columns:minmax(160px,1fr) repeat(2,minmax(160px,1fr)) auto auto; gap:12px; align-items:end; border:0; border-radius:0; padding:0 0 24px; background:none; box-shadow:none; border-bottom:1px solid var(--divider); }
-.tool-audit #audit-filters.tool-filterbar label { margin:0; font-size:12px; color:var(--muted); }
+.tool-audit #audit-filters.tool-filterbar { border:0; border-radius:0; padding:0 0 24px; background:none; box-shadow:none; border-bottom:1px solid var(--divider); }
+.tool-audit #audit-filters.tool-filterbar label { flex-basis:210px; min-width:0; margin:0; font-size:12px; color:var(--muted); }
 .tool-audit #audit-filters.tool-filterbar :is(input,select) { display:block; width:100%; min-width:0; min-height:44px; margin-top:6px; }
 .tool-audit #audit-filters.tool-filterbar button { min-height:44px; }
 .tool-editor[open] { display:flex; flex-direction:column; overflow:hidden; width:min(980px,calc(100vw - 48px)); max-width:none; height:min(900px,calc(100dvh - 48px)); padding:24px; }
@@ -54,8 +54,6 @@
  .tool-workspace .workflow-row { grid-template-columns:minmax(0,1fr); gap:10px; padding:18px 0; }
  .tool-workspace .workflow-actions { justify-content:flex-start; }
  .tool-workspace .library-pagination { flex-wrap:wrap; justify-content:flex-start; }
- .tool-audit #audit-filters.tool-filterbar { grid-template-columns:1fr 1fr; }
- .tool-audit #audit-filters.tool-filterbar>label:first-child { grid-column:1/-1; }
  .tool-editor[open] { display:flex; flex-direction:column; overflow:hidden; width:100%; height:100dvh; max-height:none; margin:0; border:0; border-radius:0; padding:16px max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left)); }
  #connection-editor.tool-editor [data-connection-types="rest graphql"]:not([hidden]),#connection-editor.tool-editor #connection-form>.modal-fields,#knowledge-editor.tool-editor #knowledge-form>.modal-fields,#skill-editor.tool-editor #skill-form { grid-template-columns:minmax(0,1fr); }
  .tool-editor :is(input:not([type=checkbox]),select,textarea) { font-size:16px; }
