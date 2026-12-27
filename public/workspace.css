@@ -2474,3 +2474,7 @@ input[type=color]::-moz-color-swatch { border:0; border-radius:6px; }
 #lesson-review :is(input,select,textarea),#teach-goal {width:100%;min-width:0}
 #lesson-review small {color:var(--muted)}
 #lesson-edit {margin-top:10px}
+#inbox {width:min(720px,94vw);max-height:90dvh;overflow:auto;overflow-wrap:anywhere}
+#inbox select {width:auto;max-width:100%}
+#inbox-items {margin:16px 0}
+#inbox-items small {color:var(--muted)}

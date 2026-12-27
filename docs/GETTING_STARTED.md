@@ -14,6 +14,10 @@
 
 **What changes each run?** Ask for an event name each time, enter a public fixed value once, or choose a moving date. Dates use the workspace time zone and YYYY-MM-DD format. A prompt for a value pauses the run. The AI writes from the final page’s visible text during replay. A chart drawn only as an image may need its table view. Check the first result before relying on a schedule.
 
+## Catch up in Inbox
+
+Open **Home → Inbox**. Choose **Routine reports** for scheduled work, **Agent messages** for replies or **Needs you** for requests and issues. Filter by agent or unread status. Open a result to read the full conversation and respond. Mark it unread to return later. Waiting requests stay unread until you respond. Use **Refresh** to check again.
+
 ## Walk through a search manually
 
 Open Odwyn in a web browser and choose your agent. If you have no workspace yet, ask your host for a link or [set one up](SETUP.md).

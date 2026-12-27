@@ -74,3 +74,35 @@ export function workspaceView(store,runtime,logins,globalId,{conversationId=null
   memory:store.memory?.status()||{mode:'keyword',ready:0,pending:0},
  };
 }
+
+export function inbox(store,filter,agentId,offset){
+  if(!Number.isSafeInteger(offset)||offset<0)throw Error('Invalid inbox page.');
+  const {state,db}=store;
+  const conversations=new Map(state.conversations.map(c=>[c.id,c]));
+  const runs=new Map(state.workflowRuns.map(r=>[r.id,r]));
+  const seen=new Set(state.jobs.filter(j=>j.pending).map(j=>j.workflowRunId || (j.scheduleId?j.conversationId:null))),entries=[];
+  const last=db.query("SELECT substr(text,1,240) AS preview FROM messages WHERE jobId=? AND role='assistant' AND complete=1 ORDER BY position DESC LIMIT 1");
+  for(const job of state.jobs){
+    const chat=conversations.get(job.conversationId);
+    if(!chat)continue;
+    const run=runs.get(job.workflowRunId);
+    const key=job.workflowRunId || (job.scheduleId?job.conversationId:null);
+    if(!job.pending && key){
+      if(seen.has(key))continue;
+      seen.add(key);
+    }
+    if(agentId && job.agentId!==agentId)continue;
+    const status=run?.status||job.status;
+    const kind=job.pending||['failed','interrupted'].includes(status)?'attention':job.scheduleId?'reports':'messages';
+    if(!job.pending && !['completed','failed','interrupted'].includes(status))continue;
+    const read=!!job.inboxRead && !job.pending;
+    if(filter==='unread'?read:filter && filter!==kind)continue;
+    if(kind==='messages' && job.workflowStep && !['agent','output'].includes(job.workflowStep.type))continue;
+    entries.push({id:job.id,agentId:job.agentId,conversationId:chat.id,title:job.scheduleTitle||chat.title,kind,read,
+      at:job.endedAt||job.createdAt,preview:job.pending?.title||job.error?.slice(0,240),pending:!!job.pending});
+  }
+  entries.sort((a,b)=>Number(b.pending)-Number(a.pending)||b.at.localeCompare(a.at));
+  const items=entries.slice(offset,offset+20);
+  for(const item of items)item.preview ||= last.get(item.id)?.preview || 'Open the conversation for details.';
+  return {items,total:entries.length};
+}

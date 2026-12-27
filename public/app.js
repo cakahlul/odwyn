@@ -1515,6 +1515,34 @@ async function sendFeedback(useful){
     toast(useful?'Marked helpful.':'Review the suggestion on Home.');
   }catch(error){handleError(error);}
 }
+let inboxPage=0,inboxRequest=0;
+async function showInbox(offset=0){
+  const request=++inboxRequest;
+  const params=new URLSearchParams({filter:$('#inbox-filter').value,agent:$('#inbox-agent').value,offset});
+  const list=$('#inbox-items');
+  list.textContent='Loading updates…';
+  try{
+    const {items,total}=await api('/api/inbox?'+params,undefined,'GET');
+    if(request!==inboxRequest)return;
+    if(!items.length && offset)return showInbox(0);
+    inboxPage=offset;
+    const kinds={reports:'Routine report',messages:'Agent message',attention:'Needs you'};
+    list.innerHTML=items.map(item=>{
+      const name=workspace.agents.find(a=>a.id===item.agentId)?.customization?.name||defaults.name;
+      return `<article class="team-row"><button class="team-link" data-inbox-chat="${esc(item.conversationId)}" data-item="${esc(item.id)}" ${item.pending?'data-waiting':''}>
+        <small>${item.read?'':'Unread · '}${kinds[item.kind]} · ${esc(date(item.at))}</small>
+        <strong>${esc(name)} · ${esc(item.title)}</strong><span>${esc(plainPreview(item.preview))}</span></button>
+        ${item.pending?'':`<button class="text-button" data-inbox-read="${esc(item.id)}" data-read="${!item.read}">Mark ${item.read?'unread':'read'}</button>`}</article>`;
+    }).join('')||'<p>No updates here yet.</p>';
+    $('#inbox-prev').hidden=!offset;
+    $('#inbox-next').hidden=offset+items.length>=total;
+    $('#inbox-count').textContent=total?`${offset+1}–${offset+items.length} of ${total}`:'';
+    $('#inbox').scrollTop=0;
+  }catch(error){if(request===inboxRequest)list.textContent=error.message;}
+}
+$('#inbox-filter').onchange=$('#inbox-agent').onchange=$('#inbox-refresh').onclick=()=>showInbox();
+$('#inbox-prev').onclick=()=>showInbox(Math.max(0,inboxPage-20));
+$('#inbox-next').onclick=()=>showInbox(inboxPage+20);
 $('#feedback-useful').onclick=()=>sendFeedback(true);
 $('#feedback-form').onsubmit=event=>{event.preventDefault();void sendFeedback(false);};
 $('#schedule-form').onsubmit = async event => {
@@ -1679,6 +1707,20 @@ document.addEventListener('click', event => {
     else navigate();
   }
   if (target.dataset.prompt) { $('#prompt').value = target.dataset.prompt; $('#prompt').focus(); $('#prompt').dispatchEvent(new Event('input')); }
+  if(target.hasAttribute('data-inbox-open')){
+    $('#inbox-filter').value='';
+    $('#inbox-agent').innerHTML='<option value="">All agents</option>'+workspace.agents.map(a=>`<option value="${esc(a.id)}">${esc(a.customization?.name||defaults.name)}</option>`).join('');
+    $('#inbox').showModal();void showInbox();return;
+  }
+  if(target.dataset.inboxRead){
+    void api('/api/team',{action:'inbox',jobId:target.dataset.inboxRead,read:target.dataset.read==='true'}).then(()=>showInbox(inboxPage)).catch(handleError);
+    return;
+  }
+  if(target.dataset.inboxChat){
+    $('#inbox').close();
+    if(!target.hasAttribute('data-waiting'))void api('/api/team',{action:'inbox',jobId:target.dataset.item,read:true}).catch(handleError);
+    navigate('chat',target.dataset.inboxChat);return;
+  }
   if(target.dataset.briefChat){navigate('chat',target.dataset.briefChat);return;}
   if(target.dataset.feedback){
     const job=workspace.jobs.find(j=>j.id===target.dataset.feedback)||workspace.briefing?.results.find(j=>j.id===target.dataset.feedback);

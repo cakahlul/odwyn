@@ -9,6 +9,12 @@ export function teamDecision(state,input){
     state.briefedAt=new Date(Math.max(Date.parse(state.briefedAt)||0,Math.min(Date.now(),Date.parse(input.through)))).toISOString();
     return;
   }
+  if(input.action==='inbox'){
+    const job=state.jobs.find(j=>j.id===input.jobId);
+    if(!job||job.pending||typeof input.read!=='boolean')throw Error('Refresh your inbox.');
+    job.inboxRead=input.read;
+    return;
+  }
   const lessons=state.lessons ||= [];
   if(input.action==='feedback'){
     const job=state.jobs.find(j=>j.id===input.jobId && j.status==='completed');

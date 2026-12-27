@@ -1,3 +1,4 @@
+import {inbox} from '../state-view.js';
 import {test,expect} from 'bun:test';
 import {teamDecision,guidance,briefing,suggestRepair} from '../team.js';
 import {newPageWithoutTutorials} from '../tests/browser-page.js';
@@ -92,6 +93,20 @@ test('Home shows results, collects a suggestion, approves and forgets it, and st
     expect(guidance(s,job)).not.toContain('cheapest');
     await page.setViewportSize({width:375,height:800});
     expect(await page.locator('#team-briefing').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await page.click('[data-inbox-open]');
+    await page.selectOption('#inbox-filter','reports');
+    await page.waitForSelector('[data-inbox-read="fare"]');
+    expect(await page.textContent('#inbox-items')).toContain('The 9:15 train');
+    expect(await page.locator('#inbox').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await page.click('[data-inbox-read="fare"]');
+    await page.waitForSelector('[data-inbox-read="fare"][data-read=false]');
+    expect(job.inboxRead).toBe(true);
+    await page.selectOption('#inbox-filter','unread');
+    await page.getByText('No updates here yet.').waitFor();
+    await page.selectOption('#inbox-filter','reports');
+    await page.click('[data-inbox-read="fare"]');
+    await page.waitForSelector('[data-inbox-read="fare"][data-read=true]');
+    await page.click('#inbox form button');
     await page.click('[data-start-teaching]');
     await page.waitForSelector('#teach-session');
     expect(await page.textContent('#teach-count')).toContain('Recording');
@@ -107,4 +122,18 @@ test('marking a batch read preserves newer results and keeps tied times together
   expect(first.results.length).toBe(11);
   teamDecision(state,{action:'read',through:first.through});
   expect(briefing(state,now).results.map(r=>r.conversationId)).toEqual(['0']);
+});
+
+test('Inbox groups scheduled steps, separates agent replies and keeps open questions actionable',()=>{
+  const task={agentId:'a',conversationId:'c',createdAt:'2026-01-01',status:'completed'};
+  const jobs=[{...task,id:'question',scheduleId:'s',pending:{title:'Approve?'},status:'waiting'},{...task,id:'step',scheduleId:'s'},
+    {...task,id:'reply',conversationId:'d',agentId:'b'}];
+  const store={state:{jobs,conversations:[{id:'c'},{id:'d'}],workflowRuns:[]},db:{query:()=>({get:()=>({preview:'Reply'})})}};
+  expect(inbox(store,'',null,0).items.map(i=>i.id)).toEqual(['question','reply']);
+  expect(inbox(store,'messages','b',0).total).toBe(1);
+  expect(inbox(store,'attention',null,0).items[0].preview).toBe('Approve?');
+  expect(()=>teamDecision(store.state,{action:'inbox',jobId:'question',read:true})).toThrow();
+  Object.assign(jobs[0],{pending:null,status:'completed'});
+  expect(inbox(store,'reports',null,0).total).toBe(1);
+  expect(inbox(store,'reports',null,20).items).toHaveLength(0);
 });

@@ -1,5 +1,5 @@
 import {teamDecision} from './team.js';
-import {workspaceView,summaryFields} from './state-view.js';
+import {workspaceView,summaryFields,inbox} from './state-view.js';
 import {createCharacterCreations} from './character-creation.js';
 import {LocalEmbeddings} from './embeddings.js';
 import {openMemory} from './memory.js';
@@ -557,6 +557,10 @@ export function createApp(options = {}) {
           const input=await json(req,40000);
           store.credentials.assertNoSecret(JSON.stringify(input));
           return response(await reports.proposeLesson(input,req.signal));
+        }
+        if(pathname==='/api/inbox' && req.method==='GET'){
+          const params=url.searchParams;
+          return response(inbox(store,params.get('filter'),params.get('agent'),Number(params.get('offset'))));
         }
         if(pathname==='/api/team' && req.method==='POST'){
           const input=await json(req);
