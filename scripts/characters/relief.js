@@ -31,8 +31,8 @@ const relief={
   nori:{primary:.14,bud:.19,fern:.26},
   tavi:{accent:.29},
   classic:{accent:.24},
-  rabbit:{primary:.32,secondary:.2},
-  owl:{primary:.25,secondary:.18}
+  rabbit:{primary:.49,secondary:.36,boot:.28},
+  owl:{primary:.48,secondary:.35,plume:.38}
 };
 
 export function finish(exporter,id,detail,output){
@@ -54,10 +54,10 @@ export function finish(exporter,id,detail,output){
       }else h[y*size+x]=random()*.16;
     }
   }
-  if(id==='moro'){
+  if(['moro','rabbit','owl'].includes(id)){
     // Comb tapered fibres along the loft meridian. Wrap crossings for a seamless tile.
     for(let n=0;n<size*size/10;n++){
-      const x=random()*size,y=random()*size,length=5+random()*16;
+      const x=random()*size,y=random()*size,length=id==='rabbit'?4+random()*9:5+random()*16;
       const tilt=.32*Math.sin((x*2+y)*tau/size)+.4*(random()-.5);
       const amplitude=.14+random()*.34;
       for(let j=0;j<length;j++){
@@ -80,7 +80,7 @@ export function finish(exporter,id,detail,output){
       json.images??=[{uri}];
       json.textures??=[{source:0}];
       definition.normalTexture={index:0,scale};
-      if(id==='moro'){
+      if(['moro','rabbit','owl'].includes(id)){
         writer.extensionsUsed.KHR_texture_transform=true;
         definition.normalTexture.extensions={KHR_texture_transform:{scale:[3,2]}};
       }
