@@ -12,7 +12,7 @@ Every week you check where customers leave signup. Show Odwyn once and review it
 
 1. **Teach.** On Home, choose **Teach Me**. Open your dashboard, select events and dates, then choose **Done · Suggest a routine**.
 2. **Delegate.** Review what repeats, what changes and what the report should cover. Choose **Save and choose time** to confirm a schedule.
-3. **Evolve.** Open [Home → Inbox](docs/GETTING_STARTED.md#catch-up-in-inbox) for routine reports, agent messages and decisions. Ask for a change like “Show the biggest drop first.” Review the suggestion before your agent remembers it.
+3. **Evolve.** Choose the [Inbox icon](docs/GETTING_STARTED.md#catch-up-in-inbox) for routine reports, direct agent updates and decisions. Ask for a change like “Show the biggest drop first.” Review the suggestion before your agent remembers it.
 
 ![Sample Teach Me suggestion for a weekly signup funnel report](guide/plan.png)
 

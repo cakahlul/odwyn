@@ -7,6 +7,7 @@ export const workspaceUrl = path => workspaceId === 'default' ? path : `${path}$
 export const storageKey = key => workspaceId === 'default' ? key : `${key}:${workspaceId}`;
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
 const paths = {
+  inbox:'<path d="M3 13 6 4h12l3 9v7H3zM3 13h5l2 3h4l2-3h5"/>',
   knowledge:'<path d="M12 5C9 3 5 3 2 4v15c3-1 7-1 10 1 3-2 7-2 10-1V4c-3-1-7-1-10 1Zm0 0v15"/><path d="M5 8h4m-4 4h4m6-4h4m-4 4h4"/>',
   audit:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6m-6 5 1 1 2-2m2 1h2m-7 5h6"/>',
   more:'<circle cx="5.5" cy="12" r="1.25" fill="currentColor"/><circle cx="12" cy="12" r="1.25" fill="currentColor"/><circle cx="18.5" cy="12" r="1.25" fill="currentColor"/>',

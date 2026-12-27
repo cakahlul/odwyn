@@ -14,9 +14,19 @@
 
 **What changes each run?** Ask for an event name each time, enter a public fixed value once, or choose a moving date. Dates use the workspace time zone and YYYY-MM-DD format. A prompt for a value pauses the run. The AI writes from the final page’s visible text during replay. A chart drawn only as an image may need its table view. Check the first result before relying on a schedule.
 
+## Pick up where you left off
+
+Home shows up to three recent discussions with the latest reply or status. **Recent conversations & rooms** lists your chats and rooms together by last activity. Choose **Last 5**, **10**, **15** or **20**. Odwyn saves the choice for this workspace across devices.
+
 ## Catch up in Inbox
 
-Open **Home → Inbox**. Choose **Routine reports** for scheduled work, **Agent messages** for replies or **Needs you** for requests and issues. Filter by agent or unread status. Open a result to read the full conversation and respond. Mark it unread to return later. Waiting requests stay unread until you respond. Use **Refresh** to check again.
+Choose the **Inbox** icon in the top bar. Its badge counts unread updates and shows **99+** above 99.
+
+- **Routine reports** collects scheduled results.
+- **Agent messages** shows updates sent specifically to Inbox. Ordinary replies stay in chat. Try “Check these fares and send me an Inbox update if the price drops below £40.”
+- **Needs you** shows requests and issues. Open one to respond in the original conversation.
+
+Select individual items or choose **Select page**, then **Mark as read** or **Delete**. Deleting removes only the Inbox entries. Your conversations, schedules and outstanding decisions stay intact.
 
 ## Walk through a search manually
 

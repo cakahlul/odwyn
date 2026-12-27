@@ -44,8 +44,17 @@ test('Home prioritizes work across agents, updates live, preserves drafts and re
     await page.emulateMedia({reducedMotion:'reduce'});
     expect(await page.locator('.home .home-agent[data-status=running] .home-agent-avatar').evaluate(node=>getComputedStyle(node).animationName)).toBe('none');
     await page.emulateMedia({reducedMotion:'no-preference'});
-    expect(await page.locator('.home-section h2').allTextContents()).toEqual(['Needs you','In progress','Recent results','Recent conversations']);
-    expect(await page.locator('.home-section').first().textContent()).toContain('Which dates work for you?');
+    expect(await page.locator('.home-section h2').allTextContents()).toEqual(['Recent conversations & rooms']);
+    expect(await page.textContent('.home-latest')).toContain('The itinerary is ready.');
+    expect(await page.inputValue('#recent-limit')).toBe('5');
+    await page.selectOption('#recent-limit','15');
+    await page.waitForFunction(()=>document.querySelector('#recent-limit option[selected]').value==='15');
+    expect(app.runtime.state.recentLimit).toBe(15);
+    await page.reload();
+    await page.waitForSelector('#recent-limit');
+    expect(await page.inputValue('#recent-limit')).toBe('15');
+    expect(await page.textContent('.home-latest')).toContain('Which dates work for you?');
+    expect(await page.textContent('.home-latest')).toContain('In progress');
     expect(await page.locator('.home [data-conversation="waiting"]').count()).toBe(1);
     await page.locator('.home [data-conversation="waiting"]').click();await page.locator('.approval-card').waitFor();
     expect(await page.locator('#agent-name').textContent()).toBe('Rei');
@@ -94,6 +103,16 @@ test('Home prioritizes work across agents, updates live, preserves drafts and re
     expect(await page.locator('.home').count()).toBe(0);
     await chatAction(page,'.workspace-dock [data-view=home]');await page.locator('.home').waitFor();
     await page.locator('.home').getByRole('button',{name:'New chat',exact:true}).click();await page.locator('.welcome').waitFor();expect(await page.locator('#prompt').isVisible()).toBe(true);
+    app.runtime.state.conversations.push(...Array.from({length:21},(_,i)=>({...conversation('old-'+i,'Old '+i),createdAt:'2020-01-01T00:00:00Z'})));
+    app.runtime.state.conversations.unshift({...conversation('room-recent','Design review'),kind:'room',memberIds:[first,second],createdAt:new Date().toISOString()});
+    app.runtime.changed();
+    await page.goto(server.url.href);
+    await page.waitForSelector('.home-recent [data-conversation="room-recent"]');
+    for(const limit of [15,20,10,5]){
+      await page.selectOption('#recent-limit',String(limit));
+      await page.waitForFunction(n=>document.querySelectorAll('.home-recent .home-item').length===n,limit);
+      expect(await page.locator('.home-recent .home-item').first().textContent()).toContain('Design review');
+    }
     app.runtime.state.jobs=[];app.runtime.state.conversations=[];app.runtime.changed();
     await page.goto(server.url.href);await page.getByRole('heading',{name:'Home',exact:true}).waitFor();
     expect(await page.locator('.home-section').count()).toBe(0);

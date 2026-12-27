@@ -3,16 +3,51 @@ import {textInput} from './security.js';
 
 const key=text=>text.toLowerCase().replace(/\s+/g,' ').replace(/[.!?]+$/,'').trim();
 
+// A request and its eventual result have separate read and dismissal states.
+export function* inboxRows(state){
+  const runs=new Map(state.workflowRuns.map(r=>[r.id,r.status]));
+  const seen=new Set(state.jobs.filter(j=>j.pending).map(j=>j.workflowRunId||j.conversationId));
+  for(const job of state.jobs){
+    if(job.pending){
+      if(!job.pending.inboxDeleted)yield {job,item:job.pending,kind:'attention'};
+      continue;
+    }
+    if(!job.scheduleId && !job.inboxMessage)continue;
+    if(job.scheduleId){
+      const key=job.workflowRunId||job.conversationId;
+      if(seen.has(key))continue;
+      seen.add(key);
+    }
+    const status=runs.get(job.workflowRunId)||job.status;
+    if(job.inboxDeleted || !['completed','failed','interrupted'].includes(status))continue;
+    yield {job,item:job,kind:status!=='completed'?'attention':job.scheduleId?'reports':'messages'};
+  }
+}
+
 export function teamDecision(state,input){
+  if(input.action==='recentLimit'){
+    if(![5,10,15,20].includes(input.limit))throw Error('Choose 5, 10, 15 or 20 conversations.');
+    state.recentLimit=input.limit;
+    return;
+  }
   if(input.action==='read'){
     if(!Number.isFinite(Date.parse(input.through)))throw Error('Refresh the briefing.');
-    state.briefedAt=new Date(Math.max(Date.parse(state.briefedAt)||0,Math.min(Date.now(),Date.parse(input.through)))).toISOString();
+    const through=Math.min(Date.now(),Date.parse(input.through));
+    const displayed=new Set(briefing(state).results.filter(r=>Date.parse(r.endedAt)<=through).map(r=>r.id));
+    for(const job of state.jobs)if(displayed.has(job.id))job.inboxRead=true;
+    state.briefedAt=new Date(Math.max(Date.parse(state.briefedAt)||0,through)).toISOString();
     return;
   }
   if(input.action==='inbox'){
-    const job=state.jobs.find(j=>j.id===input.jobId);
-    if(!job||job.pending||typeof input.read!=='boolean')throw Error('Refresh your inbox.');
-    job.inboxRead=input.read;
+    const ids=input.ids??[input.jobId];
+    if(!Array.isArray(ids)||!ids.length||ids.length>1000||(input.operation!=='delete'&&typeof input.read!=='boolean'))throw Error('Choose messages and an action.');
+    const selected=new Set(ids),items=[];
+    for(const {item} of inboxRows(state))if(selected.has(item.id))items.push(item);
+    if(items.length!==selected.size)throw Error('Inbox changed. Refresh and select again.');
+    for(const item of items){
+      if(input.operation==='delete')item.inboxDeleted=true;
+      else item.inboxRead=input.read;
+    }
     return;
   }
   const lessons=state.lessons ||= [];
@@ -102,7 +137,7 @@ export function briefing(state,now=Date.now()){
   // Review oldest batches first. Keep identical timestamps on the same page.
   let start=Math.max(0,results.length-10);
   while(start && results[start-1].endedAt===results[start].endedAt)start--;
-  return {since:new Date(since).toISOString(),through:results[start]?.endedAt,remaining:start,completed,failed,waiting,minutes,results:results.slice(start),agents:[...agents.values()],schedules:[...schedules.values()],lessons};
+  return {recentLimit:state.recentLimit||5,since:new Date(since).toISOString(),through:results[start]?.endedAt,remaining:start,completed,failed,waiting,minutes,results:results.slice(start),agents:[...agents.values()],schedules:[...schedules.values()],lessons};
 }
 
 // A correction only changes the label on the same site and kind of control.

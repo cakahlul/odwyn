@@ -524,6 +524,8 @@ test('room discussions share one owner message, take turns with context, and sto
     label='Pay for ticket';const payment=invoke('odwyn_browser',{action:'click',ref:'0',reason:'Pay for the ticket'},34);await Bun.sleep(10);
     expect(jobs[1].pending.risk).toBe('payment');runtime.answer(jobs[1].id,{requestId:jobs[1].pending.id,decision:'deny'});
     await payment;expect(browserCalls).toBe(1);expect(second.replies.at(-1).result.success).toBe(false);
+    await invoke('odwyn_notify',{message:'The morning fare dropped by $10.'},37);
+    expect(jobs[1].inboxMessage).toBe('The morning fare dropped by $10.');
     await invoke('odwyn_remember',{note:'Prefer morning trains'},35);expect(store.state.preferences).toBe('Prefer morning trains');
     await invoke('odwyn_schedule',{prompt:'Check train times',at:new Date(Date.now()+60_000).toISOString(),intervalMinutes:0,interactionMode:'confirm'},36);
     expect(second.replies.at(-1).result.success).toBe(true);expect(store.state.schedules).toHaveLength(1);

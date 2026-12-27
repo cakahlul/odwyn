@@ -1,4 +1,4 @@
-import {briefing} from './team.js';
+import {briefing,inboxRows} from './team.js';
 import {publicConnection} from './connections.js';
 import {publicProvider} from './providers.js';
 
@@ -57,7 +57,7 @@ export function workspaceView(store,runtime,logins,globalId,{conversationId=null
    for(const result of digest.results)result.preview=last.get(result.id)?.preview;
  }
  return {
-  briefing:digest,
+  briefing:digest,inboxUnread:[...inboxRows(state)].filter(({item})=>!item.inboxRead).length,
   revision:runtime.revision,scope:`${view}:${conversationId||''}`,conversations,conversationCursor:start+limit<sorted.length?sorted[start+limit-1]?.id:null,jobs,
   agents:state.agents.map(agent=>({...agent,provider:publicProvider(agent.provider),runtime:{...runtime.accounts.get(agent.id),login:logins.get(agent.id)||null}})),
   owner:state.owner,customization:state.customization,appearance:state.appearance,timeZone:state.timeZone,currency:state.currency,preferences:'',
@@ -79,27 +79,16 @@ export function inbox(store,filter,agentId,offset){
   if(!Number.isSafeInteger(offset)||offset<0)throw Error('Invalid inbox page.');
   const {state,db}=store;
   const conversations=new Map(state.conversations.map(c=>[c.id,c]));
-  const runs=new Map(state.workflowRuns.map(r=>[r.id,r]));
-  const seen=new Set(state.jobs.filter(j=>j.pending).map(j=>j.workflowRunId || (j.scheduleId?j.conversationId:null))),entries=[];
+  const entries=[];
   const last=db.query("SELECT substr(text,1,240) AS preview FROM messages WHERE jobId=? AND role='assistant' AND complete=1 ORDER BY position DESC LIMIT 1");
-  for(const job of state.jobs){
+  for(const {job,item,kind} of inboxRows(state)){
+    if(agentId && job.agentId!==agentId)continue;
+    const read=!!item.inboxRead;
+    if(filter==='unread'?read:filter && filter!==kind)continue;
     const chat=conversations.get(job.conversationId);
     if(!chat)continue;
-    const run=runs.get(job.workflowRunId);
-    const key=job.workflowRunId || (job.scheduleId?job.conversationId:null);
-    if(!job.pending && key){
-      if(seen.has(key))continue;
-      seen.add(key);
-    }
-    if(agentId && job.agentId!==agentId)continue;
-    const status=run?.status||job.status;
-    const kind=job.pending||['failed','interrupted'].includes(status)?'attention':job.scheduleId?'reports':'messages';
-    if(!job.pending && !['completed','failed','interrupted'].includes(status))continue;
-    const read=!!job.inboxRead && !job.pending;
-    if(filter==='unread'?read:filter && filter!==kind)continue;
-    if(kind==='messages' && job.workflowStep && !['agent','output'].includes(job.workflowStep.type))continue;
-    entries.push({id:job.id,agentId:job.agentId,conversationId:chat.id,title:job.scheduleTitle||chat.title,kind,read,
-      at:job.endedAt||job.createdAt,preview:job.pending?.title||job.error?.slice(0,240),pending:!!job.pending});
+    entries.push({id:item.id,agentId:job.agentId,conversationId:chat.id,title:job.scheduleTitle||chat.title,kind,read,
+      at:job.endedAt||job.createdAt,preview:job.pending?.detail?.slice(0,240)||job.pending?.title||job.error?.slice(0,240)||job.inboxMessage,pending:!!job.pending});
   }
   entries.sort((a,b)=>Number(b.pending)-Number(a.pending)||b.at.localeCompare(a.at));
   const items=entries.slice(offset,offset+20);

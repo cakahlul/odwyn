@@ -93,6 +93,7 @@ test('Home shows results, collects a suggestion, approves and forgets it, and st
     expect(guidance(s,job)).not.toContain('cheapest');
     await page.setViewportSize({width:375,height:800});
     expect(await page.locator('#team-briefing').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    expect(await page.textContent('#inbox-badge')).toBe('1');
     await page.click('[data-inbox-open]');
     await page.selectOption('#inbox-filter','reports');
     await page.waitForSelector('[data-inbox-read="fare"]');
@@ -107,6 +108,26 @@ test('Home shows results, collects a suggestion, approves and forgets it, and st
     await page.click('[data-inbox-read="fare"]');
     await page.waitForSelector('[data-inbox-read="fare"][data-read=true]');
     await page.click('#inbox form button');
+    const notices=Array.from({length:100},(_,i)=>({...job,id:'alert'+i,scheduleId:null,inboxMessage:'Price dropped '+i}));
+    s.jobs.unshift(...notices);
+    app.runtime.changed();
+    await page.waitForFunction(()=>document.querySelector('#inbox-badge').textContent==='99+');
+    expect(await page.locator('#inbox-badge').isVisible()).toBe(true);
+    expect(await page.locator('#inbox-badge').evaluate(el=>el.getBoundingClientRect().right<=innerWidth)).toBe(true);
+    await page.click('[data-inbox-open]');
+    await page.selectOption('#inbox-filter','messages');
+    await page.check('[data-inbox-select="alert0"]');
+    await page.check('[data-inbox-select="alert1"]');
+    await page.click('#inbox-read');
+    await page.waitForSelector('[data-inbox-read="alert1"][data-read=false]');
+    expect(await page.textContent('#inbox-badge')).toBe('99');
+    await page.check('#inbox-all');
+    page.once('dialog',dialog=>dialog.accept());
+    await page.click('#inbox-delete');
+    await page.waitForSelector('[data-inbox-select="alert20"]');
+    expect(notices.filter(j=>j.inboxDeleted)).toHaveLength(20);
+    expect(s.conversations.find(c=>c.id==='fares').messages[0].text).toContain('9:15');
+    await page.click('#inbox form button');
     await page.click('[data-start-teaching]');
     await page.waitForSelector('#teach-session');
     expect(await page.textContent('#teach-count')).toContain('Recording');
@@ -116,23 +137,29 @@ test('Home shows results, collects a suggestion, approves and forgets it, and st
 
 test('marking a batch read preserves newer results and keeps tied times together',()=>{
   const now=Date.now();
-  const jobs=Array.from({length:12},(_,i)=>({agentId:'m',scheduleId:'s',conversationId:String(i),status:'completed',endedAt:new Date(now-(i===1?2:i)).toISOString()}));
+  const jobs=Array.from({length:12},(_,i)=>({agentId:'m',scheduleId:'s',id:String(i),conversationId:String(i),status:'completed',endedAt:new Date(now-(i===1?2:i)).toISOString()}));
   const state={agents:[{id:'m'}],jobs,schedules:[{id:'s'}],workflowRuns:[]};
   const first=briefing(state,now);
   expect(first.results.length).toBe(11);
   teamDecision(state,{action:'read',through:first.through});
+  expect(jobs.filter(job=>job.inboxRead)).toHaveLength(11);
   expect(briefing(state,now).results.map(r=>r.conversationId)).toEqual(['0']);
 });
 
-test('Inbox groups scheduled steps, separates agent replies and keeps open questions actionable',()=>{
+test('Inbox groups scheduled steps, excludes ordinary replies and keeps open questions actionable',()=>{
   const task={agentId:'a',conversationId:'c',createdAt:'2026-01-01',status:'completed'};
-  const jobs=[{...task,id:'question',scheduleId:'s',pending:{title:'Approve?'},status:'waiting'},{...task,id:'step',scheduleId:'s'},
-    {...task,id:'reply',conversationId:'d',agentId:'b'}];
+  const jobs=[{...task,id:'question',scheduleId:'s',pending:{id:'request',title:'Approve?'},status:'waiting'},{...task,id:'step',scheduleId:'s'},
+    {...task,id:'reply',conversationId:'d',agentId:'b'},{...task,id:'notice',conversationId:'d',agentId:'b',inboxMessage:'Prices dropped.'}];
   const store={state:{jobs,conversations:[{id:'c'},{id:'d'}],workflowRuns:[]},db:{query:()=>({get:()=>({preview:'Reply'})})}};
-  expect(inbox(store,'',null,0).items.map(i=>i.id)).toEqual(['question','reply']);
+  expect(inbox(store,'',null,0).items.map(i=>i.id)).toEqual(['request','notice']);
   expect(inbox(store,'messages','b',0).total).toBe(1);
   expect(inbox(store,'attention',null,0).items[0].preview).toBe('Approve?');
   expect(()=>teamDecision(store.state,{action:'inbox',jobId:'question',read:true})).toThrow();
+  expect(()=>teamDecision(store.state,{action:'inbox',ids:['notice','reply'],operation:'delete'})).toThrow();
+  expect(jobs[3].inboxDeleted).toBeUndefined();
+  teamDecision(store.state,{action:'inbox',ids:['request','notice'],operation:'delete'});
+  expect(inbox(store,'',null,0).total).toBe(0);
+  expect(jobs[0].pending.title).toBe('Approve?');
   Object.assign(jobs[0],{pending:null,status:'completed'});
   expect(inbox(store,'reports',null,0).total).toBe(1);
   expect(inbox(store,'reports',null,20).items).toHaveLength(0);

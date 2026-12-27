@@ -732,6 +732,11 @@ $('#jump-latest').onclick=()=>{followingLatest=true;$('#view').scrollTop=$('#vie
 let preparedConversation = '';
 function render() {
   if (!state) return;
+  const unread=workspace.inboxUnread||0;
+  $('#inbox-unread').textContent=unread+' unread';
+  $('#inbox-badge').hidden=!unread;
+  $('#inbox-badge').textContent=unread>99?'99+':String(unread);
+  $('[data-inbox-open]').setAttribute('aria-label',unread?'Inbox, '+unread+' unread':'Inbox');
   renderQuotePreview();
   visitTutorial(view);
   renderDock();
@@ -1515,12 +1520,60 @@ async function sendFeedback(useful){
     toast(useful?'Marked helpful.':'Review the suggestion on Home.');
   }catch(error){handleError(error);}
 }
+$('#view').addEventListener('change',async event=>{
+  const select=event.target;
+  if(select.id!=='recent-limit')return;
+  select.disabled=true;
+  try{
+    await api('/api/team',{action:'recentLimit',limit:Number(select.value)});
+    await refresh();
+  }catch(error){
+    select.value=workspace.briefing.recentLimit;
+    handleError(error);
+  }finally{select.disabled=false;}
+});
 let inboxPage=0,inboxRequest=0;
-async function showInbox(offset=0){
+const inboxSelection=new Set();
+function updateInboxSelection(){
+  const boxes=[...document.querySelectorAll('[data-inbox-select]')];
+  const count=boxes.filter(box=>box.checked).length;
+  $('#inbox-all').checked=!!count && count===boxes.length;
+  $('#inbox-all').indeterminate=!!count && count<boxes.length;
+  $('#inbox-all').disabled=!boxes.length;
+  $('#inbox-selected').textContent=inboxSelection.size?inboxSelection.size+' selected':'';
+  $('#inbox-delete').disabled=$('#inbox-read').disabled=!inboxSelection.size;
+}
+$('#inbox-items').onchange=event=>{
+  const id=event.target.dataset.inboxSelect;
+  if(!id)return;
+  if(event.target.checked)inboxSelection.add(id);else inboxSelection.delete(id);
+  updateInboxSelection();
+};
+$('#inbox-all').onchange=event=>{
+  for(const box of document.querySelectorAll('[data-inbox-select]')){
+    box.checked=event.target.checked;
+    if(box.checked)inboxSelection.add(box.dataset.inboxSelect);else inboxSelection.delete(box.dataset.inboxSelect);
+  }
+  updateInboxSelection();
+};
+async function changeInbox(ids,read,operation){
+  try{
+    await api('/api/team',{action:'inbox',ids,read,operation});
+    for(const id of ids)inboxSelection.delete(id);
+    await Promise.all([refresh(),showInbox(inboxPage)]);
+  }catch(error){handleError(error);}
+}
+$('#inbox-read').onclick=()=>changeInbox([...inboxSelection],true);
+$('#inbox-delete').onclick=()=>{
+  if(confirm('Delete '+inboxSelection.size+' selected updates from Inbox? Conversations, routines and open requests will stay in place.'))void changeInbox([...inboxSelection],undefined,'delete');
+};
+async function showInbox(offset=0,keepSelection=false){
+  if(!keepSelection)inboxSelection.clear();
   const request=++inboxRequest;
   const params=new URLSearchParams({filter:$('#inbox-filter').value,agent:$('#inbox-agent').value,offset});
   const list=$('#inbox-items');
   list.textContent='Loading updates…';
+  updateInboxSelection();
   try{
     const {items,total}=await api('/api/inbox?'+params,undefined,'GET');
     if(request!==inboxRequest)return;
@@ -1529,11 +1582,12 @@ async function showInbox(offset=0){
     const kinds={reports:'Routine report',messages:'Agent message',attention:'Needs you'};
     list.innerHTML=items.map(item=>{
       const name=workspace.agents.find(a=>a.id===item.agentId)?.customization?.name||defaults.name;
-      return `<article class="team-row"><button class="team-link" data-inbox-chat="${esc(item.conversationId)}" data-item="${esc(item.id)}" ${item.pending?'data-waiting':''}>
+      return `<article class="team-row"><input type="checkbox" data-inbox-select="${esc(item.id)}" aria-label="Select ${esc(item.title)}" ${inboxSelection.has(item.id)?'checked':''}><button class="team-link" data-inbox-chat="${esc(item.conversationId)}" data-item="${esc(item.id)}">
         <small>${item.read?'':'Unread · '}${kinds[item.kind]} · ${esc(date(item.at))}</small>
-        <strong>${esc(name)} · ${esc(item.title)}</strong><span>${esc(plainPreview(item.preview))}</span></button>
-        ${item.pending?'':`<button class="text-button" data-inbox-read="${esc(item.id)}" data-read="${!item.read}">Mark ${item.read?'unread':'read'}</button>`}</article>`;
+        <strong>${esc(name)}${item.kind==='messages'?'':' · '+esc(item.title)}</strong><span>${esc(item.kind==='messages'?item.preview:plainPreview(item.preview))}</span></button>
+        <button class="text-button" data-inbox-read="${esc(item.id)}" data-read="${!item.read}">Mark ${item.read?'unread':'read'}</button></article>`;
     }).join('')||'<p>No updates here yet.</p>';
+    updateInboxSelection();
     $('#inbox-prev').hidden=!offset;
     $('#inbox-next').hidden=offset+items.length>=total;
     $('#inbox-count').textContent=total?`${offset+1}–${offset+items.length} of ${total}`:'';
@@ -1541,8 +1595,8 @@ async function showInbox(offset=0){
   }catch(error){if(request===inboxRequest)list.textContent=error.message;}
 }
 $('#inbox-filter').onchange=$('#inbox-agent').onchange=$('#inbox-refresh').onclick=()=>showInbox();
-$('#inbox-prev').onclick=()=>showInbox(Math.max(0,inboxPage-20));
-$('#inbox-next').onclick=()=>showInbox(inboxPage+20);
+$('#inbox-prev').onclick=()=>showInbox(Math.max(0,inboxPage-20),true);
+$('#inbox-next').onclick=()=>showInbox(inboxPage+20,true);
 $('#feedback-useful').onclick=()=>sendFeedback(true);
 $('#feedback-form').onsubmit=event=>{event.preventDefault();void sendFeedback(false);};
 $('#schedule-form').onsubmit = async event => {
@@ -1713,12 +1767,12 @@ document.addEventListener('click', event => {
     $('#inbox').showModal();void showInbox();return;
   }
   if(target.dataset.inboxRead){
-    void api('/api/team',{action:'inbox',jobId:target.dataset.inboxRead,read:target.dataset.read==='true'}).then(()=>showInbox(inboxPage)).catch(handleError);
+    void changeInbox([target.dataset.inboxRead],target.dataset.read==='true');
     return;
   }
   if(target.dataset.inboxChat){
     $('#inbox').close();
-    if(!target.hasAttribute('data-waiting'))void api('/api/team',{action:'inbox',jobId:target.dataset.item,read:true}).catch(handleError);
+    void perform(()=>api('/api/team',{action:'inbox',jobId:target.dataset.item,read:true}));
     navigate('chat',target.dataset.inboxChat);return;
   }
   if(target.dataset.briefChat){navigate('chat',target.dataset.briefChat);return;}

@@ -44,7 +44,7 @@ export function renderAgentRoster(state, selectedId = null) {
   }).join('');
 }
 
-function renderBriefing(state){
+function renderBriefing(state,latest){
   const b=state.briefing;
   if(!b)return '';
   const name=id=>esc(state.agents.find(a=>a.id===id)?.customization?.name || defaults.name);
@@ -58,14 +58,18 @@ function renderBriefing(state){
   const pending=b.lessons.filter(l=>l.status==='pending');
   return `<section id="team-briefing" aria-label="While you were away">
     <div class="home-section-heading"><h2>${greeting}</h2>${b.through?'<button class="text-button" data-decision="read">Mark as read</button>':''}</div>
+    ${latest.length?`<div class="home-latest"><h3>Where you left off</h3>${latest.map(c=>{
+      const who=c.kind==='room'?'Room':name(c.lastAgentId||c.job?.agentId||c.agentId);
+      const text=c.job?.pending?.title||c.job?.error||(activeStatuses.includes(c.job?.status)?c.job.activity||'In progress':c.preview||c.messages.at(-1)?.text||'Open result');
+      return `<button class="team-link" data-brief-chat="${esc(c.id)}"><strong>${who} · ${esc(plainPreview(c.title))}</strong><span>${esc(plainPreview(text))}</span></button>`;
+    }).join('')}</div>`:''}
     <p>${b.results.length?`While you were away, your team completed ${b.completed} scheduled ${b.completed===1?'run':'runs'}.${b.failed?' '+b.failed+' need another look.':''}`:'No new scheduled results.'} ${b.waiting?`${b.waiting} waiting for you.`:''}</p>
     ${b.minutes?`<p class="team-savings">About ${saved} saved in the last 7 days <small>Based on your estimates</small></p>`:''}
     ${b.remaining?`<p>Showing the oldest ${b.results.length} results. Mark these as read to see ${b.remaining} newer results.</p>`:''}
     ${b.results.map(r=>`<article class="team-row"><button class="team-link" data-brief-chat="${esc(r.conversationId)}"><strong>${name(r.agentId)} · ${esc(r.title)}</strong><small>${esc(date(r.endedAt))} · ${r.status==='completed'?'View result':'Needs review'}</small><span>${esc(plainPreview(r.preview||''))}</span></button>
       ${r.status==='completed'?`<button class="text-button" data-feedback="${esc(r.id)}">Feedback</button>`:''}</article>`).join('')}
     <div class="team-actions">${/^OdwynDesktop\//.test(navigator.userAgent)?'':'<button class="secondary-button" data-start-teaching>Teach Me</button>'}
-      <button class="secondary-button" data-schedule-open>Assign a routine</button>
-      <button class="secondary-button" data-inbox-open>Inbox</button></div>
+      <button class="secondary-button" data-schedule-open>Assign a routine</button></div>
     ${pending.length?`<h3>Suggested changes</h3><p>Approve only what you want your agents to remember.</p>${pending.map(lesson).join('')}`:''}
     <details data-room-disclosure="team-growth"><summary>Responsibilities &amp; experience</summary>
       ${b.agents.map(a=>`<div class="team-member"><strong>${name(a.id)}</strong><small>${a.completed} tasks finished · ${a.useful} marked helpful</small>
@@ -84,16 +88,16 @@ export function renderHome(state, draft = {}) {
   });
   const needs = conversations.filter(c=>c.job?.pending || ['waiting','takeover','failed','interrupted'].includes(c.job?.status));
   const working = conversations.filter(c=>activeStatuses.includes(c.job?.status) && !needs.includes(c));
-  const results = conversations.filter(c=>c.job?.status==='completed' && (c.lastRole==='assistant' || c.messages.some(m=>m.role==='assistant') || c.job.files?.length)).slice(0,3);
-  const featured = new Set([...needs,...working,...results].map(c=>c.id));
-  const recent = conversations.filter(c=>!featured.has(c.id)).slice(0,4);
+  const limit=state.briefing?.recentLimit||5;
+  const recent=conversations.slice(0,limit);
+  const latest=conversations.filter(c=>!c.job?.scheduleId && (c.preview||c.job||c.messages.length)).slice(0,3);
   const agents = renderAgentRoster(state);
   const available=state.agents.filter(agent=>agent.runtime?.account && !state.jobs.some(job=>job.agentId===agent.id && activeStatuses.includes(job.status))).length;
   const overview=`${available} available${needs.length ? ` · ${needs.length} ${needs.length===1 ? 'needs' : 'need'} attention` : ''}`;
   const rows = (items,action) => items.map(conversation=> {
     const job = conversation.job, agent = state.agents.find(a=>a.id===(job?.agentId || conversation.agentId));
     const detail = job?.pending?.title || job?.error || (activeStatuses.includes(job?.status) ? job.events?.at(-1)?.detail : '') || (conversation.kind === 'room' ? `${conversation.memberIds.length} agents in this room` : agent?.customization?.name || defaults.name);
-    return `<button class="home-item" data-conversation="${esc(conversation.id)}"><span class="home-item-icon">${icon(conversation.kind === 'room' ? 'chat' : action==='Review' ? 'shield' : action==='Open result' ? 'check' : 'history')}</span><span class="home-item-copy"><strong>${esc(plainPreview(conversation.title))}</strong><small>${esc(plainPreview(detail))}</small><time datetime="${esc(conversation.activityAt)}">${esc(date(conversation.activityAt))}</time></span><span class="home-item-action">${action}</span>${icon('arrow-up-right')}</button>`;
+    return `<button class="home-item" ${action==='Open'?'data-conversation':'data-brief-chat'}="${esc(conversation.id)}"><span class="home-item-icon">${icon(conversation.kind === 'room' ? 'chat' : action==='Review' ? 'shield' : 'history')}</span><span class="home-item-copy"><strong>${esc(plainPreview(conversation.title))}</strong><small>${esc(plainPreview(detail))}</small><time datetime="${esc(conversation.activityAt)}">${esc(date(conversation.activityAt))}</time></span><span class="home-item-action">${action}</span>${icon('arrow-up-right')}</button>`;
   }).join('');
   const section = (title,items,action) => items.length ? `<section class="home-section" aria-label="${title}"><div class="home-section-heading"><h2>${title}</h2><span class="section-count" aria-label="${items.length} conversations">${items.length}</span></div>${rows(items,action)}</section>` : '';
   return `<div class="home">
@@ -104,13 +108,19 @@ export function renderHome(state, draft = {}) {
         <button class="secondary-button" data-home-search aria-label="Find a conversation">${icon('search')}</button>
       </div>
     </header>
-    ${renderBriefing(state)}
-    ${section('Needs you',needs,'Review')}${section('In progress',working,'Continue')}
+    ${renderBriefing(state,latest)}
+    ${section('Needs you',needs.filter(c=>!latest.includes(c)),'Review')}${section('In progress',working.filter(c=>!latest.includes(c)),'Continue')}
+    ${recent.length?`<section class="home-section home-recent" aria-labelledby="recent-title">
+      <div class="home-section-heading"><h2 id="recent-title">Recent conversations &amp; rooms</h2>
+        <select id="recent-limit" aria-label="Number of recent conversations and rooms">${[5,10,15,20].map(n=>`<option value="${n}" ${n===limit?'selected':''}>Last ${n}</option>`).join('')}</select>
+      </div>
+      ${rows(recent,'Open')}
+    </section>`:''}
     <section class="home-team" aria-labelledby="home-team-title">
       <div class="home-section-heading"><h2 id="home-team-title">Your agents</h2><button class="text-button" data-open-agents>Manage ${icon('arrow-up-right')}</button></div>
       <div class="home-agents">${agents}</div>
     </section>
-    ${section('Recent results',results,'Open result')}${section('Recent conversations',recent,'Continue')}
+
     <section class="home-shortcuts${conversations.length ? ' desktop-shortcuts' : ''}"><div class="home-section-heading"><h2>Quick access</h2></div>
       <div class="shortcuts"><button data-shortcut="workflows">${icon('workflow')}Workflows</button><button data-shortcut="knowledge">${icon('knowledge')}Knowledge</button><button data-shortcut="routines">${icon('clock')}Routines</button></div></section>
   </div>`;
