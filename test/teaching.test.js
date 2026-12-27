@@ -173,3 +173,81 @@ test('workspace switches engines, restores a paused recording and schedules the 
     await browser.close();await app.close();server.stop(true);rmSync(directory,{recursive:true,force:true});
   }
 },45000);
+
+test('Teach Me suggests a weekly funnel report and changes dates only after confirmation',async()=>{
+  const directory=mkdtempSync(join(tmpdir(),'odwyn-funnel-'));
+  const httpCredentials={username:'owner',password:'test-password-long-enough'};
+  let app,source;
+  const server=Bun.serve({hostname:'127.0.0.1',port:0,idleTimeout:90,fetch:req=>app.fetch(req)});
+  const codex=Object.assign(new EventEmitter(),{stop(){},request:async()=>({account:{type:'chatgpt'}})});
+  app=createApp({directory,user:httpCredentials.username,password:httpCredentials.password,origin:server.url.origin,codex,providerOptions:{fetch:async(url,options)=>{
+    source=JSON.parse(options.body);
+    const plan={name:'Signup funnel',report:'Compare conversion and flag the largest drop.',repeat:'weekly',choices:[{step:3,mode:'weekAgo'}]};
+    return Response.json({choices:[{message:{role:'assistant',content:source.tools?'Signup conversion fell by 5 percentage points.':JSON.stringify(plan)},finish_reason:'stop'}]});
+  }}});
+  const browser=await chromium.launch();
+  try{
+    const s=app.runtime.state;
+    s.customization=defaults;
+    s.agents[0].provider={configured:true,type:'openai',model:'test',baseUrl:'https://reports.example/v1',apiKey:'test-key'};
+    s.provider.configured=s.globalProvider.configured=true;
+    await app.runtime.refreshAccount();
+    await app.browser.start();
+    await app.browser.context.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<h2>Signup funnel</h2>Current 65%, previous 70%<input aria-label="Start date" style="position:fixed;inset:0;width:100%;height:100%">'}));
+    const page=await newPageWithoutTutorials(browser,{httpCredentials});
+    page.setDefaultTimeout(12000);
+    page.on('pageerror',console.error);
+    await page.goto(server.url.href);
+    await page.click('[data-start-teaching]');
+    await page.fill('#navigate-url','https://93.184.216.34/funnel');
+    await page.press('#navigate-url','Enter');
+    await page.waitForSelector('#teach-list li');
+    await page.click('#browser-image');
+    await page.waitForSelector('#teach-list li:nth-child(2)');
+    await page.fill('#browser-text','2026-03-01');
+    await page.press('#browser-text','Enter');
+    await page.waitForSelector('#teach-list li:nth-child(3)');
+    await page.fill('#teach-goal','Spot funnel drops');
+    await page.click('#teach-done');
+    await page.waitForSelector('#lesson-review form');
+    expect(JSON.stringify(source)).toContain('Spot funnel drops');
+    expect(JSON.stringify(source)).not.toContain('2026-03-01');
+    expect(source.tools).toBeUndefined();
+    expect(s.workflows).toHaveLength(0);
+    expect(await page.inputValue('[name=mode2]')).toBe('weekAgo');
+    await page.setViewportSize({width:375,height:780});
+    expect(await page.locator('#lesson-review').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await page.setViewportSize({width:1280,height:1100});
+    if(process.env.ODWYN_GUIDE_SHOTS)await page.locator('#lesson-review').screenshot({path:'guide/plan.png'});
+    await page.selectOption('[name=mode2]','yesterday');
+    await page.click('#lesson-review [type=submit]');
+    await page.waitForSelector('#schedule-dialog[open]');
+    expect(await page.inputValue('#schedule-interval')).toBe('10080');
+    expect(s.schedules).toHaveLength(0);
+    const flow=s.workflows[0];
+    expect(flow.steps[2].action.text).toBe('{{dates.yesterday}}');
+    expect(flow.steps.at(-1).prompt).toContain('Compare conversion');
+    expect(flow.steps.at(-1).tools).toEqual([]);
+    expect(flow.steps.at(-2).action.expectedOrigin).toBe('https://93.184.216.34');
+    await page.click('#schedule-form button[type=submit]');
+    await page.waitForSelector('#schedule-dialog',{state:'hidden'});
+    app.runtime.providers.get(s.agents[0].id).configure(s.agents[0].provider);
+    await app.runtime.refreshAccount();
+    expect(enqueueSchedules(s,new Date(s.schedules[0].nextAt),input=>app.runtime.submitRoutine(input))).toBe(1);
+    const run=s.workflowRuns[0];
+    for(let i=0;i<300 && ['running','waiting'].includes(run.status);i++){
+      const job=s.jobs.find(j=>j.pending);
+      if(job){
+        expect(job.pending.type).toBe('interaction');
+        app.runtime.answer(job.id,{requestId:job.pending.id,decision:'allow'});
+      }
+      await Bun.sleep(40);
+    }
+    expect(run.error||run.status).toBe('completed');
+    expect(JSON.stringify(source)).toContain('Current 65%, previous 70%');
+    expect(run.outputs.report).toContain('5 percentage points');
+    expect(briefing(s).completed).toBe(1);
+    s.timeZone='America/New_York';
+    expect(app.runtime.workflowContext({createdAt:'2026-03-09T04:15:00Z'}).dates).toMatchObject({today:'2026-03-09',yesterday:'2026-03-08',weekAgo:'2026-03-02'});
+  }finally{await browser.close();await app.close();server.stop(true);rmSync(directory,{recursive:true,force:true});}
+},45000);

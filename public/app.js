@@ -951,7 +951,7 @@ function openSchedule(id = null, preset) {
   if (schedule) $('#schedule-agent').value=schedule.agentId;
   $('#schedule-actions').replaceChildren();
   for (const prompt of schedule?.actions || [schedule?.prompt ?? preset?.prompt ?? $('#prompt').value]) addScheduleAction(prompt);
-  const interval=schedule?.intervalMinutes ?? 1440;
+  const interval=schedule?.intervalMinutes ?? preset?.intervalMinutes ?? 1440;
   $('#schedule-interval').value=[0,60,1440,10080].includes(interval) ? String(interval) : 'custom';
   $('#schedule-repeat-unit').value='1'; $('#schedule-repeat-count').value=interval || 15;
   updateScheduleRepeat();

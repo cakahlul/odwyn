@@ -553,6 +553,11 @@ export function createApp(options = {}) {
         const auditMatch=pathname.match(/^\/api\/audit\/([a-f0-9-]{36})$/);
         if(auditMatch&&req.method==='GET')return response(store.audit.detail(auditMatch[1],url.searchParams));
         if (pathname === '/api/events' && req.method === 'GET') return events(req,server);
+        if(pathname==='/api/teaching/plan' && req.method==='POST'){
+          const input=await json(req,40000);
+          store.credentials.assertNoSecret(JSON.stringify(input));
+          return response(await reports.proposeLesson(input,req.signal));
+        }
         if(pathname==='/api/team' && req.method==='POST'){
           const input=await json(req);
           if(input.text)store.credentials.assertNoSecret(input.text);
@@ -596,6 +601,7 @@ export function createApp(options = {}) {
           if (collection==='workflows' && id && action==='run' && req.method==='POST') return response(runtime.launchWorkflow(existing,{...await json(req),desktopClient:client}),201);
           if (!action && (req.method==='POST' && !id || req.method==='PUT' && id)) {
             const input={...await json(req,collection==='skills' ? 7_200_000 : 30_000),id:id || randomUUID()};
+            if(collection==='workflows')store.credentials.assertNoSecret(JSON.stringify(input));
             if(collection==='skills' && existing && input.files===undefined)input.files=existing.files;
             const item=collection==='workflows' ? validateWorkflow(input,store.state):validateSkill(input);
             if (collection==='skills' && items.some(s=>s.id!==id && s.name.trim().toLowerCase()===item.name.toLowerCase())) throw new Error('Skill name already exists.');

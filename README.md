@@ -8,11 +8,13 @@
 
 ## Teach → Delegate → Evolve
 
-Every Friday you check train fares. This Friday, show Odwyn how.
+Every week you check where customers leave signup. Show Odwyn once and review its plan.
 
-1. **Teach.** On Home, choose **Teach a task**. Show the search once, check the result and try another destination.
-2. **Delegate.** Choose **Assign a routine**. Pick an agent, a time and when to ask you for permission.
-3. **Evolve.** Open Home to see what happened. Ask for a change like “Put the cheapest return fare first.” Review the suggestion before your agent remembers it.
+1. **Teach.** On Home, choose **Teach Me**. Open your dashboard, select events and dates, then choose **Done · Suggest a routine**.
+2. **Delegate.** Review what repeats, what changes and what the report should cover. Choose **Save and choose time** to confirm a schedule.
+3. **Evolve.** Open Home to see what happened. Ask for a change like “Show the biggest drop first.” Review the suggestion before your agent remembers it.
+
+![Sample Teach Me suggestion for a weekly signup funnel report](guide/plan.png)
 
 [Follow the walkthrough](https://cakahlul.github.io/odwyn/) · [Read it on GitHub](docs/GETTING_STARTED.md) · [Set up the community browser](docs/SETUP.md#community-browser)
 

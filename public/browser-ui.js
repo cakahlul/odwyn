@@ -174,7 +174,7 @@ function setLesson(steps){
   $('#teach-list').replaceChildren();
   if(!steps)return;
   $('#teach-count').textContent=(paused?'Paused':'Recording')+' · '+steps.length+' steps';
-  $('#teach-finish').disabled=!steps.length;
+  $('#teach-done').disabled=$('#teach-finish').disabled=!steps.length;
   for(const step of steps){
     const item=document.createElement('li');
     item.textContent=step.instruction+(step.warning?' — '+step.warning:'');
@@ -295,20 +295,24 @@ export function setupBrowser(stateGetter) {
     if(!lesson)$('#teach-start').click();
   });
   $('#teach-start').onclick=()=>{
+    $('#teach-goal').value='';
     const url=frame?.url && /^https?:/.test(frame.url) ? new URL(frame.url) : null;
     setLesson(url?[{instruction:'Open '+url.origin+url.pathname.replace(/[{}]/g,encodeURIComponent),action:{action:'navigate',url:url.origin+url.pathname.replace(/[{}]/g,encodeURIComponent)}}]:[]);
   };
   $('#teach-cancel').onclick=()=>{
     if(!lesson.length || confirm('Discard the recording? Website actions will remain.'))setLesson(null);
   };
-  $('#teach-finish').onclick=async()=>{
+  $('#teach-done').onclick=$('#teach-finish').onclick=async event=>{
     const steps=lesson;
     if(!steps?.length)return;
+    const smart=event.currentTarget.id==='teach-done',goal=$('#teach-goal').value.trim();
+    const origin=/^https?:/.test(frame?.url)?new URL(frame.url).origin:null;
     try{
       $('#teach-session').inert=true;
       await api('/api/browser/takeover',{enabled:false});
       setLesson(null);
-      document.dispatchEvent(new CustomEvent('odwyn-teach',{detail:steps}));
+      $('#teach-goal').value='';
+      document.dispatchEvent(new CustomEvent('odwyn-teach',{detail:{steps,smart,goal,origin}}));
     }catch(error){handleError(error);}
     finally{$('#teach-session').inert=false;}
   };

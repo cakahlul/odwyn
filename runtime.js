@@ -225,7 +225,13 @@ export class Runtime {
   }
 
   workflowRun(job) {return this.state.workflowRuns.find(r=>r.id===(job.workflowRunId||this.conversation(job)?.roomWorkflowRunId));}
-  workflowContext(run,job) {return {inputs:run.inputs,steps:run.outputs,run:{id:run.id,visits:run.visits}};}
+  workflowContext(run,job) {
+    const dates={};
+    const day=new Intl.DateTimeFormat('sv-SE',{timeZone:this.state.timeZone||undefined}).format(new Date(run.createdAt||Date.now()));
+    for(const [name,days] of Object.entries({today:0,yesterday:1,weekAgo:7,monthAgo:30}))
+      dates[name]=new Date(Date.parse(day)-days*86400000).toISOString().slice(0,10);
+    return {inputs:run.inputs,steps:run.outputs,dates,run:{id:run.id,visits:run.visits}};
+  }
   queueWorkflowStep(run,step,previous) {
     const conversation=this.state.conversations.find(c=>c.id===run.conversationId);
     const job=createJob(this.state,{conversationId:conversation?.id,agentId:step.agentId || run.agentId,prompt:`/${run.workflow.command} · ${step.name}`,interactionMode:previous?.interactionMode || run.interactionMode,scheduleId:run.scheduleId,scheduleTitle:previous?.scheduleTitle,desktopClient:run.desktopClient},false);

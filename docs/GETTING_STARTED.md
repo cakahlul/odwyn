@@ -2,16 +2,28 @@
 
 [Illustrated tour](https://cakahlul.github.io/odwyn/) · [Workspace handbook](USAGE.md) · [Installation](SETUP.md)
 
-Imagine checking train fares every Friday. You want the cheapest return fare, the departure time and a link. You want to buy the ticket yourself.
+## Teach Me in three steps
+
+1. Choose **Home → Teach Me** in the web app. Demonstrate your usual task. For a signup funnel, open the dashboard, choose the events and filter the dates. Show both periods in a table if you want a comparison.
+2. Choose **Done · Suggest a routine**. Your AI sees the goal, site names and step labels. Review its suggestions. Leave “Last 7 days” as a repeated click if the site already moves the dates. For date fields, use **7 days ago** through **Yesterday** for seven complete days.
+3. Check the report question and frequency. **Save and choose time** opens the schedule for confirmation. Check the agent, permissions and first run before choosing **Set routine**. **When I ask** saves a task you can run on demand.
+
+![Sample review of a signup funnel](../guide/plan.png)
+
+**For a weekly update**, open your team board, filter the week and show the relevant work. Try “Draft a short Friday update for leadership. Include completed work, risks, next steps and named owners. Flag missing details.” The draft appears in the conversation. Nothing is emailed automatically.
+
+**What changes each run?** Ask for an event name each time, enter a public fixed value once, or choose a moving date. Dates use the workspace time zone and YYYY-MM-DD format. A prompt for a value pauses the run. The AI writes from the final page’s visible text during replay. A chart drawn only as an image may need its table view. Check the first result before relying on a schedule.
+
+## Walk through a search manually
 
 Open Odwyn in a web browser and choose your agent. If you have no workspace yet, ask your host for a link or [set one up](SETUP.md).
 
 ## Teach a search
 
-1. Choose **Home → Teach a task**. Open a travel website or find it with **Search via SearXNG** if your host has enabled search.
+1. Choose **Home → Teach Me**. Open a travel website or find it with **Search via SearXNG** if your host has enabled search.
 2. Click the destination box in the preview. Enter a city in the typing box and choose **Type**. Click the website’s search button.
 3. Find words on the results page that should appear every time. Enter them under **Expected visible text** and choose **Check**.
-4. Choose **Review workflow**. Check each step and give the workflow a name. Use an agent step if you need a written comparison. A recorded click alone won’t compare prices.
+4. Choose **Edit steps manually**. Check each step and give the workflow a name. Use an agent step if you need a written comparison. A recorded click alone won’t compare prices.
 5. Choose **Save and run**. Try a different destination. Read each request before approving it and check the result in workflow history.
 
 ![A sample recording with five steps](../guide/teach.png)

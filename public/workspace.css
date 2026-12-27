@@ -2465,3 +2465,12 @@ input[type=color]::-moz-color-swatch { border:0; border-radius:6px; }
 .team-member>.team-link {margin-top:10px}
 .team-link:hover strong,.team-link:hover b {text-decoration:underline}
 #team-briefing summary {cursor:pointer;font-weight:600}
+#lesson-review {width:min(560px,94vw);max-height:90dvh;overflow:auto;overflow-wrap:anywhere}
+#lesson-review form,#lesson-review label {display:grid;gap:8px;min-width:0}
+#lesson-review ul {list-style:none;padding:0;margin:0}
+#lesson-review summary {cursor:pointer;font-weight:600}
+#lesson-review ol {padding-left:24px;margin:0}
+#lesson-review li {margin:10px 0}
+#lesson-review :is(input,select,textarea),#teach-goal {width:100%;min-width:0}
+#lesson-review small {color:var(--muted)}
+#lesson-edit {margin-top:10px}

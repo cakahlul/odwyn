@@ -83,3 +83,15 @@ test('report PDF renders long text, tables and multiple pages',async()=>{
   const bytes=await renderReportPdf({title:'Launch plan',createdAt:'2026-11-11T10:00:00Z',markdown:'## Overview\nA standalone report.\n\n| Decision | Status |\n| --- | --- |\n| June 3 launch | Agreed |\n\n'+('## Findings\n'+('Evidence and practical findings. '.repeat(50))+'\n\n').repeat(8)});
   expect(bytes.subarray(0,5).toString()).toBe('%PDF-');expect(bytes.length).toBeGreaterThan(5000);
 },20_000);
+
+test('a weekly writing lesson only shares step metadata and cannot add executable actions',async()=>{
+  const proposal={name:'Friday update',repeat:'weekly',report:'Draft progress, risks and next steps for leadership.',choices:[{step:1,mode:'repeat'}],action:'send'};
+  const p=provider(JSON.stringify(proposal));
+  const reports=createConversationReports({state:fixture(),redact:s=>s,createProvider:()=>p});
+  const plan=await reports.proposeLesson({agentId:'one',goal:'Write my weekly update',steps:[{kind:'click',label:'Team board',text:'private field',url:'private URL'}]},new AbortController().signal);
+  expect(plan).toEqual({name:proposal.name,repeat:'weekly',report:proposal.report,modes:['repeat']});
+  expect(p.calls[0].params.dynamicTools).toEqual([]);
+  expect(p.calls[1].params.input[0].text).not.toContain('private');
+  expect(p.stopped).toBe(true);
+  await reports.close();
+});

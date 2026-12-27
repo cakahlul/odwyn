@@ -63,7 +63,7 @@ function renderBriefing(state){
     ${b.remaining?`<p>Showing the oldest ${b.results.length} results. Mark these as read to see ${b.remaining} newer results.</p>`:''}
     ${b.results.map(r=>`<article class="team-row"><button class="team-link" data-brief-chat="${esc(r.conversationId)}"><strong>${name(r.agentId)} · ${esc(r.title)}</strong><small>${esc(date(r.endedAt))} · ${r.status==='completed'?'View result':'Needs review'}</small><span>${esc(plainPreview(r.preview||''))}</span></button>
       ${r.status==='completed'?`<button class="text-button" data-feedback="${esc(r.id)}">Feedback</button>`:''}</article>`).join('')}
-    <div class="team-actions">${/^OdwynDesktop\//.test(navigator.userAgent)?'':'<button class="secondary-button" data-start-teaching>Teach a task</button>'}
+    <div class="team-actions">${/^OdwynDesktop\//.test(navigator.userAgent)?'':'<button class="secondary-button" data-start-teaching>Teach Me</button>'}
       <button class="secondary-button" data-schedule-open>Assign a routine</button></div>
     ${pending.length?`<h3>Suggested changes</h3><p>Approve only what you want your agents to remember.</p>${pending.map(lesson).join('')}`:''}
     <details data-room-disclosure="team-growth"><summary>Responsibilities &amp; experience</summary>

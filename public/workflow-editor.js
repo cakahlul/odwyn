@@ -25,7 +25,7 @@ export function createWorkflowEditor(getState,refresh,onRun) {
   const position=index=>draft.steps[index].position;
   const source=id=>id==='$start' ? {position:{x:48,y:220},name:'When run',type:'trigger',next:draft.start}:draft.steps.find(s=>s.id===id);
   const setTarget=(id,port,target)=>{if(id==='$start')draft.start=target;else source(id)[port]=target;};
-  const uniqueCommand=name=>{const base=slug(name);let result=base,index=2;while([...getState().workflows,...getState().skills].some(w=>w.command===result && w.id!==draft.id))result=`${base}-${index++}`;return result;};
+  const uniqueCommand=(name,id=draft?.id)=>{const base=slug(name);let result=base,index=2;while([...getState().workflows,...getState().skills].some(w=>w.command===result && w.id!==id))result=`${base}-${index++}`;return result;};
   function sync() {
     if(!draft)return;
     const step=draft.steps[selected],oldId=step?.id;
@@ -277,5 +277,5 @@ export function createWorkflowEditor(getState,refresh,onRun) {
     if(event.target.matches('[data-wf-select]') && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();sync();remember();const index=Number(event.target.dataset.wfSelect),point=position(index);point.x=Math.max(0,Math.min(10000,point.x+(event.key==='ArrowRight' ? 20:event.key==='ArrowLeft' ? -20:0)));point.y=Math.max(0,Math.min(10000,point.y+(event.key==='ArrowDown' ? 20:event.key==='ArrowUp' ? -20:0)));paintCanvas();editor.querySelector(`[data-wf-select="${index}"]`).focus();}
   });
   new ResizeObserver(()=>{if(editor.open)resizeWorld();}).observe(viewport);
-  return {open};
+  return {open,uniqueCommand};
 }
