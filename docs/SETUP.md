@@ -4,7 +4,7 @@
 
 ## Run locally
 
-Install Bun 1.4.2 or newer (tested on stable 1.4.5) and the CLI for your chosen provider, or use an OpenAI-compatible API. Older Bun releases can close Chromium's control pipes during garbage collection; run `bun upgrade` before setup. Install Chromium with the command below for browser work.
+Install Bun 1.4.2 or newer (tested on stable 1.4.5) and the CLI for your chosen provider, or use an OpenAI-compatible API. Older Bun releases can close Chromium's control pipes during garbage collection; run `bun upgrade` before setup. The browser install command installs the Playwright builds of Chromium and Firefox.
 
 From the project directory:
 
@@ -88,6 +88,8 @@ See [.env.example](../.env.example) for the initial configuration. Settings save
 | `ODWYN_PROVIDER`, `ODWYN_MODEL` | Initial provider and model. |
 | `ODWYN_CLAUDE_COMMAND` | Claude executable; defaults to `claude`. |
 | `ODWYN_API_BASE_URL`, `ODWYN_API_KEY` | Initial API connection. |
+| `ODWYN_SEARXNG_URL` | Optional server-wide [SearXNG](#local-web-search) base URL for browser-enabled agents. Restart after changing. |
+| `ODWYN_UNGOOGLED_EXECUTABLE` | Local [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium) executable. When configured, this is the default for workspaces without a saved selection. |
 | `ODWYN_BROWSER_EXECUTABLE`, `ODWYN_HEADLESS` | Chromium executable and display settings. |
 | `BUN_PATH` | Optional Bun interpreter path for PM2. |
 
@@ -120,3 +122,28 @@ Keep the resulting database-and-key backup outside the live data directory. The 
 To roll back before accepting new writes, stop Odwyn, restore each original database together with its matching key, and use the previous application version. Remove stale live `-wal`/`-shm` files only with every database connection closed. After new writes, do not overwrite the current database with an older backup: preserve the current files and reconcile those messages first.
 
 To rebuild vector memory, reinstall the matching model and run `bun run memory:index ./data` while the service is stopped. In normal operation the durable queue indexes new and changed messages automatically. Embedding model changes require an index rebuild; the application does not mix incompatible vector generations.
+
+## Community browser
+
+On Linux x86-64, run `bun run browser:community` to install a pinned [portable ungoogled-chromium build](https://github.com/ungoogled-software/ungoogled-chromium-portablelinux/releases/tag/159.0.8154.112-1). The installer checks the archive against its pinned SHA-256 digest before extracting it. Add the printed `ODWYN_UNGOOGLED_EXECUTABLE` line to `.env` and restart Odwyn. On other platforms, point that variable to a compatible local build. The pinned browser does not update itself. Keep the executable current.
+
+Use **Settings → Preferences → Workspace browser** to choose Ungoogled Chromium, Firefox or Chromium. Finish running tasks and hand back control first. Switching closes the idle session. Each engine has a separate persistent profile, so sign in again on the new engine. The native Mac desktop browser is unchanged.
+
+The preview reports engine, HTTP status and recovery guidance. When a site asks for verification, use takeover to complete it manually. Website policies and network conditions still apply. The browser proxy protects private network destinations. Service workers remain disabled. HTTPS OAuth callback routing can disable the HTTP cache for that context.
+
+## Local web search
+
+Odwyn can use a private [SearXNG instance](https://docs.searxng.org/dev/search_api.html) for browser-enabled web agents and Teach by doing. No search API key is required. Queries go to the configured upstream engines. Use public queries only. Search results may be incomplete or rate-limited.
+
+For the bundled Docker Compose setup, run these commands once from the repository root after creating Odwyn’s `.env`. Skip any variable you have already set.
+
+```sh
+printf '\nSEARXNG_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env
+printf 'ODWYN_SEARXNG_URL=http://127.0.0.1:8888/\n' >> .env
+docker compose up -d searxng
+curl http://127.0.0.1:8888/healthz
+```
+
+Restart Odwyn. The container listens on host loopback only. Use `docker compose stop searxng` to stop it. After changing the bundled engine list or secret, run `docker compose up -d --force-recreate searxng`.
+
+For an existing trusted instance, set only `ODWYN_SEARXNG_URL` to its base URL and enable JSON in `search.formats`. Remove this variable and restart Odwyn to disable search. **Ask me** prompts before agent searches. Searches you submit manually run immediately.

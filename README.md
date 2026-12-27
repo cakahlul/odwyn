@@ -2,9 +2,21 @@
 
 **Help with the oddly specific.** A self-hosted workspace for AI agents that research, browse, collaborate, and turn your goals into something useful.
 
-[Get started](#get-started) · [Explore the workspace](docs/USAGE.md) · [Connect your AI provider](docs/SETUP.md#connect-a-provider) · [Development](docs/DEVELOPMENT.md)
+[Take the illustrated tour](https://cakahlul.github.io/odwyn/) · [Get started](#get-started) · [Explore the workspace](docs/USAGE.md) · [Connect your AI provider](docs/SETUP.md#connect-a-provider) · [Development](docs/DEVELOPMENT.md)
 
 ![Odwyn: help with the oddly specific. An illustrated example shows agents researching and comparing options for a quiet weekend in Kyoto.](docs/images/odwyn-hero.svg)
+
+## Teach → Delegate → Evolve
+
+Every Friday you check train fares. This Friday, show Odwyn how.
+
+1. **Teach.** On Home, choose **Teach a task**. Show the search once, check the result and try another destination.
+2. **Delegate.** Choose **Assign a routine**. Pick an agent, a time and when to ask you for permission.
+3. **Evolve.** Open Home to see what happened. Ask for a change like “Put the cheapest return fare first.” Review the suggestion before your agent remembers it.
+
+[Follow the walkthrough](https://cakahlul.github.io/odwyn/) · [Read it on GitHub](docs/GETTING_STARTED.md) · [Set up the community browser](docs/SETUP.md#community-browser)
+
+![Sample Home briefing showing a completed train fare check, estimated time saved and a change awaiting approval](guide/briefing.png)
 
 ## Fewer loose ends. More finished plans.
 
@@ -24,7 +36,8 @@ Give each agent a name, a role, a personality, and a provider. Add skills for re
 
 ![Six parts of Odwyn: customizable agents, browser takeover, collaborative rooms, skills and knowledge, workflows and routines, and activity logs.](docs/images/odwyn-features.svg)
 
-- **Browse together.** Agents use a persistent Chromium session. Take over in a centered browser preview when you need to sign in or handle a page yourself, then hand control back.
+- **[Teach by doing](docs/WORKFLOWS.md#teach-by-doing).** Search with [self-hosted SearXNG](docs/SETUP.md#local-web-search), demonstrate a task in browser takeover, review the generated workflow and try it with new inputs.
+- **Browse together.** Choose a [community browser or Firefox](docs/SETUP.md#community-browser) with separate persistent sessions. Take over in a centered browser preview when you need to sign in or handle a page yourself, then hand control back.
 - **Remember useful context.** Agents can recall conversations from their workspace across AI providers. Keyword search works out of the box; optional local semantic memory finds related history even when the wording differs.
 - **See what happened.** The audit log shows task activity, elapsed time, and available token usage. Provider-reported charges and supported API-equivalent estimates are labelled separately.
 - **Ask Oddy.** The platform assistant helps manage agents, rooms, workflows, and workspaces in plain language. It asks for approval before making changes.

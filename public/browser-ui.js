@@ -1,4 +1,4 @@
-import {workspaceUrl, $, esc, icon, api, handleError } from './ui.js';
+import {storageKey, workspaceUrl, $, esc, icon, api, handleError } from './ui.js';
 
 let frame = null; let frameBusy = false; let getState; let emptyMarkup;
 const minimizedPreviews = new Set();
@@ -41,8 +41,8 @@ function updateConversationFrame() {
   image.hidden = !current?.image || !!current?.loading;
   if (current?.image) image.src = `data:image/jpeg;base64,${current.image}`;
   else image.removeAttribute('src');
-  status.hidden = !!current?.image && !current?.loading && !current?.error;
-  status.textContent = current?.error|| (current?.dialog ? `Website confirmation: ${current.dialog}. Open browser controls to respond.` : current?.loading ? 'Waiting for the popup website to open…' : 'Waiting for the browser preview…');
+  status.hidden = !!current?.image && !current?.loading && !current?.error && !current?.issue;
+  status.textContent = current?.error||current?.issue|| (current?.dialog ? `Website confirmation: ${current.dialog}. Open browser controls to respond.` : current?.loading ? 'Waiting for the popup website to open…' : 'Waiting for the browser preview…');
   $('#conversation-browser-url').textContent = current?.loading ? 'Waiting for popup website…' : current?.url === 'about:blank' ? 'Ready for a website' : current?.url || '';
 }
 
@@ -53,7 +53,7 @@ export async function refreshFrame() {
     const response = await fetch(workspaceUrl('/api/browser/frame'), { signal: AbortSignal.timeout(50_000) });
     if (!response.ok) throw new Error('Browser preview unavailable');
     frame = await response.json();
-    $('#browser-preview-status').textContent=frame?.error||'';
+    $('#browser-preview-status').textContent=frame?.error || [frame?.engine,frame?.httpStatus?'HTTP '+frame.httpStatus:'',frame?.issue].filter(Boolean).join(' · ');
     updateConversationFrame();
     if (!frame) {
       if ($('#browser-image') || $('.browser-dialog')) $('#browser-viewport').innerHTML = emptyMarkup;
@@ -115,7 +115,15 @@ export function updateBrowser(state) {
   updateConversationFrame();
   if (preview?.open && frame?.jobId !== preview.dataset.job) void refreshFrame();
   const controlled = state.runtime.takeover;
+  const repair=state.jobs.find(j=>j.id===state.runtime.activeJobId && j.pending?.repair)?.pending.id;
+  $('#repair-option').hidden=!repair || !controlled;
+  if(!controlled || $('#repair-next').value!==repair)$('#repair-next').checked=false;
+  $('#repair-next').value=repair||'';
   if(controlled&&!takeoverActive){
+    try{
+      const draft=JSON.parse(sessionStorage.getItem(lessonKey));
+      if(!lesson && Array.isArray(draft)){paused=true;setLesson(draft);}
+    }catch{ /* A missing draft starts a clean session. */ }
     const location=state.browserLocation;
     if(location || !locationLoaded){
       $('#browser-latitude').value=location?.latitude ?? '';
@@ -131,6 +139,10 @@ export function updateBrowser(state) {
   $('#panel-footer-text').textContent = controlled ? 'Finish your step, then hand the browser back.' : 'Agent actions appear in Activity.';
   if(controlled&&!takeoverActive)openTakeover();
   else if(!controlled&&takeoverActive){
+    setLesson(null);
+    $('#browser-select').hidden=true;
+    $('#browser-select select').replaceChildren();
+    $('#browser-select').onsubmit=null;
     $('#browser-takeover-dialog').close();contentHome.after($('#browser-content'));
     $('#browser-content').hidden = $('#browser-tab').getAttribute('aria-selected') !== 'true';
     $('#browser-toggle').setAttribute('aria-controls','browser-panel');setBrowserVisible(true);
@@ -142,9 +154,75 @@ async function control(enabled = !getState()?.runtime.takeover) {
   try { await api('/api/browser/takeover', { enabled }); await refreshFrame(); }
   catch (error) { handleError(error); }
 }
-async function action(input) {
-  try { await api('/api/browser/action', input); await refreshFrame(); }
+let lesson, paused=false;
+const lessonKey=storageKey('odwyn-teaching');
+function setLesson(steps){
+  lesson=steps;
+  if(!steps)paused=false;
+  try{
+    if(steps)sessionStorage.setItem(lessonKey,JSON.stringify(steps));
+    else sessionStorage.removeItem(lessonKey);
+  }catch{ /* Storage can be disabled in private windows. */ }
+  $('#teach-pause').textContent=paused?'Resume':'Pause';
+  $('#teach-undo').disabled=!steps?.length;
+  $('#teach-check').hidden=paused;
+  $('#teach-search').hidden=paused||!getState()?.runtime.webSearch;
+  $('#teach-search').reset();
+  $('#teach-results').replaceChildren();
+  $('#teach-start').hidden=!!steps;
+  $('#teach-session').hidden=!steps;
+  $('#teach-list').replaceChildren();
+  if(!steps)return;
+  $('#teach-count').textContent=(paused?'Paused':'Recording')+' · '+steps.length+' steps';
+  $('#teach-finish').disabled=!steps.length;
+  for(const step of steps){
+    const item=document.createElement('li');
+    item.textContent=step.instruction+(step.warning?' — '+step.warning:'');
+    if(step.field)item.title='Run input: '+step.field;
+    $('#teach-list').append(item);
+  }
+  $('#teach-list').scrollTop=$('#teach-list').scrollHeight;
+}
+async function action(input,recorded) {
+  const steps=paused?null:lesson;
+  if(steps && $('#teach-session').ariaBusy==='true')return handleError(Error('Wait for the current browser action to finish.'));
+  try {
+    if(steps){
+      if(steps.length>=60 || (['type','select'].includes(input.action) && steps.filter(s=>s.field).length>=30))throw Error('Recording full. Review the workflow before continuing.');
+      $('#teach-session').ariaBusy='true';
+      $('#teach-session').inert=true;
+      $('#browser-type').inert=true;
+      $('#teach-finish').disabled=true;
+    }
+    if(input.action==='click' && $('#repair-next').checked){
+      input.repair=$('#repair-next').value;
+      $('#repair-next').checked=false;
+    }
+    const {step,select}=await api('/api/browser/action', steps?{...input,teach:true}:input);
+    const picker=$('#browser-select');
+    picker.hidden=!select;
+    picker.querySelector('select').replaceChildren(...(select?.options||[]).map(item=>new Option(item.label,item.value)));
+    picker.onsubmit=event=>{
+      event.preventDefault();
+      if(select)void action({action:'select',ref:select.ref,text:picker.querySelector('select').value});
+    };
+    await refreshFrame();
+    if(step && steps===lesson){
+      const entry=recorded||step;
+      if(step.warning)entry.warning=step.warning;
+      if(!entry.action)paused=true;
+      setLesson([...steps,entry]);
+    }
+  }
   catch (error) { handleError(error); }
+  finally {
+    if(steps){
+      $('#teach-session').ariaBusy='false';
+      $('#teach-session').inert=false;
+      $('#browser-type').inert=false;
+      $('#teach-finish').disabled=!lesson?.length;
+    }
+  }
 }
 
 export function setupBrowser(stateGetter) {
@@ -165,7 +243,78 @@ export function setupBrowser(stateGetter) {
   });
   $('#browser-close').onclick = () => setBrowserVisible(false);
   $('#browser-refresh').onclick = refreshFrame;
-  $('#takeover-button').onclick = () => control();
+  $('#teach-search').onsubmit=async event=>{
+    event.preventDefault();
+    const form=event.target, steps=lesson;
+    if(!steps || $('#teach-session').ariaBusy==='true')return;
+    const box=$('#teach-results');
+    try{
+      if(steps.length>=60 || steps.filter(s=>s.field).length>=30)throw Error('Recording full. Review the workflow before continuing.');
+      form.inert=true;
+      box.textContent='Searching…';
+      const {results,unavailable}=await api('/api/browser/search',{query:form.querySelector('input').value});
+      if(lesson!==steps)return;
+      if(results.length)setLesson([...steps,{instruction:'Search via SearXNG',field:'Search query',action:{action:'search'}}]);
+      box.textContent=(results.length?'Choose a result.':'No results.')+(unavailable?' Engines unavailable: '+unavailable:'');
+      for(const result of results){
+        const button=document.createElement('button');
+        button.className='text-button';
+        const site=new URL(result.url).origin;
+        button.textContent=site+' · '+result.title;
+        button.onclick=()=>action({action:'navigate',url:result.url},{instruction:'Open result from '+site,action:{action:'open_result',origin:site,index:results.filter(r=>new URL(r.url).origin===site).indexOf(result)}});
+        box.append(button);
+      }
+    }catch(error){if(lesson===steps)box.textContent=error.message;}
+    finally{form.inert=false;}
+  };
+  $('#teach-pause').onclick=()=>{paused=!paused;setLesson(lesson);};
+  $('#teach-undo').onclick=()=>setLesson(lesson.slice(0,-1));
+  $('#teach-manual').onclick=()=>{
+    if(lesson.length>=60)return handleError(Error('Recording full. Review the workflow before continuing.'));
+    const instruction=prompt('What should the owner do during takeover? Leave out private details.','Complete sign-in');
+    if(instruction?.trim()){
+      paused=true;
+      setLesson([...lesson,{instruction:instruction.trim().replace(/[{}]/g,' ').slice(0,500)}]);
+    }
+  };
+  $('#teach-check').onsubmit=async event=>{
+    event.preventDefault();
+    const field=event.target.querySelector('input'),text=field.value.trim();
+    if(!text || /[{}]/.test(text))return handleError(Error('Enter public page text without braces.'));
+    if(!/^https?:/.test(frame?.url))return handleError(Error('Open a website before adding a check.'));
+    await action({action:'read',checkText:text},{instruction:'Check for '+text,action:{action:'read',expectedText:text,expectedOrigin:new URL(frame.url).origin}});
+    field.value='';
+  };
+  document.addEventListener('click',async event=>{
+    if(!event.target.closest('[data-start-teaching]'))return;
+    if(getState()?.runtime.takeover)openTakeover();
+    else {
+      try{await api('/api/browser/takeover',{enabled:true});}
+      catch(error){handleError(error);return;}
+    }
+    if(!lesson)$('#teach-start').click();
+  });
+  $('#teach-start').onclick=()=>{
+    const url=frame?.url && /^https?:/.test(frame.url) ? new URL(frame.url) : null;
+    setLesson(url?[{instruction:'Open '+url.origin+url.pathname.replace(/[{}]/g,encodeURIComponent),action:{action:'navigate',url:url.origin+url.pathname.replace(/[{}]/g,encodeURIComponent)}}]:[]);
+  };
+  $('#teach-cancel').onclick=()=>{
+    if(!lesson.length || confirm('Discard the recording? Website actions will remain.'))setLesson(null);
+  };
+  $('#teach-finish').onclick=async()=>{
+    const steps=lesson;
+    if(!steps?.length)return;
+    try{
+      $('#teach-session').inert=true;
+      await api('/api/browser/takeover',{enabled:false});
+      setLesson(null);
+      document.dispatchEvent(new CustomEvent('odwyn-teach',{detail:steps}));
+    }catch(error){handleError(error);}
+    finally{$('#teach-session').inert=false;}
+  };
+  $('#takeover-button').onclick = () => {
+    if(!lesson?.length || confirm('Discard this demonstration and hand back control?'))void control();
+  };
   $('#browser-viewport').addEventListener('click', event => { if (event.target.closest('#open-browser')) void control(true); });
   const tablist = $('#browser-tab').parentElement;
   const tabs = [...tablist.querySelectorAll('[role="tab"]')];

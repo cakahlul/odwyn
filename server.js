@@ -1,3 +1,4 @@
+import {teamDecision} from './team.js';
 import {workspaceView,summaryFields} from './state-view.js';
 import {createCharacterCreations} from './character-creation.js';
 import {LocalEmbeddings} from './embeddings.js';
@@ -11,7 +12,7 @@ import { openStore, findAgent, deleteAgent, createRoom, updateRoom, createJob } 
 import { oddyAction, oddyScreen, oddyHistory, historyCollections } from './oddy.js';
 import { AIProvider, validateProvider, publicProvider, providerModels } from './providers.js';
 import { Browser } from './browser.js';
-import { Runtime } from './runtime.js';
+import { Runtime, searchWeb } from './runtime.js';
 import { validateWorkflow, validateSkill, importSkill } from './workflows.js';
 import { validateProfile, defaults, profileTextLimit, ownerPreferenceKeys, currencies, validateAppearance } from './public/profile.js';
 import { fetchImage } from './proxy.js';
@@ -61,6 +62,7 @@ export function createApp(options = {}) {
   const codex = new AIProvider({ config: store.state.provider, home, workspace, isolated:!!options.workspaceId&&!options.oddyHome, codex: options.codex, ...options.providerOptions });
   let runtime;
   const browser = options.browser || new Browser({ directory, executablePath: (process.env.ODWYN_BROWSER_EXECUTABLE ?? process.env.SIDEKICK_BROWSER_EXECUTABLE) || undefined, headless: (process.env.ODWYN_HEADLESS ?? process.env.SIDEKICK_HEADLESS) !== 'false',
+    engine:store.state.browserEngine, communityPath:process.env.ODWYN_UNGOOGLED_EXECUTABLE,
     getLocation:()=>store.state.browserLocation || null,
     findFile: id => store.state.files.find(file => file.id === id),
     onFile: file => {
@@ -123,6 +125,7 @@ export function createApp(options = {}) {
     const transport=new Transport(new URL(connection.url),{authProvider:provider,fetch:(url,init={})=>fetch(url,{...init,signal:AbortSignal.timeout(connection.timeoutMs)})});
     try{await transport.finishAuth(url.searchParams.get('code'));}finally{await transport.close().catch(()=>{});}
   }
+  browser.httpsCallback=mcpOAuthOrigin.protocol==='https:';
   browser.onOAuthCallback=async url=>{
     const expected=new URL(connectionRedirect);
     if(url.origin!==expected.origin||url.pathname!==expected.pathname||url.searchParams.get('workspace')!==expected.searchParams.get('workspace')||!connectionLogins.has(url.searchParams.get('state')))return null;
@@ -550,6 +553,13 @@ export function createApp(options = {}) {
         const auditMatch=pathname.match(/^\/api\/audit\/([a-f0-9-]{36})$/);
         if(auditMatch&&req.method==='GET')return response(store.audit.detail(auditMatch[1],url.searchParams));
         if (pathname === '/api/events' && req.method === 'GET') return events(req,server);
+        if(pathname==='/api/team' && req.method==='POST'){
+          const input=await json(req);
+          if(input.text)store.credentials.assertNoSecret(input.text);
+          teamDecision(store.state,input);
+          runtime.changed();
+          return response({ok:true});
+        }
         if(pathname==='/api/tutorials'){
           if(req.method==='GET')return response(store.state.tutorials||{});
           if(req.method==='PUT'){
@@ -753,7 +763,14 @@ export function createApp(options = {}) {
           const owner = validateProfile({...defaults,...store.state.owner,...Object.fromEntries(ownerPreferenceKeys.filter(key=>Object.hasOwn(input,key)).map(key=>[key,input[key]]))});
           const config = input.provider === undefined ? null : validateProvider(input.provider,store.state.globalProvider);
           checkSettings(config ? ['provider'] : []);
+          const switchEngine=input.browserEngine!==undefined && input.browserEngine!==browser.engine;
+          if(switchEngine){
+            if(!browser.engines?.includes(input.browserEngine))throw Error('Choose an installed browser.');
+            if(runtime.takeover || runtime.activeJobs().length)throw Error('Hand back the browser and finish active tasks before switching.');
+            if(browser.context)await browser.reset();
+          }
           const changedAgents = config ? await changeGlobalProvider(config) : [];
+          if(switchEngine)store.state.browserEngine=browser.engine=input.browserEngine;
           store.state.owner = Object.fromEntries(ownerPreferenceKeys.map(key=>[key,owner[key]]));
           store.state.preferences = input.text.trim();
           store.state.timeZone = timeZone;
@@ -817,11 +834,26 @@ export function createApp(options = {}) {
           store.state.browserLocation=input.remember ? location : null;
           runtime.changed();return response({ok:true,location:store.state.browserLocation});
         }
+        if (pathname === '/api/browser/search' && req.method === 'POST') {
+          if (!runtime.takeover) return response({error:'Take browser control first.'},409);
+          return response(await searchWeb((await json(req)).query));
+        }
         if (pathname === '/api/browser/action' && req.method === 'POST') {
           if (!runtime.takeover) return response({ error: 'Take browser control first.' }, 409);
           const input = await json(req);
-          const result = await browser.action(input, () => runtime.takeover);
-          runtime.changed(); return response({ ok: true, url: result.url });
+          let step;
+          const recovery=input.repair && runtime.activeJobs().find(j=>j.id===browser.owner && j.pending?.repair && j.pending.id===input.repair);
+          if(input.repair && (!recovery || input.action!=='click'))throw Error('This correction is no longer available.');
+          const result = await browser.action(input, () => runtime.takeover, input.teach===true || recovery ? value=>{step=value;} : undefined);
+          if(recovery){
+            const target=recovery.workflowStep.action;
+            if(!recovery.pending?.repair || !step?.action || step.warning || step.action.tag!==target.tag || step.action.origin!==target.origin || !step.action.label)throw Error('The click ran, but this control cannot replace the original. Finish the step manually.');
+            store.credentials.assertNoSecret(step.action.label);
+            recovery.replacementLabel=step.action.label;
+          }
+          if(input.checkText && input.action==='read' && !result.text?.includes(textInput(input.checkText,160)))throw Error('Text not visible. Check the page and try again.');
+          const select=result.elements?.find(el=>el.tag==='select' && el.focused);
+          runtime.changed(); return response({ ok: true, url: result.url, step,select });
         }
         if (pathname === '/api/files' && req.method === 'POST') {
           const form = await req.formData(); const file = form.get('file');

@@ -97,6 +97,25 @@ export function validateWorkflow(input,state) {
   if(steps.some(s=>s.type==='room')&&steps.some(s=>s.type!=='room'))throw new Error('Use room stages together in a room workflow. Keep individual task workflows separate.');
   const ids = new Set(steps.map(s=>s.id));
   if (ids.size!==steps.length) throw new Error('Step IDs must be unique.');
+  for(const step of steps){
+    if(step.type!=='browser')continue;
+    const a=step.action;
+    if(a.action==='search' && !a.text?.trim())throw Error('Enter a SearXNG search query.');
+    if(a.action==='open_result'){
+      if(!steps.some(s=>s.type==='browser' && s.id===a.search && s.action.action==='search'))throw Error('Choose an existing search step for '+step.name+'.');
+      if(!a.origin || !Number.isInteger(a.index) || a.index<0 || a.index>4)throw Error('Choose a site and a result number between 0 and 4.');
+    }
+    if(a.label && (!a.tag || !a.origin || typeof a.label!=='string'))throw Error('A recorded control requires a label, tag and site.');
+    for(const origin of [a.origin,a.expectedOrigin]){
+      if(origin && (!/^https?:\/\//.test(origin) || new URL(origin).origin!==origin))throw Error('Use a site origin without a path, such as https://example.com.');
+    }
+    for(const value of Object.values(a)){
+      if(typeof value!=='string')continue;
+      for(const [,name] of value.matchAll(/\{\{\s*inputs\.([\w-]+)\s*\}\}/g)){
+        if(!inputs.some(field=>field.name===name))throw Error('Missing input '+name+' in '+step.name+'.');
+      }
+    }
+  }
   const start = input.start || steps[0].id;
   if (!ids.has(start) || steps.some(s=>s.next!==null && !ids.has(s.next) || s.type==='condition' && s.otherwise!==null && !ids.has(s.otherwise))) throw new Error('Connections must point to an existing step or Finish.');
   const maxSteps = input.maxSteps ?? 100;

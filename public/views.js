@@ -44,6 +44,36 @@ export function renderAgentRoster(state, selectedId = null) {
   }).join('');
 }
 
+function renderBriefing(state){
+  const b=state.briefing;
+  if(!b)return '';
+  const name=id=>esc(state.agents.find(a=>a.id===id)?.customization?.name || defaults.name);
+  const hour=new Date().getHours();
+  const greeting=hour<12?'Good morning':hour<18?'Good afternoon':'Good evening';
+  const saved=b.minutes>=60?Math.floor(b.minutes/60)+'h '+b.minutes%60+'m':b.minutes+' min';
+  const lesson=l=>`<article class="team-row"><div><strong>${name(l.agentId)} · ${l.repair?'Workflow correction':esc(state.schedules.find(s=>s.id===l.scheduleId)?.title || (l.scheduleId?'This routine':'All agent tasks'))}</strong>
+    <p>${esc(l.text)}</p>${l.count>1?`<small>Suggested on ${l.count} tasks</small>`:''}</div>
+    <div class="team-actions">${l.stale?'Workflow changed':l.status==='pending'?`<button class="secondary-button" data-decision="approve" data-lesson="${esc(l.id)}" data-status="pending">Approve</button>`:''}
+    <button class="text-button" data-decision="${l.repair&&!l.stale&&l.status==='approved'?'undo':'remove'}" data-lesson="${esc(l.id)}" data-status="${l.status}">${l.stale||l.status==='pending'?'Dismiss':l.repair?'Undo':'Forget'}</button></div></article>`;
+  const pending=b.lessons.filter(l=>l.status==='pending');
+  return `<section id="team-briefing" aria-label="While you were away">
+    <div class="home-section-heading"><h2>${greeting}</h2>${b.through?'<button class="text-button" data-decision="read">Mark as read</button>':''}</div>
+    <p>${b.results.length?`While you were away, your team completed ${b.completed} scheduled ${b.completed===1?'run':'runs'}.${b.failed?' '+b.failed+' need another look.':''}`:'No new scheduled results.'} ${b.waiting?`${b.waiting} waiting for you.`:''}</p>
+    ${b.minutes?`<p class="team-savings">About ${saved} saved in the last 7 days <small>Based on your estimates</small></p>`:''}
+    ${b.remaining?`<p>Showing the oldest ${b.results.length} results. Mark these as read to see ${b.remaining} newer results.</p>`:''}
+    ${b.results.map(r=>`<article class="team-row"><button class="team-link" data-brief-chat="${esc(r.conversationId)}"><strong>${name(r.agentId)} · ${esc(r.title)}</strong><small>${esc(date(r.endedAt))} · ${r.status==='completed'?'View result':'Needs review'}</small><span>${esc(plainPreview(r.preview||''))}</span></button>
+      ${r.status==='completed'?`<button class="text-button" data-feedback="${esc(r.id)}">Feedback</button>`:''}</article>`).join('')}
+    <div class="team-actions">${/^OdwynDesktop\//.test(navigator.userAgent)?'':'<button class="secondary-button" data-start-teaching>Teach a task</button>'}
+      <button class="secondary-button" data-schedule-open>Assign a routine</button></div>
+    ${pending.length?`<h3>Suggested changes</h3><p>Approve only what you want your agents to remember.</p>${pending.map(lesson).join('')}`:''}
+    <details data-room-disclosure="team-growth"><summary>Responsibilities &amp; experience</summary>
+      ${b.agents.map(a=>`<div class="team-member"><strong>${name(a.id)}</strong><small>${a.completed} tasks finished · ${a.useful} marked helpful</small>
+        ${state.schedules.filter(s=>s.agentId===a.id).map(s=>`<button class="team-link" data-schedule-edit="${esc(s.id)}"><b>${esc(s.title||s.prompt.slice(0,60))}</b>
+          ${s.goal?`<span>${esc(s.goal)}</span>`:''}<small>${b.schedules.find(t=>t.id===s.id)?.completed||0} completed · ${s.error?esc(s.error):s.enabled?'Next '+esc(date(s.nextAt)):s.lastAt&&!s.intervalMinutes?'Finished':'Paused'} · Edit</small></button>`).join('')}
+        ${b.lessons.filter(l=>l.agentId===a.id&&l.status==='approved').map(lesson).join('')}</div>`).join('')}
+    </details></section>`;
+}
+
 export function renderHome(state, draft = {}) {
   const conversations = recentConversations(state).map(conversation=>{
     const jobs=state.jobs.filter(job=>job.conversationId===conversation.id);
@@ -73,6 +103,7 @@ export function renderHome(state, draft = {}) {
         <button class="secondary-button" data-home-search aria-label="Find a conversation">${icon('search')}</button>
       </div>
     </header>
+    ${renderBriefing(state)}
     ${section('Needs you',needs,'Review')}${section('In progress',working,'Continue')}
     <section class="home-team" aria-labelledby="home-team-title">
       <div class="home-section-heading"><h2 id="home-team-title">Your agents</h2><button class="text-button" data-open-agents>Manage ${icon('arrow-up-right')}</button></div>
@@ -199,7 +230,7 @@ export function insertMessages(state, conversationId) {
     const sourceJob=state.jobs.find(j=>j.id===message.jobId),step=sourceJob?.workflowStep;
     const response=message.role==='assistant' && step?.responsePrompt && conversation.messages.findLast(m=>m.jobId===message.jobId && m.role==='assistant')===message ? {jobId:sourceJob.id,messageId:message.id,items:step.responseItems,label:step.responseLabel,title:step.name,sent:!!message.responseJobId,selected:message.responseSelected,notes:message.responseNotes,disabled:sourceJob.status!=='completed' || state.workflowRuns?.find(run=>run.id===sourceJob.workflowRunId)?.status!=='completed' || state.jobs.some(j=>j.conversationId===conversationId && activeStatuses.includes(j.status))} : null;
     const previous = existing.get(message.id) || requests.get(message.requestId);
-    const rowSignature = JSON.stringify([message,profile,ownerName,files,response,sourceJob?.pendingSend,state.files?.filter(file=>files.includes(file.id)),state.skills,state.workflows?.map(workflow=>workflow.command),members.map(agent=>[agent.id,agent.customization])]);
+    const rowSignature = JSON.stringify([message,profile,ownerName,files,response,sourceJob?.status,sourceJob?.pendingSend,state.files?.filter(file=>files.includes(file.id)),state.skills,state.workflows?.map(workflow=>workflow.command),members.map(agent=>[agent.id,agent.customization])]);
     if (previous?.chatSignature === rowSignature) {
       retained.add(previous); if (previous !== cursor) container.insertBefore(previous,cursor); cursor=previous.nextElementSibling; continue;
     }
@@ -219,7 +250,7 @@ export function insertMessages(state, conversationId) {
       article.querySelectorAll('.answer-file img').forEach(img=>img.addEventListener('error',()=>{ img.parentElement.hidden=true; },{once:true}));
     }
     const actionsId='message-actions-'+message.id;
-    bubble.insertAdjacentHTML('beforeend',`<div class="message-footer"><time datetime="${esc(message.at)}">${esc(new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'}).format(new Date(message.at)))}</time><button type="button" class="icon-button message-actions-open" data-message-actions popovertarget="${esc(actionsId)}" aria-label="Message actions" title="Reply or copy">${icon('more')}</button><div id="${esc(actionsId)}" class="message-action-menu" popover="auto"><button type="button" class="quote-message" ${sourceJob?.pendingSend?'disabled':''} data-quote="${esc(message.id)}" popovertarget="${esc(actionsId)}" popovertargetaction="hide" aria-label="Reply to message">${icon('chat')}<span>Reply</span></button><button type="button" class="copy-message" data-copy="${esc(message.id)}" popovertarget="${esc(actionsId)}" popovertargetaction="hide" aria-label="Copy message">${icon('copy')}<span>Copy</span></button></div></div>`);
+    bubble.insertAdjacentHTML('beforeend',`<div class="message-footer"><time datetime="${esc(message.at)}">${esc(new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'}).format(new Date(message.at)))}</time><button type="button" class="icon-button message-actions-open" data-message-actions popovertarget="${esc(actionsId)}" aria-label="Message actions" title="Reply or copy">${icon('more')}</button><div id="${esc(actionsId)}" class="message-action-menu" popover="auto">${message.role==='assistant' && sourceJob?.status==='completed' ? `<button type="button" data-feedback="${esc(sourceJob.id)}" popovertarget="${esc(actionsId)}" popovertargetaction="hide">${icon('check')}<span>Give feedback</span></button>`:''}<button type="button" class="quote-message" ${sourceJob?.pendingSend?'disabled':''} data-quote="${esc(message.id)}" popovertarget="${esc(actionsId)}" popovertargetaction="hide" aria-label="Reply to message">${icon('chat')}<span>Reply</span></button><button type="button" class="copy-message" data-copy="${esc(message.id)}" popovertarget="${esc(actionsId)}" popovertargetaction="hide" aria-label="Copy message">${icon('copy')}<span>Copy</span></button></div></div>`);
     if(message.delivery)bubble.insertAdjacentHTML('beforeend',`<div class="message-delivery" role="status">${esc(message.delivery)} ${message.delivery==='Delivery uncertain'?`<button type="button" class="text-button" data-retry-delivery="${esc(message.requestId)}">Retry</button>`:'<span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>'}</div>`);
     const row = previous || article;
     if(previous)patchChatNode(previous,article);

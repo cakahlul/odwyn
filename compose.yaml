@@ -1,0 +1,23 @@
+services:
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8888:8080"
+    configs:
+      - source: search
+        target: /etc/searxng/settings.yml
+configs:
+  search:
+    content: |
+      use_default_settings:
+        engines:
+          keep_only: [bing, google, mojeek, yahoo]
+      engines:
+        - {name: bing, disabled: false}
+        - {name: mojeek, disabled: false}
+        - {name: yahoo, disabled: false}
+      server:
+        secret_key: "${SEARXNG_SECRET:?Set SEARXNG_SECRET in .env}"
+      search:
+        formats: [html, json]

@@ -1,12 +1,60 @@
-import { chromium } from 'playwright';
+import { chromium, firefox } from 'playwright';
 import { mkdirSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { startProxy } from './proxy.js';
-import { validateAction, validateLocation, resolvePublic } from './security.js';
+import { browserActionRisk, validateAction, validateLocation, resolvePublic } from './security.js';
+
+export function browserIssue(reason){
+  const message=String(reason);
+  if(/ERR_NAME_NOT_RESOLVED|NS_ERROR_UNKNOWN_HOST|ENOTFOUND/i.test(message))return 'DNS lookup failed. Check the hostname and network.';
+  if(/ERR_CERT|SEC_ERROR|SSL_ERROR|certificate/i.test(message))return 'Certificate error. Verify the site address and system clock.';
+  if(/TIMEOUT|timed out/i.test(message))return 'Timed out. Inspect the page before retrying to avoid duplicate actions.';
+  if(/ERR_CONNECTION|NS_ERROR_CONNECTION|ECONN|ERR_PROXY/i.test(message))return 'Connection failed. Check the site and proxy availability.';
+  if(/executable.*exist|launchPersistentContext/i.test(message))return 'Browser startup failed. Check the installed executable or select another browser in Settings.';
+  if(/crash|closed/i.test(message))return 'Browser closed unexpectedly. Reopen the browser and check your progress.';
+}
+
+export function teachingStep(action,context) {
+  const manual={instruction:'Pause for the owner to perform this step in browser takeover.'};
+  const kind=action.action;
+  if(kind==='navigate'){
+    const url=new URL(action.url);
+    const address=url.origin+url.pathname.replace(/[{}]/g,encodeURIComponent);
+    return {instruction:'Open '+address,action:{action:kind,url:address}};
+  }
+  if(kind==='back')return {instruction:'Go back',action:{action:kind}};
+  if(kind==='scroll')return {instruction:action.delta>0?'Scroll down':'Scroll up',action:{action:kind,delta:action.delta}};
+  if(kind==='tab')return {instruction:'Switch to tab '+(action.index+1),action:{action:kind,index:action.index}};
+  if(!['click','type','select','press'].includes(kind))return manual;
+  const el=context.element;
+  if(!el || ['credential','payment','unknown'].includes(browserActionRisk(action,context)))return manual;
+  const label=el.label.replace(/[{}]/g,' ').replace(/\s+/g,' ').trim();
+  if(!label || !/^https?:/.test(context.url) || el.editable || el.type==='file' || el.label.length>80 || /[{}]/.test(el.label))return manual;
+  const target={label,tag:el.tag,origin:new URL(context.url).origin};
+  if(kind==='press')return ['Tab','Enter','Backspace','Escape'].includes(action.text)
+    ? {instruction:'Press '+action.text,action:{action:kind,...target,text:action.text}}:manual;
+  if(kind==='select' && el.tag==='select')return {instruction:'Choose '+label,field:label,action:{action:kind,...target}};
+  if(kind==='type'){
+    if(!['input','textarea'].includes(el.tag) || /secret|token|passcode|password|pin\b|otp|security code|api key/i.test(label))return manual;
+    return {instruction:'Enter a value in '+label,field:label,action:{action:'fill',...target}};
+  }
+  return {instruction:'Click '+el.tag+' '+label,action:{action:kind,...target}};
+}
+
+export function replayTarget(snapshot,action){
+  if(new URL(snapshot.url).origin!==action.origin)return;
+  const normalize=value=>value.trim().replace(/\s+/g,' ').toLowerCase();
+  const matches=snapshot.elements.filter(el=>el.tag===action.tag && normalize(el.label)===normalize(action.label));
+  return matches.length===1?matches[0]:undefined;
+}
 
 export class Browser {
-  constructor({ directory, onFile = () => {}, findFile = () => null, executablePath, headless = true, proxyOptions, contextOptions, onContext, getLocation = () => null }) {
+  constructor({ directory, engine, communityPath, onFile = () => {}, findFile = () => null, executablePath, headless = true, proxyOptions, contextOptions, onContext, getLocation = () => null }) {
+    this.issue=null;
+    this.communityPath=communityPath;
+    this.engines=communityPath?['ungoogled','firefox','chromium']:['chromium','firefox'];
+    this.engine=engine || this.engines[0];
     this.getLocation=getLocation;
     this.proxyOptions=proxyOptions;this.contextOptions=contextOptions;this.onContext=onContext;
     this.directory = directory; this.onFile = onFile; this.findFile = findFile;
@@ -30,6 +78,11 @@ export class Browser {
           const context = this.context || await this.launching?.catch(() => null);
           await context?.close().catch(() => {});
         }
+        const issue=browserIssue(error.message);
+        if(issue){
+          this.issue=issue;
+          if(!error.message.includes(issue))error.message+=' '+issue;
+        }
         throw error;
       } finally { clearTimeout(timer); this.abort = null; }
     });
@@ -43,16 +96,26 @@ export class Browser {
       if(!this.page||this.page.isClosed()||this.crashed.has(this.page))this.page=this.context.pages().find(page=>!page.isClosed()&&!this.crashed.has(page))||await this.context.newPage();
       return;
     }
-    mkdirSync(join(this.directory, 'browser'), { recursive: true, mode: 0o700 });
+    this.issue=null;
+    if(!this.engines.includes(this.engine))throw Error('Selected browser is unavailable. Check browser settings.');
+    const gecko=this.engine==='firefox';
+    const profile=join(this.directory,this.engine==='chromium'?'browser':'browser-'+this.engine);
+    mkdirSync(profile, { recursive: true, mode: 0o700 });
     mkdirSync(join(this.directory, 'files'), { recursive: true, mode: 0o700 });
     const generation = this.generation, proxy = await startProxy({...this.proxyOptions,onOAuthCallback:url=>this.onOAuthCallback?.(url)});
     if (generation !== this.generation) { proxy.close(); throw new Error('Browser operation interrupted.'); }
     this.proxy = proxy;
     try {
-      const launching = chromium.launchPersistentContext(join(this.directory, 'browser'), {
-        headless: this.headless, executablePath: this.executablePath, viewport: { width: 1280, height: 800 },
+      const executablePath=this.engine==='ungoogled'?this.communityPath:this.executablePath;
+      const launching = (gecko?firefox:chromium).launchPersistentContext(profile, {
+        headless:this.headless, viewport: { width: 1280, height: 800 },
         acceptDownloads: true, serviceWorkers: 'block', proxy: { server: proxy.url },
-        args: ['--proxy-bypass-list=<-loopback>', '--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],
+        ...(gecko ? {firefoxUserPrefs:{
+          'network.proxy.allow_hijacking_localhost':true,'network.proxy.no_proxies_on':'',
+          'network.http.http3.enable':false,'media.peerconnection.enabled':false,'dom.serviceWorkers.enabled':false
+        }} : {executablePath,channel:this.headless&&!executablePath?'chromium':undefined,
+          args:['--proxy-bypass-list=<-loopback>', '--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp']}),
+
         ...this.contextOptions,
       });
       this.launching = launching;
@@ -64,7 +127,8 @@ export class Browser {
         await context.grantPermissions(['geolocation']);
       }
       this.context = context;
-      await context.route('**/api/connections/oauth/callback?*',async route=>{
+      // HTTP callbacks already pass through the proxy. Routing disables Chromium caching.
+      if (this.httpsCallback) await context.route('**/api/connections/oauth/callback?*',async route=>{
         const request=route.request();
         if(request.method()==='GET'&&request.isNavigationRequest()&&!request.frame().parentFrame()&&this.onOAuthCallback){
           const response=await this.onOAuthCallback(new URL(request.url()));
@@ -99,7 +163,18 @@ export class Browser {
     });
   }
 
+  responses = new WeakMap();
   attach(page) {
+    page.on('response', response => {
+      const request = response.request();
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+        this.responses.set(page,{url:response.url(),status:response.status(),challenge:response.headers()['cf-mitigated']==='challenge'});
+      }
+    });
+    page.on('requestfailed',request=>{
+      if(page===this.page && request.isNavigationRequest() && request.frame()===page.mainFrame())
+        this.issue=browserIssue(request.failure()?.errorText)||'Navigation failed. Check the address and try opening the page manually.';
+    });
     page.on('popup', popup => this.openers.set(popup, page));
     page.on('dialog', dialog => { this.dialog = dialog; this.page = page; });
     page.on('download', async download => {
@@ -112,6 +187,7 @@ export class Browser {
       } catch { /* Failed downloads are not reported as saved files. */ }
     });
     page.on('crash',()=>{
+      if(this.page===page)this.issue='Tab crashed. Reopen the site and verify your progress.';
       this.crashed.add(page);
       if(this.page===page){this.page=this.context?.pages().find(other=>other!==page&&!other.isClosed()&&!this.crashed.has(other))||null;this.dialog=null;this.last=null;}
       void page.close().catch(()=>{});
@@ -160,16 +236,27 @@ export class Browser {
           elements: controls.map((el, i) => {
             el.setAttribute('data-odwyn-ref', String(i));
             const label = el.getAttribute('aria-label') || el.labels?.[0]?.innerText || el.getAttribute('placeholder') || el.innerText || el.getAttribute('title') || el.getAttribute('name') || el.tagName.toLowerCase();
-            return { ref: String(i), tag: el.tagName.toLowerCase(), type: el.getAttribute('type') || null, label: label.trim().slice(0, 180), href: el.tagName === 'A' ? el.href : undefined, options: el.tagName === 'SELECT' ? [...el.options].map(o => ({ value: o.value, label: o.text })) : undefined };
+            return { ref: String(i), tag: el.tagName.toLowerCase(), type: el.getAttribute('type') || null, label: label.trim().slice(0, 180), href: el.tagName === 'A' ? el.href : undefined, focused: el.tagName==='SELECT' && el===document.activeElement || undefined, options: el.tagName === 'SELECT' ? [...el.options].map(o => ({ value: o.value, label: o.text })) : undefined };
           }),
         };
       });
       result.url = page.url(); result.title = await page.title();
+      const response = this.responses.get(page);
+      if (response && response.url.split('#')[0] === result.url.split('#')[0]) {
+        result.httpStatus = response.status;
+        if (response.challenge || (/^https?:\/\/([a-z]+\.)?google\.[a-z.]+\/sorry\//i.test(result.url) && /unusual traffic|automated queries/i.test(result.text))) result.verification = true;
+        else if (response.status===429) result.blocked='Rate limited. Stop requests to this site and try later.';
+        else if(response.status===401)result.blocked='Sign-in required. Take control and sign in, then hand back.';
+        else if(response.status===404)result.blocked='Page not found. Check the address or find the current page.';
+        else if(response.status>=500)result.blocked='Website unavailable. Check the service before retrying.';
+        else if (response.status===403) result.blocked='Access denied. Stop requests to this page.';
+      }
       result.loading = this.openers.has(page) && result.url === 'about:blank';
       if (result.loading) result.text = 'Popup is waiting for its website to open. Read again after navigation; if it stays blank, ask the owner to take browser control.';
       // Reading a background popup's title can block on its navigation or dialog.
       result.tabs = this.context.pages().map((p, index) => ({ index, url: p.url(), title: p === page ? result.title : this.last?.tabs?.find(tab => tab.url === p.url())?.title || '', active: p === page }));
       result.viewport = { width: 1280, height: 800 };
+      this.issue=result.verification?'Verification required. Take browser control to continue.':result.blocked||null;
       this.last = result;
       const empty=!result.text.trim()&&!result.elements.length;
       if(empty&&!result.loading)result.text=result.url==='about:blank'?'Browser is on a blank page. Navigate to the requested website.':'This page has no readable text or controls yet. Inspect the screenshot, or wait and read again.';
@@ -190,7 +277,10 @@ export class Browser {
   }
 
   inspectAction(action) {
-    return this.serial(async () => {
+    return this.serial(()=>this.inspectTarget(action));
+  }
+
+  async inspectTarget(action) {
       if (!this.page || this.page.isClosed()) return {};
       const page = await this.readyPage();
       if (this.dialog) return {url:this.page.url(),dialog:{type:this.dialog.type(),message:this.dialog.message()}};
@@ -198,12 +288,11 @@ export class Browser {
         const hit = Number.isFinite(x) && Number.isFinite(y) ? document.elementFromPoint(x,y) : null;
         const el = ref !== null ? document.querySelector(`[data-odwyn-ref="${ref}"]`) : keyboard ? document.activeElement : hit?.closest('button,a,input,select,textarea,label,[role="button"],[role="option"],[role="link"],[onclick]') || hit;
         return { url:location.href, hasPaymentFields:[...document.querySelectorAll('[autocomplete^="cc-"]')].some(field=>field.getClientRects().length && getComputedStyle(field).visibility !== 'hidden'), element:el && el !== document.body && el !== document.documentElement && el.tagName !== 'IFRAME' && !el.shadowRoot ? {
-          tag:el.tagName.toLowerCase(), type:el.getAttribute('type'), href:el.tagName === 'A' ? el.href : undefined,
+          tag:el.tagName.toLowerCase(), type:el.getAttribute('type'), editable:el.isContentEditable, href:el.tagName === 'A' ? el.href : undefined,
           label:(el.getAttribute('aria-label') || el.labels?.[0]?.innerText || el.getAttribute('placeholder') || el.innerText || el.getAttribute('title') || el.getAttribute('name') || '').trim().slice(0,180),
           autocomplete:el.getAttribute('autocomplete') || '', context:(el.closest('form')?.innerText || '').slice(0,4000),
         } : null };
       }, {ref:action.ref === undefined ? null : String(action.ref),keyboard:['press','type'].includes(action.action),...(action.action === 'click' ? {x:action.x,y:action.y} : {})});
-    });
   }
 
   async untilDialog(page, fn) {
@@ -217,7 +306,7 @@ export class Browser {
     } finally { page.off('dialog',listener); }
   }
 
-  action(input, allowed = () => true) {
+  action(input, allowed = () => true, record) {
     const command = validateAction(input);
     return this.serial(async () => {
       const generation = this.generation;
@@ -230,6 +319,13 @@ export class Browser {
       const element = command.ref !== undefined ? page.locator(`[data-odwyn-ref="${command.ref}"]`) : null;
       if (['navigate','new_tab','set_location'].includes(command.action)) await resolvePublic(command.url);
       if (generation !== this.generation || !allowed()) throw new Error('Browser control changed.');
+      const step=record && teachingStep(command,['click','type','select','press'].includes(command.action)?await this.inspectTarget(command):{});
+      if(!allowed())throw Error('Browser control changed.');
+      if(command.label && element){
+        const live=await this.inspectTarget(command);
+        if(!live.element || !replayTarget({url:live.url,elements:[live.element]},command) || ['credential','payment','unknown'].includes(browserActionRisk(command,live)))throw Error('Control changed after approval. Review this step before retrying.');
+        if(!allowed())throw Error('Browser control changed.');
+      }
       const execute = async () => { switch (command.action) {
         case 'set_location': {
           const origin=new URL(command.url).origin;
@@ -244,9 +340,14 @@ export class Browser {
         case 'close_tab': await page.close(); if (!this.page) this.page = await this.context.newPage(); break;
         case 'back': await page.goBack({ waitUntil: 'domcontentloaded' }); break;
         case 'click': if (element) await element.click(); else await page.mouse.click(command.x, command.y); break;
-        case 'fill': await element.fill(command.text); break;
+        case 'fill':
+          await element.fill(command.text);
+          if(command.label && await element.inputValue()!==command.text)throw Error('The field changed the supplied value. Check the form before continuing.');
+          break;
         case 'type': if (element) await element.focus(); await page.keyboard.insertText(command.text); break;
-        case 'select': await element.selectOption(command.text); break;
+        case 'select':
+          if(!(await element.selectOption(command.text)).length)throw Error('The selected option is unavailable.');
+          break;
         case 'press': if (element) await element.press(command.text); else await page.keyboard.press(command.text); break;
         case 'scroll': await page.mouse.wheel(0, command.delta); break;
         case 'wait': await page.waitForTimeout(command.ms); break;
@@ -261,17 +362,23 @@ export class Browser {
       } };
       if (['click','press','fill','type','navigate','back','select'].includes(command.action)) await this.untilDialog(page,execute);
       else await execute();
-      return this.snapshot(command.action === 'screenshot');
+      const result=await this.snapshot(command.action === 'screenshot');
+      if(step){
+        if(step.action && /^https?:/.test(result.url))step.action.expectedOrigin=new URL(result.url).origin;
+        if(result.verification || result.blocked)step.warning=this.issue;
+        record(step);
+      }
+      return result;
     });
   }
 
   frame() {
     if(this.framing)return this.framing;
     const page=this.page,context=this.context,owner=this.owner,generation=this.generation;
-    if(!context||!page||page.isClosed()||this.crashed.has(page))return Promise.resolve(null);
+    if(!context||!page||page.isClosed()||this.crashed.has(page))return Promise.resolve(this.issue?{engine:this.engine,error:this.issue,url:'',tabs:[]}:null);
     const url=page.url(),viewport=page.viewportSize?.()||{width:1280,height:800};
     const current=()=>this.context===context&&this.page===page&&this.owner===owner&&this.generation===generation&&!page.isClosed()&&page.url()===url;
-    const metadata=()=>({jobId:owner,url,loading:this.openers.has(page)&&url==='about:blank',title:this.last?.url===url?this.last.title||'':'',...viewport,tabs:context.pages().map((tab,index)=>({index,url:tab.url(),active:tab===page}))});
+    const metadata=()=>({jobId:owner,url,engine:this.engine,issue:this.issue,httpStatus:this.last?.url===url?this.last.httpStatus:undefined,loading:this.openers.has(page)&&url==='about:blank',title:this.last?.url===url?this.last.title||'':'',...viewport,tabs:context.pages().map((tab,index)=>({index,url:tab.url(),active:tab===page}))});
     const dialog=()=>({...metadata(),dialog:this.dialog.message()});
     const capture=async()=>{
       if(this.dialog)return dialog();
@@ -297,7 +404,7 @@ export class Browser {
   reset() {
     return this.serial(async () => {
       try { await this.context?.close(); }
-      finally { this.proxy?.close(); this.proxy = null; this.context = null; this.page = null; this.dialog = null; this.last = null; }
+      finally { this.proxy?.close(); this.proxy = null; this.context = null; this.page = null; this.dialog = null; this.last = null; this.issue=null; this.preview=null; }
     });
   }
 

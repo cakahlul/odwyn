@@ -1,3 +1,4 @@
+import {teamDecision} from '../team.js';
 import { test, expect } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
@@ -768,5 +769,80 @@ test('agent location sharing shows origin and coordinates for approval before br
     expect(calls).toHaveLength(0);
     runtime.answer(job.id,{requestId:job.pending.id,decision:'allow'});await request;
     expect(calls[0]).toMatchObject({action:'set_location',latitude:-6.2,longitude:106.8});
+  }finally{await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('browser verification waits through takeover and returns the owner decision',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'odwyn-verify-')),store=openStore(dir),codex=new FakeCodex();
+  const browser={action:async()=>({verification:true,httpStatus:403,elements:[]})};
+  const runtime=new Runtime({store,codex,browser,workspace:dir});
+  try{
+    await runtime.refreshAccount();
+    const job=runtime.submit({prompt:'Read a page',interactionMode:'allow'});
+    await runtime.drain();
+    const request=runtime.handleRequest({id:302,method:'item/tool/call',params:{threadId:job.threadId,turnId:job.turnId,tool:'odwyn_browser',arguments:{action:'read'}}});
+    await Bun.sleep(5);
+    expect(job.pending.title).toBe('Website verification required');
+    await runtime.setTakeover(true);
+    await runtime.setTakeover(false);
+    expect(job.status).toBe('waiting');
+    runtime.answer(job.id,{requestId:job.pending.id,answer:'Skip'});
+    await request;
+    expect(JSON.stringify(codex.replies.at(-1))).toContain('Skip');
+  }finally{await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('a browser-enabled workflow asks before sending a SearXNG search',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'odwyn-search-')),store=openStore(dir),codex=new FakeCodex();
+  const previous=process.env.ODWYN_SEARXNG_URL;
+  const queries=[];
+  const server=Bun.serve({hostname:'127.0.0.1',port:0,async fetch(request){
+    queries.push((await request.formData()).get('q'));
+    return Response.json({results:[{url:'https://example.org',title:'Travel guide'}]});
+  }});
+  process.env.ODWYN_SEARXNG_URL=server.url.href;
+  const runtime=new Runtime({store,codex,browser:{},workspace:dir});
+  try{
+    await runtime.refreshAccount();
+    const workflow={id:'demo',command:'demo',name:'Demo',inputs:[],start:'replay',maxSteps:5,steps:[{id:'replay',type:'agent',name:'Replay',prompt:'Search the web',tools:['browser','ask'],skills:[]}]};
+    const job=runtime.launchWorkflow(workflow,{interactionMode:'confirm'});
+    await runtime.drain();
+    const request=runtime.handleRequest({id:303,method:'item/tool/call',params:{threadId:job.threadId,turnId:job.turnId,tool:'odwyn_web_search',arguments:{query:'Osaka'}}});
+    await Bun.sleep(5);
+    expect(job.pending.target).toBe('SearXNG');
+    expect(queries).toEqual([]);
+    runtime.answer(job.id,{requestId:job.pending.id,decision:'allow'});
+    await request;
+    expect(queries).toEqual(['Osaka']);
+    expect(JSON.stringify(codex.replies.at(-1))).toContain('Travel guide');
+  }finally{
+    if(previous===undefined)delete process.env.ODWYN_SEARXNG_URL;
+    else process.env.ODWYN_SEARXNG_URL=previous;
+    server.stop(true);await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});
+  }
+});
+
+test('approving and forgetting feedback refreshes the instructions in an ongoing conversation',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'odwyn-feedback-')),store=openStore(dir),codex=new FakeCodex();
+  const runtime=new Runtime({store,codex,browser:{},workspace:dir});
+  try{
+    await runtime.refreshAccount();
+    const turn=async conversationId=>{
+      const job=runtime.submit({prompt:'Compare tickets',conversationId});
+      await runtime.drain();
+      codex.emit('notification',{method:'turn/completed',params:{threadId:job.threadId,turn:{id:job.turnId,status:'completed'}}});
+      return job;
+    };
+    const first=await turn();
+    const text='Always show the return time.';
+    teamDecision(store.state,{action:'feedback',jobId:first.id,text});
+    const id=store.state.lessons[0].id;
+    teamDecision(store.state,{action:'approve',status:'pending',id});
+    await turn(first.conversationId);
+    const latest=()=>codex.calls.findLast(c=>c.method==='thread/start').params.developerInstructions;
+    expect(latest()).toContain(text);
+    teamDecision(store.state,{action:'remove',status:'approved',id});
+    await turn(first.conversationId);
+    expect(latest()).not.toContain(text);
   }finally{await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
 });

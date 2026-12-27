@@ -1,6 +1,23 @@
 # Workflows and skills
 
-[Back to Odwyn](../README.md) · [Workspace guide](USAGE.md) · [Development](DEVELOPMENT.md)
+[Back to Odwyn](../README.md) · [Your first routine](GETTING_STARTED.md) · [Workspace guide](USAGE.md) · [Development](DEVELOPMENT.md)
+
+## Teach by doing
+
+1. Choose **Home → Teach a task** in the web app. You can also take control in **Agent computer** and choose **Teach by doing**. Everything you do on the website happens live, including submissions.
+2. Navigate to a page or use **Search via SearXNG** with [local search](SETUP.md#local-web-search) enabled. Selecting a result records its site and position among matching results. Each run uses a fresh query. Use the address bar for a fixed destination.
+3. Click controls and type into labeled fields. Searches and typed values become named, required inputs. To check that an action worked, enter public text that should appear on the page and choose **Check**. Odwyn verifies it immediately and waits up to five seconds for it during replay.
+4. Use **Pause** for private actions that should stay out of the workflow. Use **Add handoff** when the owner should repeat an action, such as sign-in, on each run. After performing it, choose **Resume**. **Undo step** removes only the last instruction. It cannot reverse a website action.
+5. Choose **Review workflow** to hand back control. Click any block to change its target, inputs, expected site or text. You can insert approval, agent, output or other blocks in the editor. Correct ambiguous targets and name the workflow.
+6. Choose **Save and run** for a supervised trial in **Ask me** mode. Supply fresh nonsecret input values. Review the recorded results under workflow history. **Save and schedule** opens a routine with this workflow selected. Choose inputs, timing and permissions before confirming. Later runs follow their selected interaction mode.
+
+Odwyn resolves controls from the current page by site, tag and label, so moving a control does not change its target. If the site is missing or a control cannot be identified uniquely, Odwyn pauses for the owner. Take control, complete the named step, hand back, then reply **Done**. Any other reply stops that recovery. Failed checks stop the run. Check for side effects before retrying.
+
+When a button has been renamed, choose **Suggest a correction with my next click** during recovery and click the replacement. Hand back and reply **Done**. Review the change on Home. Approval updates the saved workflow for future runs. Undo is available under **Responsibilities & experience** until the workflow changes again.
+
+Recordings support 60 steps and 30 inputs. Reloading the same tab during takeover restores the recording paused when session storage is available. Save the workflow before closing the tab. Browser profiles are separate per workspace and engine.
+
+Typed values, URL queries and fragments are omitted from the draft. Recognized sensitive controls and unsupported actions become handoffs. Labels, URL paths and check text can contain private information. Review them before saving. Inputs and browser outputs can appear in run history. Always enter credentials through manual takeover.
 
 ## Build a workflow
 

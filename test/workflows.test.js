@@ -259,3 +259,35 @@ test('canvas positions persist and invalid coordinates are rejected', () => {
   expect(workflow.steps[0].position).toEqual({x:320,y:220});
   expect(()=>validateWorkflow({...definition,steps:[{id:'read',type:'agent',prompt:'Read',position:{x:-1,y:0}}]},{...state,workflows:[]})).toThrow();
 });
+
+test('broken taught search references and missing inputs fail before replay',()=>{
+  const input={name:'Trip',command:'trip',steps:[{id:'lookup',type:'browser',action:{action:'search',text:'{{inputs.city}}'}},{id:'open',type:'browser',action:{action:'open_result',origin:'https://example.org',search:'missing',index:0}}]};
+  expect(()=>validateWorkflow(input,state)).toThrow('Missing input city');
+  input.inputs=[{name:'city'}];
+  expect(()=>validateWorkflow(input,state)).toThrow('existing search step');
+  input.steps[1].action.search='lookup';
+  expect(validateWorkflow(input,state).start).toBe('lookup');
+});
+
+test('ambiguous taught actions wait for owner recovery and never click automatically',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'odwyn-replay-')),store=openStore(dir),calls=[];
+  const browser={action:async command=>{
+    calls.push(command.action);
+    return {url:'https://example.org',elements:['1','2'].map(ref=>({tag:'button',label:'Next',ref}))};
+  }};
+  const runtime=new Runtime({store,codex:new Provider(),browser,workspace:dir});
+  try{
+    await runtime.refreshAccount();
+    const workflow=validateWorkflow({name:'Next',command:'next',steps:[{type:'browser',id:'next',action:{action:'click',label:'Next',tag:'button',origin:'https://example.org'}}]},store.state);
+    const job=runtime.launchWorkflow(workflow,{interactionMode:'allow'});
+    const running=runtime.drain();
+    await Bun.sleep(10);
+    expect(job.pending.title).toBe('Check the browser step');
+    expect(calls).toEqual(['read']);
+    await runtime.setTakeover(true);
+    await runtime.setTakeover(false);
+    runtime.answer(job.id,{requestId:job.pending.id,answer:'Done'});
+    await running;
+    expect(runtime.workflowRun(job).outputs.next.completedByOwner).toBe(true);
+  }finally{await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
+});

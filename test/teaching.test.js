@@ -1,0 +1,175 @@
+import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
+import { test, expect } from 'bun:test';
+import { EventEmitter } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { createApp } from '../server.js';
+import { defaults } from '../public/profile.js';
+import {searchWeb} from '../runtime.js';
+import {enqueueSchedules} from '../store.js';
+import {briefing} from '../team.js';
+import {teachingStep} from '../browser.js';
+
+test('SearXNG handles form encoding, filters links and reports failures',async()=>{
+  const server=Bun.serve({hostname:'127.0.0.1',port:0,async fetch(request){
+    const data=await request.formData();
+    if(data.get('q')==='limit')return new Response('',{status:429});
+    if(new URL(request.url).pathname!=='/local/search'||data.get('q')!=='a & b'||data.get('format')!=='json')return new Response('',{status:400});
+    return Response.json({results:[{url:'javascript:alert(1)'},{title:'Example',url:'https://example.org',content:'Snippet'}],unresponsive_engines:[['bing','timeout']]});
+  }});
+  try{
+    const endpoint=server.url.origin+'/local';
+    expect(await searchWeb('a & b',endpoint)).toEqual({results:[{title:'Example',url:'https://example.org',description:'Snippet'}],unavailable:1});
+    await expect(searchWeb('limit',endpoint)).rejects.toThrow('429');
+  }finally{server.stop(true);}
+});
+
+test('sensitive fields require takeover',()=>{
+  const step=teachingStep({action:'type',text:'secret'},{element:{tag:'input',type:'password',label:'Password'}});
+  expect(step.instruction).toContain('takeover');
+  expect(step.field).toBeUndefined();
+});
+
+test('teach a search and save a parameterized workflow without private values',async()=>{
+  const directory=mkdtempSync(join(tmpdir(),'odwyn-teach-'));
+  const codex=Object.assign(new EventEmitter(),{stop(){},request:async()=>({account:{type:'chatgpt'}})});
+  const previous=process.env.ODWYN_SEARXNG_URL;
+  const search=Bun.serve({hostname:'127.0.0.1',port:0,fetch:()=>Response.json({results:[{title:'Travel catalogue',url:'https://93.184.216.34/trips?token=secret'}]})});
+  process.env.ODWYN_SEARXNG_URL=search.url.href;
+  let app;
+  const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:request=>app.fetch(request)});
+  const httpCredentials={username:'owner',password:'test-password-long-enough'};
+  app=createApp({directory,user:httpCredentials.username,password:httpCredentials.password,origin:server.url.origin,codex});
+  const browser=await chromium.launch();
+  try{
+    app.runtime.state.customization=defaults;
+    app.runtime.state.provider.configured=app.runtime.state.globalProvider.configured=true;
+    await app.runtime.setTakeover(true);
+    await app.browser.start();
+    await app.browser.context.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<h2>Flight finder</h2><input type="search" aria-label="Destination" style="position:fixed;inset:0;width:100%;height:100%">'}));
+    const page=await newPageWithoutTutorials(browser,{httpCredentials});
+    page.setDefaultTimeout(6000);
+    page.on('pageerror',console.error);
+    await page.goto(server.url.href);
+    await page.click('#teach-start');
+    await page.fill('#teach-search input','original query');
+    await page.press('#teach-search input','Enter');
+    await page.click('#teach-results button');
+    await page.waitForSelector('#teach-list li:nth-child(2)');
+    await page.click('#teach-pause');
+    expect(await page.textContent('#teach-pause')).toBe('Resume');
+    await page.click('#teach-pause');
+    await page.click('#browser-image');
+    await page.waitForSelector('#teach-list li:nth-child(3)');
+    await page.fill('#browser-text','private city');
+    await page.press('#browser-text','Enter');
+    await page.waitForSelector('#teach-list li:nth-child(4)');
+    await page.fill('#teach-check input','Flight finder');
+    await page.press('#teach-check input','Enter');
+    await page.waitForSelector('#teach-list li:nth-child(5)');
+    if(process.env.ODWYN_GUIDE_SHOTS)await page.locator('#teach-session').screenshot({path:'guide/teach.png'});
+    await page.click('#teach-finish');
+    await page.click('[data-wf-save-run]');
+    await page.waitForSelector('#workflow-run-dialog[open]');
+    expect(await page.textContent('#workflow-run-form button.primary-button')).toBe('Run with Ask me');
+    await page.waitForSelector('#workflow-editor',{state:'hidden'});
+    const workflow=app.runtime.state.workflows.at(-1);
+    expect(workflow.steps.map(s=>s.action.action)).toEqual(['search','open_result','click','fill','read']);
+    expect(workflow.inputs.map(input=>input.label)).toEqual(['Search query','Destination']);
+    expect(workflow.steps[2].action.label).toBe('Destination');
+    expect(workflow.steps[1].action.origin).toBe('https://93.184.216.34');
+    expect(workflow.steps[0].action.text).toContain('{{inputs.input_search_query}}');
+    expect(JSON.stringify(workflow)).not.toMatch(/original query|private city|token=secret/);
+    expect(app.runtime.takeover).toBe(false);
+    await page.fill('#workflow-run-inputs input[name=input_search_query]','Hotels');
+    await page.fill('#workflow-run-inputs input[name=input_destination]','Osaka');
+    const trial=page.waitForRequest(request=>request.url().endsWith('/'+workflow.id+'/run'));
+    await app.runtime.refreshAccount();
+    await app.browser.context.route('**/trips?*',route=>route.fulfill({contentType:'text/html',body:'<button>Unrelated</button><h2>Flight finder</h2><input type="search" aria-label="Destination">'}));
+    await app.browser.context.route('**/verify',route=>route.fulfill({status:403,headers:{'cf-mitigated':'challenge'},body:'Please verify'}));
+    expect((await app.browser.action({action:'navigate',url:'https://93.184.216.34/verify'})).verification).toBe(true);
+    await page.click('#workflow-run-form button.primary-button');
+    expect((await trial).postDataJSON()).toMatchObject({interactionMode:'confirm',inputs:{input_search_query:'Hotels',input_destination:'Osaka'}});
+    const approvals=[];
+    for(let i=0;i<250;i++){
+      const run=app.runtime.state.workflowRuns[0];
+      if(run && ['completed','failed'].includes(run.status))break;
+      const job=app.runtime.state.jobs.find(j=>j.pending);
+      if(job){
+        approvals.push(job.pending.title);
+        if(job.pending.type!=='interaction')throw Error(job.pending.detail);
+        app.runtime.answer(job.id,{requestId:job.pending.id,decision:'allow'});
+      }
+      await Bun.sleep(30);
+    }
+    const run=app.runtime.state.workflowRuns[0];
+    expect(run?.error||run?.status).toBe('completed');
+    expect(run.visits).toBe(5);
+    expect(approvals).toEqual(['Search the web?','Allow click?','Allow fill?']);
+    expect(run.outputs.step_5.text).toContain('Flight finder');
+   }finally{
+    if(previous===undefined)delete process.env.ODWYN_SEARXNG_URL;
+    else process.env.ODWYN_SEARXNG_URL=previous;
+    search.stop(true);
+    await browser.close();await app.close();server.stop(true);rmSync(directory,{recursive:true,force:true});}
+},40000);
+
+test('workspace switches engines, restores a paused recording and schedules the saved workflow',async()=>{
+  const directory=mkdtempSync(join(tmpdir(),'odwyn-lesson-'));
+  const codex=Object.assign(new EventEmitter(),{stop(){},request:async()=>({account:{type:'chatgpt'}})});
+  let app;
+  const server=Bun.serve({hostname:'127.0.0.1',port:0,idleTimeout:60,fetch:request=>new URL(request.url).pathname==='/calendar'?new Response('<h1>Calendar</h1>',{headers:{'content-type':'text/html'}}):app.fetch(request)});
+  const httpCredentials={username:'owner',password:'test-password-long-enough'};
+  app=createApp({directory,user:httpCredentials.username,password:httpCredentials.password,origin:server.url.origin,codex});
+  const browser=await chromium.launch();
+  try{
+    app.runtime.state.customization=defaults;
+    app.runtime.state.provider.configured=app.runtime.state.globalProvider.configured=true;
+    await app.runtime.refreshAccount();
+    const page=await newPageWithoutTutorials(browser,{httpCredentials});
+    page.setDefaultTimeout(16000);
+    page.on('pageerror',console.error);
+    await page.goto(server.url.href);
+    await chatAction(page,'#settings-open');
+    await page.click('[data-settings-section=preferences]');
+    await page.selectOption('#browser-engine','firefox');
+    await page.click('#preferences-form > .form-footer button.primary-button');
+    await page.waitForSelector('#settings-dialog',{state:'hidden'});
+    expect(app.runtime.state.browserEngine).toBe('firefox');
+    await app.runtime.setTakeover(true);
+    // Firefox resolves through the managed proxy before browser route interception.
+    app.browser.proxyOptions={resolve:async raw=>{
+      if(raw!=='http://93.184.216.34/calendar')throw Error('No fixture for this request');
+      return {url:new URL('/calendar',server.url),address:'127.0.0.1',family:4};
+    }};
+    await app.browser.start();
+    expect(app.browser.context.browser().browserType().name()).toBe('firefox');
+    await page.click('#teach-start');
+    await page.fill('#navigate-url','http://93.184.216.34/calendar');
+    await page.press('#navigate-url','Enter');
+    await page.waitForSelector('#teach-list li');
+    await page.reload();
+    await page.waitForSelector('#teach-list li');
+    expect(await page.textContent('#teach-pause')).toBe('Resume');
+    await page.click('#teach-finish');
+    await page.click('[data-wf-schedule]');
+    await page.waitForSelector('#schedule-dialog[open]');
+    expect(await page.inputValue('#schedule-actions select')).toBe(app.runtime.state.workflows.at(-1).command);
+    await page.fill('#schedule-minutes','12');
+    await page.click('#schedule-form button[type=submit]');
+    await page.waitForSelector('#schedule-dialog',{state:'hidden'});
+    const state=app.runtime.state;
+    expect(state.schedules[0].actions[0]).toContain('/browser-demonstration');
+    expect(enqueueSchedules(state,new Date(state.schedules[0].nextAt),input=>app.runtime.submitRoutine(input))).toBe(1);
+    for(let i=0;i<200 && state.workflowRuns[0].status==='running';i++)await Bun.sleep(40);
+    expect(state.workflowRuns[0].error||state.workflowRuns[0].status).toBe('completed');
+    expect(briefing(state)).toMatchObject({minutes:12,completed:1});
+    await page.goto(server.url.href);
+    await page.waitForSelector('#team-briefing [data-feedback]');
+    expect(await page.textContent('#team-briefing')).toContain('12 min');
+  }finally{
+    await browser.close();await app.close();server.stop(true);rmSync(directory,{recursive:true,force:true});
+  }
+},45000);

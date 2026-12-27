@@ -1,0 +1,65 @@
+import { test,expect } from 'bun:test';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {Browser,browserIssue,replayTarget} from '../browser.js';
+
+const communityPath=process.env.ODWYN_UNGOOGLED_EXECUTABLE;
+for(const engine of ['firefox',...(communityPath?['ungoogled']:[])]){
+  test(engine+' supports controls, preview and private network isolation',async()=>{
+    const directory=mkdtempSync(join(tmpdir(),'odwyn-engine-'));
+    let hits=0;
+    const local=Bun.serve({hostname:'127.0.0.1',port:0,fetch(){hits++;return new Response('private');}});
+    const browser=new Browser({directory,engine,communityPath});
+    try{
+      await browser.start();
+      await browser.page.goto(local.url.href).catch(()=>{});
+      expect(hits).toBe(0);
+      await browser.page.setContent('<button onclick="this.textContent=\'Done\'">Open</button>');
+      const page=await browser.action({action:'read'});
+      expect((await browser.action({action:'click',ref:page.elements[0].ref})).text).toContain('Done');
+      expect((await browser.frame()).image).toBeTruthy();
+    }finally{await browser.close();local.stop(true);rmSync(directory,{recursive:true,force:true});}
+  },25000);
+}
+
+
+test('diagnostics distinguish connectivity, certificates, DNS, timeout and crash recovery',()=>{
+  for(const [reason,hint] of [['ERR_NAME_NOT_RESOLVED','hostname'],['ERR_CERT_INVALID','system clock'],['Timeout','duplicate'],['NS_ERROR_CONNECTION_REFUSED','proxy'],['page crashed','progress']]){
+    expect(browserIssue(reason)).toContain(hint);
+  }
+});
+
+test('recorded controls tolerate reordered targets and refuse ambiguous or cross-site matches',()=>{
+  const action={origin:'https://example.org',label:'Search now',tag:'button'};
+  const page={url:'https://example.org/trips',elements:[{ref:'0',tag:'button',label:'Close'},{ref:'5',tag:'button',label:'SEARCH   now'}]};
+  expect(replayTarget(page,action).ref).toBe('5');
+  expect(replayTarget({...page,url:'https://example.com/trips'},action)).toBeUndefined();
+  page.elements.push({ref:'6',tag:'button',label:'Search now'});
+  expect(replayTarget(page,action)).toBeUndefined();
+});
+
+test('dropdown choices stay out of recordings and blocked pages explain recovery',async()=>{
+  const directory=mkdtempSync(join(tmpdir(),'odwyn-select-'));
+  const browser=new Browser({directory,communityPath});
+  try{
+    await browser.start();
+    await browser.context.route('**/*',route=>route.fulfill({
+      contentType:'text/html',status:route.request().url().endsWith('/limit')?429:200,
+      body:'<select aria-label="City"><option>Paris</option><option>Osaka</option></select>'
+    }));
+    const url='https://93.184.216.34';
+    const page=await browser.action({action:'navigate',url});
+    const steps=[];
+    await browser.action({action:'select',ref:page.elements[0].ref,text:'Osaka'},()=>true,step=>steps.push(step));
+    expect(steps[0].field).toBe('City');
+    expect(JSON.stringify(steps)).not.toContain('Osaka');
+    const next=await browser.action({action:'read'});
+    const action=steps[0].action;
+    await browser.action({...action,ref:replayTarget(next,action).ref,text:'Paris'});
+    expect(await browser.page.locator('select').inputValue()).toBe('Paris');
+    const limit=await browser.action({action:'navigate',url:url+'/limit'});
+    expect(limit.httpStatus).toBe(429);
+    expect((await browser.frame()).issue).toContain('Rate limited');
+  }finally{await browser.close();rmSync(directory,{recursive:true,force:true});}
+},20000);

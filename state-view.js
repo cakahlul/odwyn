@@ -1,3 +1,4 @@
+import {briefing} from './team.js';
 import {publicConnection} from './connections.js';
 import {publicProvider} from './providers.js';
 
@@ -38,7 +39,7 @@ export function workspaceView(store,runtime,logins,globalId,{conversationId=null
  const active=['queued','running','waiting','takeover','stopping'];
  const historyView=['runs','skills','routines'].includes(view);
  const jobs=state.jobs.filter((job,index)=>historyView||active.includes(job.status)||job.conversationId===conversationId||index<50).slice(0,historyView?state.jobs.length:150).map(job=>{
-  const row=summaryFields(job,['id','agentId','conversationId','status','activity','activeTool','createdAt','startedAt','endedAt','error','pending','files','attachments','interactionMode','providerSnapshot','usage','roomRoundId','roomCycle','roomReply','workflowRunId','workflowStepId','replyTo','memory','scheduleId','scheduleTitle','toolCount','browserUsed']);
+  const row=summaryFields(job,['id','agentId','conversationId','status','activity','activeTool','createdAt','startedAt','endedAt','error','pending','files','attachments','interactionMode','providerSnapshot','usage','roomRoundId','roomCycle','roomReply','workflowRunId','workflowStepId','replyTo','memory','scheduleId','scheduleTitle','toolCount','browserUsed','useful']);
   if(job.command)row.requestId=job.command.requestId;
   if(view==='skills'||job.skill){
    const command=store.db.query("SELECT text FROM messages WHERE jobId=? AND role='user' ORDER BY position LIMIT 1").get(job.id)?.text.match(/^[/$]([a-z][a-z0-9_-]*)(?:\s|$)/)?.[1];
@@ -50,7 +51,13 @@ export function workspaceView(store,runtime,logins,globalId,{conversationId=null
   return row;
  });
  const fileIds=new Set([...conversations.flatMap(row=>row.messages.flatMap(message=>message.attachments||[])),...jobs.flatMap(job=>job.files||[])]);
+ const digest=view==='home'?briefing(state):undefined;
+ if(digest?.results.length){
+   const last=store.db.query("SELECT substr(text,1,180) AS preview FROM messages WHERE jobId=? AND role='assistant' ORDER BY position DESC LIMIT 1");
+   for(const result of digest.results)result.preview=last.get(result.id)?.preview;
+ }
  return {
+  briefing:digest,
   revision:runtime.revision,scope:`${view}:${conversationId||''}`,conversations,conversationCursor:start+limit<sorted.length?sorted[start+limit-1]?.id:null,jobs,
   agents:state.agents.map(agent=>({...agent,provider:publicProvider(agent.provider),runtime:{...runtime.accounts.get(agent.id),login:logins.get(agent.id)||null}})),
   owner:state.owner,customization:state.customization,appearance:state.appearance,timeZone:state.timeZone,currency:state.currency,preferences:'',
@@ -63,7 +70,7 @@ export function workspaceView(store,runtime,logins,globalId,{conversationId=null
   knowledge:state.knowledge.map(row=>({...summaryFields(row,['id','name','summary','version']),characters:row.content?.length||0})),
   connections:state.connections.map(row=>summaryFields(publicConnection(row),['id','name','type','enabled','transport','oauth','authenticated','auth','hasCredentials','inputs','url'])),
   globalProvider:publicProvider(state.globalProvider),globalRuntime:{...runtime.accounts.get(globalId),login:logins.get(globalId)||null},provider:publicProvider(state.provider),
-  runtime:{account:runtime.account,connectionError:runtime.connectionError,model:state.provider.model,activeJobId:runtime.browser.owner||runtime.activeJobs()[0]?.id||null,activeJobIds:runtime.activeJobs().map(job=>job.id),takeover:runtime.takeover,browserOpen:!!runtime.browser.context,rateLimits:runtime.rateLimits||null,login:logins.get(state.agents[0].id)||null},
+  runtime:{browserEngine:runtime.browser.engine,browserEngines:runtime.browser.engines,webSearch:!!process.env.ODWYN_SEARXNG_URL,account:runtime.account,connectionError:runtime.connectionError,model:state.provider.model,activeJobId:runtime.browser.owner||runtime.activeJobs()[0]?.id||null,activeJobIds:runtime.activeJobs().map(job=>job.id),takeover:runtime.takeover,browserOpen:!!runtime.browser.context,rateLimits:runtime.rateLimits||null,login:logins.get(state.agents[0].id)||null},
   memory:store.memory?.status()||{mode:'keyword',ready:0,pending:0},
  };
 }

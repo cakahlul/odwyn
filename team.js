@@ -1,0 +1,114 @@
+import {randomUUID} from 'node:crypto';
+import {textInput} from './security.js';
+
+const key=text=>text.toLowerCase().replace(/\s+/g,' ').replace(/[.!?]+$/,'').trim();
+
+export function teamDecision(state,input){
+  if(input.action==='read'){
+    if(!Number.isFinite(Date.parse(input.through)))throw Error('Refresh the briefing.');
+    state.briefedAt=new Date(Math.max(Date.parse(state.briefedAt)||0,Math.min(Date.now(),Date.parse(input.through)))).toISOString();
+    return;
+  }
+  const lessons=state.lessons ||= [];
+  if(input.action==='feedback'){
+    const job=state.jobs.find(j=>j.id===input.jobId && j.status==='completed');
+    if(!job || !state.agents.some(a=>a.id===job.agentId))throw Error('Choose a finished task from a current agent.');
+    if(input.useful===true){job.useful=true;return;}
+    const text=textInput(input.text,500);
+    const scheduleId=input.routine && state.schedules.some(s=>s.id===job.scheduleId && s.agentId===job.agentId)?job.scheduleId:null;
+    if(input.routine&&!scheduleId)throw Error('This responsibility has changed. Please review it again.');
+    const existing=lessons.find(l=>!l.repair && l.agentId===job.agentId && l.scheduleId===scheduleId && key(l.text)===key(text));
+    if(existing){
+      if(!existing.sources.includes(job.id))existing.sources.push(job.id);
+      return;
+    }
+    lessons.unshift({id:randomUUID(),agentId:job.agentId,scheduleId,text,sources:[job.id],status:'pending'});
+    return;
+  }
+  const lesson=lessons.find(l=>l.id===input.id);
+  if(!lesson || lesson.status!==input.status)throw Error('This suggestion changed. Refresh to review it.');
+  if(lesson.repair && (input.action==='approve' && lesson.status==='pending' || input.action==='undo' && lesson.status==='approved')){
+    const fix=lesson.repair;
+    const workflow=state.workflows.find(w=>w.id===fix.workflowId);
+    const step=workflow?.steps.find(s=>s.id===fix.stepId);
+    const undo=input.action==='undo';
+    if(!step || workflow.updatedAt!==fix.version || step.action?.label!==(undo?fix.to:fix.from))throw Error('The workflow has changed. Review it in Workflows.');
+    const before=step.action.label,after=undo?fix.from:fix.to;
+    step.action.label=after;
+    step.name=step.name.replace(before,()=>after).slice(0,80);
+    step.action.reason=step.name;
+    workflow.updatedAt=fix.version=new Date().toISOString();
+    if(undo)lessons.splice(lessons.indexOf(lesson),1);
+    else lesson.status='approved';
+    return;
+  }
+  if(input.action==='approve' && lesson.status==='pending'){
+    if(lessons.filter(l=>l.agentId===lesson.agentId && l.status==='approved').length>=20)throw Error('Remove an old preference before adding another.');
+    lesson.status='approved';
+  }else if(input.action==='remove')lessons.splice(lessons.indexOf(lesson),1);
+  else throw Error('Choose a valid review action.');
+}
+
+export function guidance(state,job){
+  const routine=state.schedules.find(s=>s.id===job.scheduleId && s.agentId===job.agentId);
+  const notes=(state.lessons||[]).filter(l=>!l.repair && l.agentId===job.agentId && l.status==='approved' && (!l.scheduleId || l.scheduleId===routine?.id)).map(l=>l.text);
+  return notes.length || routine?.goal ? JSON.stringify({goal:routine?.goal,preferences:notes}):'';
+}
+
+export function briefing(state,now=Date.now()){
+  const since=Date.parse(state.briefedAt)||now-86400000;
+  const agents=new Map(state.agents.map(a=>[a.id,{id:a.id,completed:0,useful:0}]));
+  const lessons=(state.lessons||[]).filter(l=>agents.has(l.agentId) && (!l.scheduleId || state.schedules.some(s=>s.id===l.scheduleId && s.agentId===l.agentId)))
+    .map(({sources,repair,...lesson})=>({...lesson,count:sources.length,repair:!!repair,
+      stale:!!repair && !state.workflows.some(w=>w.id===repair.workflowId && w.updatedAt===repair.version)}));
+  const runs=new Map(),results=[];
+  let minutes=0,completed=0,waiting=0,failed=0;
+  for(const job of state.jobs){
+    const agent=agents.get(job.agentId);
+    if(!agent)continue;
+    if(job.pending)waiting++;
+    if(job.status==='completed'){
+      agent.completed++;
+      if(job.useful)agent.useful++;
+    }
+    if(!job.scheduleId)continue;
+    const id=job.workflowRunId || job.conversationId;
+    if(!runs.has(id))runs.set(id,[]);
+    runs.get(id).push(job);
+  }
+  const schedules=new Map(state.schedules.map(s=>[s.id,{id:s.id,completed:0}]));
+  const workflows=new Map(state.workflowRuns.map(r=>[r.id,r]));
+  for(const group of runs.values()){
+    const job=group[0],schedule=schedules.get(job.scheduleId);
+    const run=workflows.get(job.workflowRunId);
+    const status=run?.status || (group.some(j=>j.status==='failed')?'failed':group.every(j=>j.status==='completed')?'completed':null);
+    if(!['completed','failed','interrupted'].includes(status))continue;
+    const endedAt=run?.endedAt || job.endedAt;
+    if(status==='completed'){
+      if(schedule)schedule.completed++;
+      if(Date.parse(endedAt)>=now-7*86400000)minutes+=group.at(-1).savedMinutes||0;
+    }
+    if(!(Date.parse(endedAt)>since))continue;
+    if(status==='completed')completed++;else failed++;
+    results.push({id:job.id,scheduleId:job.scheduleId,useful:job.useful,conversationId:job.conversationId,agentId:job.agentId,status,endedAt,title:job.scheduleTitle||state.schedules.find(s=>s.id===job.scheduleId)?.title||'Scheduled task'});
+  }
+  results.sort((a,b)=>b.endedAt.localeCompare(a.endedAt));
+  // Review oldest batches first. Keep identical timestamps on the same page.
+  let start=Math.max(0,results.length-10);
+  while(start && results[start-1].endedAt===results[start].endedAt)start--;
+  return {since:new Date(since).toISOString(),through:results[start]?.endedAt,remaining:start,completed,failed,waiting,minutes,results:results.slice(start),agents:[...agents.values()],schedules:[...schedules.values()],lessons};
+}
+
+// A correction only changes the label on the same site and kind of control.
+export function suggestRepair(state,job,replacement){
+  const step=job.workflowStep,action=step.action;
+  const run=state.workflowRuns.find(r=>r.id===job.workflowRunId);
+  const workflow=state.workflows.find(w=>w.id===run?.workflow.id);
+  if(!workflow || workflow.updatedAt!==run.workflow.updatedAt || replacement===action.label)return;
+  const lessons=state.lessons ||= [];
+  const prior=lessons.find(l=>l.status==='pending' && l.repair?.workflowId===workflow.id && l.repair.stepId===step.id && l.repair.version===workflow.updatedAt && l.repair.to===replacement);
+  if(prior){if(!prior.sources.includes(job.id))prior.sources.push(job.id);return;}
+  lessons.unshift({id:randomUUID(),agentId:job.agentId,status:'pending',sources:[job.id],
+    text:`In “${workflow.name}”, use “${replacement}” in place of “${action.label}” on ${action.origin}.`,
+    repair:{workflowId:workflow.id,version:workflow.updatedAt,stepId:step.id,from:action.label,to:replacement}});
+}

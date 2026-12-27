@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Teach, delegate and evolve · Odwyn guide</title>
+<meta name="description" content="Show Odwyn how to do a task, turn it into a routine and teach your agents from feedback you approve.">
+<link rel="icon" href="mark.svg">
+<style>
+*{box-sizing:border-box}body{margin:0;color:#202f2b;background:#fbfaf5;font:17px/1.6 system-ui,sans-serif}main,nav,footer{width:min(1050px,91%);margin:auto}
+nav,footer,.brand,.jump{display:flex;align-items:center;gap:18px;flex-wrap:wrap}nav,footer{justify-content:space-between;padding:24px 0;font-size:15px}.brand{gap:8px;font-weight:750;font-size:21px}a{color:#185948;text-underline-offset:4px}header{border-radius:28px;background:linear-gradient(90deg,#f1efe4 3%,#f1efe4dc 36%,transparent 85%),url(valley.svg) center/cover;padding:clamp(24px,5vw,68px)}
+h1,h2{font-family:Georgia,serif;font-weight:500;letter-spacing:-.045em;line-height:1.06;margin:.3em 0}h1{font-size:clamp(44px,7vw,82px)}h2{font-size:clamp(34px,4vw,48px)}header p{max-width:450px}small{font-weight:750;font-size:12px;letter-spacing:.14em;color:#914226;text-transform:uppercase}
+.jump{margin-top:30px}.primary{background:#194f41;color:white;border-radius:30px;padding:11px 22px;text-decoration:none}
+section{padding:clamp(32px,6vw,70px) 0;border-bottom:1px solid #d9dfd7;scroll-margin:20px}.pair{display:grid;grid-template-columns:1.25fr 1fr;align-items:center;gap:5%}figure{margin:0;text-align:center;padding:20px;background:#eef0e6;border-radius:22px}figure img{display:block;max-width:100%;height:auto;margin:auto;border-radius:12px;box-shadow:0 5px 20px #153b3020}figcaption{font-size:14px;margin-top:14px}li+li{margin-top:12px}ol{padding-left:1.3em}li::marker{font-weight:bold;color:#a34521}aside,blockquote{background:#f8ebda;border-radius:15px;margin:18px 0;padding:18px 22px}blockquote{background:#e2eee7;border-left:4px solid #276950}summary{cursor:pointer;padding:14px 0;font-weight:bold}details{border-bottom:1px solid #ddd}p{max-width:70ch}a:focus-visible,summary:focus-visible{outline:3px solid #a34521;outline-offset:4px}
+@media(max-width:740px){.pair{display:block}figure{margin-top:26px}header{background:linear-gradient(#f1efe4 30%,#f1efe4ed 55%,transparent),url(valley.svg) 76% bottom/auto 55% no-repeat;padding-bottom:160px}.jump{gap:12px}body{font-size:16px}nav{gap:10px}}
+</style></head>
+<body>
+<nav aria-label="Guide"><span class="brand"><img src="mark.svg" width="36" height="36" alt="">Odwyn</span><a href="https://github.com/cakahlul/odwyn">View on GitHub ↗</a></nav>
+<main>
+<header><small>Getting started · A practical tour</small>
+<h1>Show it once.<br>Make it a routine.</h1>
+<p>Give your team a job, see what happened while you were away and decide which improvements to keep.</p>
+<div class="jump"><a class="primary" href="#teach">Teach a task</a><a href="#delegate">Delegate</a><a href="#evolve">Evolve</a></div></header>
+<section class="pair" id="teach"><div><small>01 / Teach</small><h2>Try a simple search.</h2>
+<p>Open your Odwyn workspace. For a first try, use a public travel site and a destination you know. No purchase is needed.</p>
+<ol><li>On <strong>Home</strong>, choose <strong>Teach a task</strong>. Open the website or find it with SearXNG if available.</li>
+<li>Click the destination box in the preview. Type a city using the typing box. Choose <strong>Type</strong>, then click the site’s search button.</li>
+<li>Look for words that mean the search worked, such as “Available departures”. Enter those exact words in <strong>Expected visible text</strong> and choose <strong>Check</strong>.</li>
+<li>Choose <strong>Review workflow</strong>. Each action has its own editable step. Name the task and choose <strong>Save and run</strong>. Try a different city and review each approval.</li></ol>
+<aside><strong>You’re using a real website.</strong> Undo step removes an instruction, but cannot reverse a submission. Pause before entering private information. Use <strong>Add handoff</strong> to stop for a person on every run.</aside></div>
+<figure><img src="teach.png" alt="Example recording with a search, a site visit, a destination field and a check"><figcaption>Recorded steps in a sample travel search</figcaption></figure></section>
+<section id="delegate"><small>02 / Delegate</small><h2>Give someone the Friday check.</h2>
+<p>Choose <strong>Assign a routine</strong> on Home. Pick your agent, choose a saved workflow and fill in the destination. Or give the agent a task in your own words.</p>
+<blockquote>Every Friday, compare the morning trains to Brighton. Show the cheapest return ticket first. Flag fares under £40 and include the source. Don’t buy a ticket.</blockquote>
+<p>Pick the first Friday and repeat weekly. Set <strong>Ask me</strong> for the first few runs. Add the minutes you expect to save after review, then choose <strong>Set routine</strong>. Leave the estimate blank if you aren’t sure.</p>
+<p>Have a workflow open? <strong>Save and schedule</strong> opens the same form. Recorded steps follow the actions you taught. Add an agent step if you want a written comparison or a judgment about prices.</p></section>
+<section class="pair" id="evolve"><div><small>03 / Evolve</small><h2>Keep what works.</h2>
+<p>Home shows finished routines, things that need attention and estimated time saved. Choose a result to see the work. <strong>Mark as read</strong> clears the new-results list without deleting history.</p>
+<ol><li>Choose <strong>Feedback</strong> on a result, or <strong>Give feedback</strong> in a reply’s menu. Mark it helpful or describe a change.</li>
+<li>For example, “Include the return time next to each price.” Keep the routine-only box checked if this applies to one job.</li>
+<li>On Home, choose <strong>Approve</strong> or <strong>Dismiss</strong>. Open <strong>Responsibilities &amp; experience</strong> to check progress, change schedules or forget a preference.</li></ol>
+<p>When a website changes a button’s name, take control and select <strong>Suggest a correction with my next click</strong>. Click the replacement, hand back and reply <strong>Done</strong>. Review the suggested change on Home. It only affects future runs.</p></div>
+<figure><img src="briefing.png" alt="Oliver’s train fare result with a suggestion awaiting approval"><figcaption>Example briefing with sample fares and an estimate</figcaption></figure></section>
+<section><small>Help</small><h2>Common questions</h2>
+<details><summary>What if a site asks me to verify?</summary><p>Take control, finish the check yourself, hand back and reply Done. Stop if you’re unsure. Odwyn cannot guarantee access to every website.</p></details>
+<details><summary>Will this run when my laptop is closed?</summary><p>The computer hosting Odwyn must be awake and connected. A task waiting for your approval stays paused.</p></details>
+<details><summary>What gets remembered?</summary><p>Typed values are left out of the recording. Review labels, page addresses and check text before saving. Run inputs and results may be kept in history. Use manual control for passwords.</p></details>
+<details><summary>Where do I get Odwyn?</summary><p>Ask your workspace owner for a link, or follow the <a href="https://github.com/cakahlul/odwyn/blob/main/docs/SETUP.md">installation guide</a>. Browser teaching runs in the web app. The native Mac browser works separately.</p></details></section>
+</main><footer><span>Odwyn · Help with the oddly specific.</span><a href="https://github.com/cakahlul/odwyn/blob/main/docs/USAGE.md">Workspace handbook ↗</a></footer>
+</body></html>

@@ -2435,3 +2435,33 @@ input[type=color]::-moz-color-swatch { border:0; border-radius:6px; }
 @media(max-width:760px) {
   :root[data-destination] #agent-workspace { flex:1; min-height:0; }
 }
+#teach-session {padding:12px;border:1px solid var(--line);border-radius:12px;margin-bottom:12px}
+#teach-list {max-height:140px;overflow:auto;overflow-wrap:anywhere;padding-left:22px;font-size:12px;line-height:1.6}
+#teach-search {margin:8px 0}
+#teach-results {max-height:180px;overflow:auto;font-size:12px}
+#teach-results button {display:block;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;margin:6px 0}
+.teach-tools {display:flex;flex-wrap:wrap;gap:10px}
+#teach-check {margin:8px 0}
+#teach-session input {min-width:0}
+#teach-session[aria-busy=true] {opacity:.65}
+#teach-session li {padding:2px 0}
+#browser-select {margin:8px 0}
+#browser-select select {min-width:0;flex:1}
+#workflow-editor .workflow-editor-actions:has([data-wf-schedule]:not([hidden])) {flex-wrap:wrap;flex-shrink:1}
+
+#team-briefing {grid-column:1;min-width:0;align-self:start;padding:20px;border:1px solid var(--glass-border);border-radius:20px;background:var(--glass-fill);box-shadow:var(--glass-bevel);overflow-wrap:anywhere}
+#team-briefing :is(h2,h3,p) {margin:0 0 8px}
+#team-briefing h3 {font-size:16px;margin-top:20px}
+#team-briefing :is(p,small) {color:var(--muted);line-height:1.5}
+#team-briefing p {font-size:14px}
+#team-briefing small {display:block;font-size:12px}
+#team-briefing .team-savings {color:var(--ink);font-weight:600}
+#team-briefing .team-savings small {font-weight:400}
+.team-actions,.team-row {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#team-briefing>.team-actions {margin:16px 0}
+.team-row,.team-member,#team-briefing details {border-top:1px solid var(--divider);padding-top:12px;margin-top:12px;font-size:14px}
+.team-row>:first-child {flex:1 1 180px;min-width:0}
+.team-link {display:grid;gap:4px;max-width:100%;text-align:left;color:inherit;font-size:14px;line-height:1.45}
+.team-member>.team-link {margin-top:10px}
+.team-link:hover strong,.team-link:hover b {text-decoration:underline}
+#team-briefing summary {cursor:pointer;font-weight:600}

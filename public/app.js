@@ -806,7 +806,7 @@ function render() {
     updateBrowser(state); return;
   }
   $('#composer-area').hidden = view !== 'chat';
-  const nextSignature = view==='audit'?'audit':JSON.stringify({ view, conversationId, filter, customization:state.customization, owner:state.owner, mentions:[state.agents.map(a=>[a.id,a.customization]),state.skills,state.workflows.map(w=>w.command)], data: view === 'connections' ? state.connections : view === 'knowledge' ? state.knowledge : view === 'home' ? [workspace.conversations,workspace.jobs,workspace.agents.map(agent=>[agent.id,!!agent.runtime?.account]),$('#prompt').value,attachments] : view === 'chat' ? [conversation || state.conversations, state.jobs.filter(j => !conversation || j.conversationId === conversationId), !!state.runtime.account] : view === 'runs' ? state.jobs : view === 'routines' ? [state.schedules,state.jobs] : ['workflows','skills'].includes(view) ? [state.workflows,state.skills,state.workflowRuns,state.jobs] : state.files });
+  const nextSignature = view==='audit'?'audit':JSON.stringify({ view, conversationId, filter, customization:state.customization, owner:state.owner, mentions:[state.agents.map(a=>[a.id,a.customization]),state.skills,state.workflows.map(w=>w.command)], data: view === 'connections' ? state.connections : view === 'knowledge' ? state.knowledge : view === 'home' ? [workspace.briefing,workspace.schedules,workspace.conversations,workspace.jobs,workspace.agents.map(agent=>[agent.id,!!agent.runtime?.account]),$('#prompt').value,attachments] : view === 'chat' ? [conversation || state.conversations, state.jobs.filter(j => !conversation || j.conversationId === conversationId), !!state.runtime.account] : view === 'runs' ? state.jobs : view === 'routines' ? [state.schedules,state.jobs] : ['workflows','skills'].includes(view) ? [state.workflows,state.skills,state.workflowRuns,state.jobs] : state.files });
   if (signature !== nextSignature) {
     const nearBottom = $('#view').scrollHeight - $('#view').scrollTop - $('#view').clientHeight < 100;
     const previousScroll = $('#view').scrollTop, anchor=chatScrollAnchor();
@@ -935,19 +935,22 @@ function refresh() {
 }
 
 async function perform(fn) { try { await fn(); await refresh(); } catch (error) { handleError(error); } }
-function openSchedule(id = null) {
-  const schedule=state.schedules.find(s=>s.id===id);
+document.addEventListener('schedule-workflow',event=>openSchedule(null,event.detail));
+function openSchedule(id = null, preset) {
+  const schedule=workspace.schedules.find(s=>s.id===id);
+  $('#schedule-goal').value=schedule?.goal||'';
+  $('#schedule-minutes').value=schedule?.savedMinutes||'';
   $('#schedule-form').dataset.scheduleId=schedule?.id || '';
   $('#schedule-heading').textContent=schedule ? 'Edit routine' : 'New routine';
   $('#schedule-form button[type=submit]').innerHTML=(schedule ? 'Save' : 'Set routine')+icon('arrow-up-right');
-  $('#schedule-title').value=schedule?.title || '';
+  $('#schedule-title').value=schedule?.title || preset?.title?.slice(0,70) || '';
   $('#schedule-approval').value=schedule?.interactionMode || 'confirm';
   const room=currentRoom(), members=workspace.agents;
   $('#schedule-agent').innerHTML=members.map(a=>`<option value="${esc(a.id)}">${esc(a.customization?.name || defaults.name)}</option>`).join('');
   $('#schedule-agent').value=room && room.memberIds.includes($('#reply-agent').value) ? $('#reply-agent').value : members.find(a=>a.id===agentId)?.id || members[0]?.id;
   if (schedule) $('#schedule-agent').value=schedule.agentId;
   $('#schedule-actions').replaceChildren();
-  for (const prompt of schedule?.actions || [schedule?.prompt ?? $('#prompt').value]) addScheduleAction(prompt);
+  for (const prompt of schedule?.actions || [schedule?.prompt ?? preset?.prompt ?? $('#prompt').value]) addScheduleAction(prompt);
   const interval=schedule?.intervalMinutes ?? 1440;
   $('#schedule-interval').value=[0,60,1440,10080].includes(interval) ? String(interval) : 'custom';
   $('#schedule-repeat-unit').value='1'; $('#schedule-repeat-count').value=interval || 15;
@@ -1134,6 +1137,10 @@ async function openSettings(onboarding = false,{restoring=false,section}={}) {
   $('#workspace-timezone').innerHTML = [...new Set(['UTC',timeZone,...Intl.supportedValuesOf('timeZone')])].sort().map(zone=>`<option value="${esc(zone)}">${esc(zone.replaceAll('_',' '))}</option>`).join('');
   $('#workspace-timezone').value = timeZone;
   $('#preferred-currency').value = workspace.currency || 'source';
+  const engines=state.runtime.browserEngines || [];
+  $('#browser-engine-settings').hidden=!engines.length || /^OdwynDesktop\//.test(navigator.userAgent);
+  $('#browser-engine').replaceChildren(...engines.map(id=>new Option(({ungoogled:'Ungoogled Chromium',firefox:'Firefox',chromium:'Chromium'})[id],id)));
+  $('#browser-engine').value=state.runtime.browserEngine;
   $('#preferences').value = workspace.preferences || ''; $('#settings-status').textContent = '';
   if(!onboarding&&section)$('#settings-dialog').dispatchEvent(new CustomEvent('settings-section',{detail:section}));
   settingsDirty=false;
@@ -1476,6 +1483,7 @@ $('#preferences-form').onsubmit = async event => {
   const label=button.innerHTML;button.disabled = true;button.textContent='Saving…';$('#preferences-form').setAttribute('aria-busy','true'); $('#settings-status').textContent = 'Saving…';
   try {
     const input={ ...Object.fromEntries(ownerPreferenceKeys.map(key=>[key,$(`#global-${key}`).value])), ...(providerOddy?{}:{provider:providerInput()}), text:$('#preferences').value, currency:$('#preferred-currency').value, timeZone:$('#workspace-timezone').value, appearance:readWorkspaceAppearance() };
+    if(!$('#browser-engine-settings').hidden)input.browserEngine=$('#browser-engine').value;
     const oddyInput=providerOddy?{inherit:$('#oddy-provider-inherit').checked,provider:providerInput()}:null;
     controls.forEach(([control])=>control.disabled=true);
     if(oddyInput) await api('/api/oddy/provider',oddyInput,'PUT');
@@ -1497,6 +1505,18 @@ $('#connect-account').onclick = () => perform(async () => {
   try { await providerApi(`${connection.account || ['openai','antigravity'].includes(config.type) ? '/api/account/refresh' : '/api/account/login'}?${providerGlobal ? 'scope=global' : `agentId=${providerAgentId}`}`,{}); }
   finally { $('#connect-account').disabled = false;$('#connect-account').removeAttribute('aria-busy');updateAccount(); }
 });
+async function sendFeedback(useful){
+  const form=$('#feedback-form');
+  try{
+    await api('/api/team',{action:'feedback',jobId:form.dataset.job,useful,text:useful?'':$('#feedback-note').value.trim(),routine:$('#routine-only').checked});
+    $('#feedback-dialog').close();
+    await refresh();
+    if(!useful)navigate('home');
+    toast(useful?'Marked helpful.':'Review the suggestion on Home.');
+  }catch(error){handleError(error);}
+}
+$('#feedback-useful').onclick=()=>sendFeedback(true);
+$('#feedback-form').onsubmit=event=>{event.preventDefault();void sendFeedback(false);};
 $('#schedule-form').onsubmit = async event => {
   event.preventDefault();
   const form=event.currentTarget, button=form.querySelector('button[type=submit]'), status=$('#schedule-status');
@@ -1514,7 +1534,7 @@ $('#schedule-form').onsubmit = async event => {
   button.disabled=true; status.textContent='Saving…';
   try {
     await api(editingId ? `/api/schedules/${editingId}` : '/api/schedules',{
-      agentId:selectedAgent, title:$('#schedule-title').value.trim(), interactionMode:$('#schedule-approval').value,
+      agentId:selectedAgent, title:$('#schedule-title').value.trim(), goal:$('#schedule-goal').value.trim(),savedMinutes:Number($('#schedule-minutes').value), interactionMode:$('#schedule-approval').value,
       actions, at:new Date($('#schedule-at').value).toISOString(), intervalMinutes
     },editingId ? 'PATCH' : 'POST');
     $('#schedule-dialog').close(); await refresh(); const completed=await switchAgent(selectedAgent); if(completed!==false)navigate('routines'); toast(editingId ? 'Routine updated.' : 'Routine scheduled.');
@@ -1659,6 +1679,21 @@ document.addEventListener('click', event => {
     else navigate();
   }
   if (target.dataset.prompt) { $('#prompt').value = target.dataset.prompt; $('#prompt').focus(); $('#prompt').dispatchEvent(new Event('input')); }
+  if(target.dataset.briefChat){navigate('chat',target.dataset.briefChat);return;}
+  if(target.dataset.feedback){
+    const job=workspace.jobs.find(j=>j.id===target.dataset.feedback)||workspace.briefing?.results.find(j=>j.id===target.dataset.feedback);
+    if(!job)return;
+    $('#feedback-form').dataset.job=job.id;
+    $('#feedback-note').value='';
+    $('#feedback-useful').disabled=!!job.useful;
+    $('#routine-only').checked=workspace.schedules.some(s=>s.id===job.scheduleId && s.agentId===job.agentId);
+    $('#feedback-scope').hidden=!$('#routine-only').checked;
+    $('#feedback-dialog').showModal();
+  }
+  if(target.dataset.decision){
+    const {decision:action,lesson:id,status}=target.dataset;
+    void perform(()=>api('/api/team',{action,id,status,through:workspace.briefing.through}));
+  }
   if (target.hasAttribute('data-schedule-open')) openSchedule();
   if (target.hasAttribute('data-upload')) $('#file-input').click();
   if (target.dataset.filter) { filter = target.dataset.filter; signature = ''; render(); }

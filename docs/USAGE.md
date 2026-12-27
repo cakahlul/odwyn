@@ -1,6 +1,6 @@
 # Use your Odwyn workspace
 
-[Back to Odwyn](../README.md) · [Setup](SETUP.md) · [Workflows](WORKFLOWS.md)
+[Back to Odwyn](../README.md) · [Your first routine](GETTING_STARTED.md) · [Setup](SETUP.md) · [Workflows](WORKFLOWS.md)
 
 Use the workspace picker to create or switch workspaces. Each keeps its agents, conversations, files, browser sessions and settings. Settings → Workspaces lets you rename or delete a workspace after stopping its tasks. The first workspace cannot be deleted.
 
@@ -14,7 +14,7 @@ Attachments can contain PDF text, Word (`.doc`, `.docx`), Excel (`.xlsx`, `.xlsm
 
 Tasks use the selected interaction mode. Ask me confirms browser interactions and terminal commands. Approve safe actions permits low-risk browser controls; commands still require confirmation. Always approve permits routine interactions and commands automatically. Payment and credential interactions still require confirmation. Owner questions pause the task until answered.
 
-Terminal commands run on the host in that workspace’s folder with the server user’s filesystem and network permissions. Files created there can be attached to the conversation. Browser tools use a persistent Chromium session; use takeover for sign-ins, MFA or CAPTCHA. Only public websites are available through the browser proxy.
+Terminal commands run on the host in that workspace’s folder with the server user’s filesystem and network permissions. Files created there can be attached to the conversation. Browser tools use a persistent [workspace browser session](SETUP.md#community-browser); use takeover for sign-ins, MFA or CAPTCHA. Only public websites are available through the browser proxy.
 
 ## Rooms and deliverables
 
