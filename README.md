@@ -1,123 +1,134 @@
-# Odwyn
+<h1 align="center">
+  <img src="docs/images/odwyn-hero.svg" width="100%" alt="Odwyn — Teach. Delegate. Evolve.">
+</h1>
 
-**Help with the oddly specific.** A self-hosted workspace for AI agents that research, browse, collaborate, and turn your goals into something useful.
+<p align="center">
+  <strong>Show your AI team how you work. Get the next report in your Inbox.</strong><br>
+  Odwyn is a self-hosted workspace where agents browse, research and work together on your schedule.
+</p>
 
-[Take the illustrated tour](https://cakahlul.github.io/odwyn/) · [Get started](#get-started) · [Explore the workspace](docs/USAGE.md) · [Connect your AI provider](docs/SETUP.md#connect-a-provider) · [Development](docs/DEVELOPMENT.md)
+<p align="center">
+  <a href="https://cakahlul.github.io/odwyn/"><strong>Take the illustrated tour</strong></a> ·
+  <a href="#get-started">Install Odwyn</a> ·
+  <a href="docs/GETTING_STARTED.md">Try Teach Me</a> ·
+  <a href="#guides">All guides</a>
+</p>
 
-![Odwyn: help with the oddly specific. An illustrated example shows agents researching and comparing options for a quiet weekend in Kyoto.](docs/images/odwyn-hero.svg)
+## What changed while you were away?
 
-## Teach → Delegate → Evolve
+Every Monday, you open the same dashboard, change the dates and work out where people dropped out of signup. Show Odwyn that check once and tell it what matters.
 
-Every week you check where customers leave signup. Show Odwyn once and review its plan.
+> Compare last week’s signups with the week before. Where did we lose the most people? Show the numbers and flag anything you couldn’t verify.
 
-1. **Teach.** On Home, choose **Teach Me**. Open your dashboard, select events and dates, and choose **Show AI this view** to include a dashboard preview. Describe the result you want, then choose **Done · Suggest a routine**.
-2. **Delegate.** Review what repeats, what changes and what the report should cover. Choose **Save and choose time** to confirm a schedule.
-3. **Evolve.** Choose the [Inbox icon](docs/GETTING_STARTED.md#catch-up-in-inbox) for routine reports, direct agent updates and decisions. Ask for a change like “Show the biggest drop first.” Review the suggestion before your agent remembers it.
+**Here’s what a Monday Inbox report could look like.**
 
-![Sample Teach Me suggestion for a weekly signup funnel report](guide/plan.png)
+> **Signup funnel · May 4–10**<br>
+> The biggest drop came at email verification. Of 1,000 people who started signup, 720 verified their email. That’s **72%, down from 80%** the week before.<br>
+>
+> Mobile accounted for 210 of the 280 incomplete signups. The dashboard doesn’t show whether the emails arrived.
 
-[Follow the walkthrough](https://cakahlul.github.io/odwyn/) · [Read it on GitHub](docs/GETTING_STARTED.md) · [Set up the community browser](docs/SETUP.md#community-browser)
+### Teach → Delegate → Evolve
 
-![Sample Home briefing showing a completed train fare check, estimated time saved and a change awaiting approval](guide/briefing.png)
+1. **Teach the check.** Choose **Home → Teach Me**. Open the dashboard, set your filters and choose **Show AI this view**. Describe the result you want, then choose **Done · Suggest a routine**.
+2. **Delegate the next run.** Review the suggested metric, date range and report. Try **When I ask** first. Check the answer against your dashboard, then schedule the routine for Monday.
+3. **Improve the report.** Open **Inbox** and review the result. Give feedback like “Break down the biggest drop by device.” Approve the suggestion on Home to keep that preference.
 
-## Fewer loose ends. More finished plans.
+For dashboard checks, the agent can explore the site, adjust filters and inspect fresh text or screenshots. A selected view sends the **full browser preview** to your AI when you choose Done. Leave sensitive information out and use a provider that accepts images.
 
-Twelve tabs open. Three options left. Still no decision.
+[Follow the daily API health example](docs/GETTING_STARTED.md#example--daily-api-health) · [Learn about step-by-step replay](docs/WORKFLOWS.md#teach-by-doing)
 
-Give Odwyn a goal and a little context. Your agents can research the options, discuss the tradeoffs, and bring back a recommendation, draft, or file. Ask a follow-up, change direction, or save the process for next time.
+<p align="center">
+  <img src="guide/briefing.png" width="480" alt="Example Home briefing with a completed fare check, time saved and a suggested change awaiting approval">
+</p>
 
-| Try a goal | Work toward a useful result |
+## Give your team a job
+
+Choose a name, a role and an AI provider for each agent. Work one-on-one in a chat or bring several agents into a shared room.
+
+| You want to… | Try this |
 | --- | --- |
-| “Find a quiet hotel near Shinjuku within my budget.” | A shortlist with sources and tradeoffs. |
-| “Have my agents review this launch plan together.” | A shared recommendation, open questions, and next steps. |
-| “Check these sources every Monday.” | A scheduled workflow with saved results to review. |
+| Get a second opinion | [Start a room](docs/ROOM_WORKFLOWS.md) and ask a product lead and a support agent to review a launch plan together. |
+| Research a decision | [Browse with an agent](docs/USAGE.md) to compare vendors, check sources and explain tradeoffs. Take over the browser to sign in. |
+| Write a weekly update | [Create a routine](docs/WORKFLOWS.md) that checks your project board and drafts progress, blockers and next steps. |
+| Share a discussion | [Turn a conversation into a report](docs/CONVERSATION_REPORTS.md) for someone who missed it. |
 
-## Make your own little team
-
-Give each agent a name, a role, a personality, and a provider. Add skills for repeatable work and knowledge for the context they need. Chat with one agent, or bring several into a room for a shared task.
-
-![Six parts of Odwyn: customizable agents, browser takeover, collaborative rooms, skills and knowledge, workflows and routines, and activity logs.](docs/images/odwyn-features.svg)
-
-- **[Teach by doing](docs/WORKFLOWS.md#teach-by-doing).** Search with [self-hosted SearXNG](docs/SETUP.md#local-web-search), demonstrate a task in browser takeover, review the generated workflow and try it with new inputs.
-- **Browse together.** Choose a [community browser or Firefox](docs/SETUP.md#community-browser) with separate persistent sessions. Take over in a centered browser preview when you need to sign in or handle a page yourself, then hand control back.
-- **Remember useful context.** Agents can recall conversations from their workspace across AI providers. Keyword search works out of the box; optional local semantic memory finds related history even when the wording differs.
-- **See what happened.** The audit log shows task activity, elapsed time, and available token usage. Provider-reported charges and supported API-equivalent estimates are labelled separately.
-- **Ask Oddy.** The platform assistant helps manage agents, rooms, workflows, and workspaces in plain language. It asks for approval before making changes.
-
-## From “could you…” to something you can use
-
-![How Odwyn works: give it a goal, let agents research and discuss using browser and terminal tools, then review the result and approve actions when required.](docs/images/how-odwyn-works.svg)
-
-Choose the interaction mode for each task. Review results, respond to questions, and approve actions when required. Keep separate workspaces for different projects, with their own agents, chats, files, and browser sessions.
-
-## Bring your AI provider
-
-Run Odwyn on your computer or VPS. Connect **Codex**, **Claude Code**, **Antigravity CLI**, or an **OpenAI-compatible API**. Set a workspace default or choose a different provider for an individual agent.
-
-CLI providers use their connected accounts and available limits; API endpoints follow the provider’s billing. [Provider setup and subscription details →](docs/SETUP.md#connect-a-provider)
+**Need help setting up your team?** Ask Oddy, the built-in assistant, to help manage agents, rooms and workflows. Oddy asks before making changes.
 
 ## Get started
 
-Install [Bun](https://bun.sh) 1.4.2 or newer and your chosen provider’s CLI, or have an OpenAI-compatible API endpoint ready. From the project directory:
+Install [Bun](https://bun.sh) **1.4.2 or newer** and choose an [AI provider](docs/SETUP.md#connect-a-provider). For Codex, Claude Code or Antigravity, install the corresponding CLI. You can also use an OpenAI-compatible API.
 
 ```sh
+git clone https://github.com/cakahlul/odwyn.git
+cd odwyn
 bun install --frozen-lockfile
 bun run browser:install
 bun run setup
 bun start
 ```
 
-Open **http://127.0.0.1:4317**, sign in with the credentials saved in `.env`, connect your provider, and create your first agent.
+Open [Odwyn on your computer](http://127.0.0.1:4317), sign in with the credentials saved in `.env`, connect your provider and create your first agent.
 
-Web terminal commands run with the server user’s permissions. Use a dedicated ordinary user for deployment. [Odwyn Desktop on macOS](desktop/README.md) uses the Mac’s shell, folders, and default browser with native approval. [Full setup, authentication, and VPS guide →](docs/SETUP.md)
+**First task to try** — Ask your agent to compare two public pages you know well. Check its sources and try taking over the browser before scheduling any work.
 
-## Optional local conversation memory
+> [!IMPORTANT]
+> Terminal commands run with the server user’s permissions. Use a dedicated, ordinary user account. For remote access, follow the [VPS deployment guide](docs/SETUP.md#deploy-on-a-vps).
 
-Odwyn works without an embedding model. **SQLite keyword search is the default fallback**; installing a model is optional and never required to save, open, or continue a conversation.
+## What stays on your server?
 
-To enable semantic recall, install Node.js 24 LTS (the tested worker runtime), then run:
+Each workspace has its own conversations, files and browser sessions. Agents in the same workspace can recall one another’s conversations. Your chosen AI provider receives task prompts, relevant excerpts and any page content or images shared for the task. Provider usage limits and charges apply.
+
+- **Browser and search** — Choose a [community browser or Firefox](docs/SETUP.md#community-browser). Connect [self-hosted SearXNG](docs/SETUP.md#local-web-search) for web search.
+- **Approvals and activity** — Choose an interaction mode, answer questions and review task activity, elapsed time and available usage costs in the audit log.
+- **Memory** — SQLite keyword search works out of the box. Optional local indexing helps agents find related conversations even when the wording differs.
+
+<details>
+<summary><strong>Enable local conversation memory</strong></summary>
+
+Install Node.js 24 LTS, then run the following command to download and verify the multilingual model. Allow about 130 MB of disk space and at least 768 MiB of additional RAM. A GPU is optional.
 
 ```sh
 bun run setup:memory
 ```
 
-This explicitly downloads the pinned multilingual embedding model into `data/models/` and verifies it locally. The model cache is about 130 MB; allow at least 768 MiB of additional RAM for its single background worker. GPU access is not required. Add this to `.env`, then restart Odwyn:
+Set `ODWYN_MEMORY_ENABLED=1` in `.env` and restart Odwyn. Existing history is indexed in the background. Check **Settings → Preferences** for status. If the model is unavailable, keyword search still works.
 
-```dotenv
-ODWYN_MEMORY_ENABLED=1
-```
+[Memory setup and troubleshooting](docs/SETUP.md#local-conversation-memory) · [How storage works](docs/STORAGE_AND_MEMORY_ARCHITECTURE.md)
 
-Existing conversation history is indexed in the background. Agents may recall relevant conversations from **any agent in the same workspace**; different workspaces remain isolated. Settings → Preferences shows whether semantic memory is ready, warming up, unavailable, or disabled. Missing model files, a stopped worker, or an unavailable vector extension fall back to keyword search instead of blocking chat. Remove or disable `ODWYN_MEMORY_ENABLED` to run without the model.
-
-Embeddings are generated locally. Only selected relevant excerpts are added to the prompt sent to your chosen AI provider. This is retrieval-based memory, **not training or fine-tuning** that provider. Original messages and configuration live in SQLite tables; the local vector index can be rebuilt from those records. Chat updates use SSE and history is loaded in pages.
-
-See [memory setup and platform notes](docs/SETUP.md#local-conversation-memory) and the [storage architecture](docs/STORAGE_AND_MEMORY_ARCHITECTURE.md).
+</details>
 
 ## Upgrading an existing installation
 
-Check `bun --version` and upgrade to Bun 1.4.2 or newer with `bun upgrade` before upgrading Odwyn. Older Bun versions can hang browser automation after restarting Chromium.
+Check `bun --version` and run `bun upgrade` if you’re below 1.4.2. Older versions can hang during browser automation. Read the [migration and recovery guide](docs/SETUP.md#storage-migration-and-backups) before changing the storage schema.
 
-Stop Odwyn before changing the storage schema. Back up the database files and their matching `broker.key` files together. The migration command first checks a migrated copy and verifies original record contents before applying the migration:
+<details>
+<summary><strong>Migrate an existing database</strong></summary>
+
+Stop Odwyn first. Back up each workspace database together with its matching `broker.key`. Use a **new backup directory** for the migration.
 
 ```sh
 bun run migrate:storage ./data ../odwyn-storage-backup --apply
 ```
 
-Use a **new backup directory**. It retains consistent copies of every workspace database, credential keys, and a migration report. Do not delete that recovery backup during cleanup. The obsolete workspace JSON row and old search index are removed after conversion; message text, IDs, attachments, rooms, and provider sessions are preserved.
+The migration checks a copy before applying changes. It removes the obsolete workspace JSON row and old search index. Keep the recovery backup with its databases, keys and migration report.
 
-With a local model installed, you can finish historical indexing while the service is stopped:
+If you installed the local model, you can finish indexing while Odwyn is stopped.
 
 ```sh
 bun run memory:index ./data
 ```
 
-Without a model, skip indexing and start Odwyn normally with keyword search. See [migration and backups](docs/SETUP.md#storage-migration-and-backups) for recovery details.
+Otherwise, skip indexing and start Odwyn normally.
 
-## Go a little deeper
+</details>
 
-| Guide | What’s inside |
+## Guides
+
+| Start here | What you’ll find |
 | --- | --- |
-| [Setup](docs/SETUP.md) | Installation, providers, deployment, and backups. |
-| [Using Odwyn](docs/USAGE.md) | Agents, rooms, browser controls, Oddy, and audit logs. |
-| [Workflows and skills](docs/WORKFLOWS.md) | Reusable instructions, multi-step work, and scheduled routines. |
-| [Development](docs/DEVELOPMENT.md) | Architecture, local development, and verification. |
+| [First steps](docs/GETTING_STARTED.md) | Teach a task, schedule it and find the result. |
+| [Workspace guide](docs/USAGE.md) | Chats, agents, rooms, Inbox, Oddy and the audit log. |
+| [Workflows and skills](docs/WORKFLOWS.md) | Reusable instructions, approvals and recurring work. |
+| [Setup and deployment](docs/SETUP.md) | Providers, browser choices, backups and troubleshooting. |
+| [Odwyn Desktop for macOS](desktop/README.md) | Use your Mac’s shell, folders and default browser with native approvals. |
+| [Development](docs/DEVELOPMENT.md) | Architecture, local development and tests. |
