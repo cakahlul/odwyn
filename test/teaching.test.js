@@ -373,5 +373,16 @@ test('Teach Me inspects a moving API card and requires fresh evidence',async()=>
       if(pass)expect(JSON.stringify(source)).toContain('Historical context');
       if(pass)expect(JSON.stringify(source.messages)).toContain('time picker');
     }
+    await page.evaluate(()=>document.dispatchEvent(new CustomEvent('odwyn-teach',{detail:{
+      smart:true,origin:'https://docs.google.com',views:[],
+      goal:'Check yesterday’s success rates\nLogin\nEmail\nThen write results in the spreadsheet.',
+      steps:['https://us5.datadoghq.com/dashboard/demo','https://docs.google.com/spreadsheets/d/demo/edit'].map(url=>({instruction:'Open dashboard or sheet',action:{action:'navigate',url}}))
+    }})));
+    expect(await page.inputValue('#lesson-review [name=metrics]')).toBe('Login\nEmail');
+    await page.fill('#lesson-review [name=metrics]','Login\nEmail delivery');
+    await page.click('#lesson-review [type=submit]');
+    await page.waitForSelector('#workflow-run-dialog[open]');
+    expect(await page.textContent('#workflow-run-inputs')).toContain('Email delivery');
+    expect(s.workflows.find(w=>w.reportItems)?.reportItems).toEqual(['Login','Email delivery']);
   }finally{await browser.close();await app.close();server.stop(true);rmSync(directory,{recursive:true,force:true});}
 },45000);

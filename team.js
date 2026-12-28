@@ -11,6 +11,7 @@ const methods={
   blocked:'Access was blocked. Check for an expired session before continuing. Never retry a verification challenge.',
   empty:'The run ended without fresh evidence. Read the requested source again after changing filters.',
   search:'A search returned no results. Check the query and source availability before reporting no matches.',
+  missingCards:'The previous report missed required readings. Match each service and card to the checklist. Wait for panels to load and try a screenshot before switching tabs.',
   retry:'An information source failed before a later attempt succeeded. Check availability and validate the returned data before relying on it.',
   comparison:'The previous check used more than one view. Verify the active filters again after switching pages.'
 };
@@ -55,6 +56,7 @@ export function learn(state,job,text,method){
 export function learnFromRun(state,job){
   if(!['completed','failed','interrupted'].includes(job.status)||!responsibility(state,job))return;
   const path=job.journey||{};
+  if(job.workflowStep?.monitor?.report?.items.some((_,i)=>!job.reportValues?.[i+1]))learn(state,job,null,'missingCards');
   if(path.blocked)learn(state,job,null,'blocked');
   if(path.emptySearch)learn(state,job,null,'search');
   if(path.duration)learn(state,job,null,'bounds');

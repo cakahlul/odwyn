@@ -43,6 +43,8 @@ Give each agent a role, an AI provider and access to the knowledge it needs. Sav
 
 If a dashboard shows only “24h”, Odwyn can remind the agent to check the exact dates and timezone next time. Agents can also suggest better ways to work after a discovery or a clarification. Review these in **Inbox → Suggested improvements**. Choose **Approve** to use the suggestion on future runs or **Dismiss** to skip it.
 
+For daily percentages, list one metric per line and show the destination Google Sheet. [Review the exact cells before writing](docs/GETTING_STARTED.md#write-daily-percentages-into-google-sheets). Odwyn checks the saved values after reload.
+
 [Walk through a daily API check](docs/GETTING_STARTED.md#example--daily-api-health) · [Explore workflows and skills](docs/WORKFLOWS.md)
 
 ### Catch up in Inbox

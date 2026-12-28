@@ -24,6 +24,21 @@ Try “Every morning, report yesterday’s checkout API success rate. Compare it
 
 The agent starts at the reviewed address, can explore pages on that site and uses fresh text or screenshots. Calendar ranges follow workspace time. The last 24 hours is a rolling window. Results still depend on the agent interpreting the right card and dates. Sign in before teaching. Adding a handoff or an exact text check keeps the recorded steps.
 
+### Write daily percentages into Google Sheets
+
+In **Teach Me**, describe yesterday’s report. Put each metric on its own line, then name the destination. For example,
+
+> Check yesterday’s API success rates.<br>
+> Login<br>
+> Email delivery<br>
+> Then write the results in the Reports spreadsheet.
+
+Open the dashboard, show the relevant cards and open the Google Sheet. Stay signed in to both. Use the focus notes to identify cards and the exact sheet tab. Check **Required percentages** before saving. Use **Workflows → Run** to see what the agent will check.
+
+For compatible lessons, Odwyn uses the recording as guidance. Each run needs a fresh reading for every item. The agent can inspect screenshots when text is missing. Check the proposed tab, MM-DD-YYYY date, row names, cell addresses and percentages before approving. Odwyn skips matching cells, stops on conflicts and reads back the values after reload. If interrupted, check for partial edits before retrying. An **Incomplete** run needs your attention.
+
+This works with a single source dashboard, a Google Sheet with one date per column and one service per row, and the web browser. Manual handoffs, custom workflow steps and exact text checks keep their original behavior.
+
 **For step-by-step replay**, ask for an event name each time, enter a public fixed value once, or choose a moving date. Dates use the workspace time zone and YYYY-MM-DD format. A prompt for a value pauses the run. The AI writes from the final page’s visible text during replay. A chart drawn only as an image may need its table view. Check the first result before relying on a schedule.
 
 ## Pick up where you left off

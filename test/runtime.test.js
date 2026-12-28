@@ -881,3 +881,39 @@ test('a delegated agent proposes a method, applies it after approval and transfe
     expect(guidance(s,{...next,routineRevision:routine.revision})).toBe('');
   }finally{await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
 });
+
+test('a taught daily sheet report uses live tools and cannot finish on a confident partial answer',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'odwyn-goal-')),store=openStore(dir),codex=new FakeCodex();
+  const browser={async action(a){return this.last={url:a.url||this.last.url,text:'Checkout 97%',elements:[]};}};
+  const runtime=new Runtime({store,codex,browser,workspace:dir});
+  try{
+    const {validateWorkflow}=await import('../workflows.js');
+    const s=store.state;
+    s.timeZone='Asia/Jakarta';
+    await runtime.refreshAccount();
+    const w=validateWorkflow({name:'Success rates',command:'health',description:'Check yesterday\nCheckout\nEmail\nThen write results in spreadsheet',taught:true,steps:[
+      {id:'source',type:'browser',action:{action:'navigate',url:'https://us5.datadoghq.com/dashboard/demo'}},
+      {id:'sheet',type:'browser',action:{action:'navigate',url:'https://docs.google.com/spreadsheets/d/test/edit'}},
+      {id:'report',type:'agent',tools:[],prompt:'Report the success rates.'}
+    ]},s);
+    s.workflows.push(w);
+    const job=runtime.submit({prompt:'/health'});
+    await runtime.drain();
+    expect(job.workflowStepId).toBe('verify_report');
+    expect(codex.calls.find(c=>c.method==='thread/start').params.dynamicTools.map(t=>t.name)).toContain('odwyn_report');
+    const call=async(tool,args)=>{
+      await runtime.handleRequest({id:randomUUID(),method:'item/tool/call',params:{threadId:job.threadId,turnId:job.turnId,tool,arguments:args}});
+      return codex.replies.at(-1).result;
+    };
+    const url=job.workflowStep.monitor.start;
+    expect(url).toContain('from_ts=');
+    expect((await call('odwyn_browser',{action:'navigate',url})).success).toBe(true);
+    expect((await call('odwyn_browser',{action:'read'})).success).toBe(true);
+    expect((await call('odwyn_report',{action:'capture',item:1,widget:'Checkout',percent:97,range:job.reportDates.join(' ')})).success).toBe(true);
+    expect((await call('odwyn_report',{action:'inspect'})).success).toBe(false);
+    runtime.conversation(job).messages.push({role:'assistant',jobId:job.id,text:'Everything was written.'});
+    runtime.finish(job,'completed');
+    expect(s.workflowRuns[0].status).toBe('failed');
+    expect(job.error).toContain('Incomplete — missing verified readings for Email');
+  }finally{await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
+});

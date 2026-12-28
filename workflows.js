@@ -128,7 +128,9 @@ export function validateWorkflow(input,state) {
   const maxSteps = input.maxSteps ?? 100;
   if (!Number.isInteger(maxSteps) || maxSteps<1 || maxSteps>1000) throw new Error('Execution limit must be between 1 and 1,000 steps.');
   if(input.autoAdvance!==undefined&&typeof input.autoAdvance!=='boolean')throw Error('Choose an automatic stage transition mode.');
-  return {id,...(input.taught===true?{taught:true,delegateId:state.agents?.find(a=>a.id===input.delegateId)?.id}:{}),name:textInput(input.name,80),command,description:optionalText(input.description,input.taught===true?2000:500),inputs,steps,start,maxSteps,autoAdvance:input.autoAdvance===true,updatedAt:new Date().toISOString()};
+  const items=input.taught===true&&input.reportItems;
+  if(items&&(!Array.isArray(items)||!items.length||items.length>30))throw Error('List 1 to 30 metrics.');
+  return {id,...(items?{reportItems:items.map(item=>textInput(item,250))}:{}),...(input.taught===true?{taught:true,delegateId:state.agents?.find(a=>a.id===input.delegateId)?.id}:{}),name:textInput(input.name,80),command,description:optionalText(input.description,input.taught===true?2000:500),inputs,steps,start,maxSteps,autoAdvance:input.autoAdvance===true,updatedAt:new Date().toISOString()};
 }
 export function pathValue(path,context) {
   let value=context;
