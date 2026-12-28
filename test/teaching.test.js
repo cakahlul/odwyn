@@ -379,9 +379,11 @@ test('Teach Me inspects a moving API card and requires fresh evidence',async()=>
       steps:['https://us5.datadoghq.com/dashboard/demo','https://docs.google.com/spreadsheets/d/demo/edit'].map(url=>({instruction:'Open dashboard or sheet',action:{action:'navigate',url}}))
     }})));
     expect(await page.inputValue('#lesson-review [name=metrics]')).toBe('Login\nEmail');
+    await page.selectOption('#lesson-review [data-lesson-route]','connections');
     await page.fill('#lesson-review [name=metrics]','Login\nEmail delivery');
     await page.click('#lesson-review [type=submit]');
     await page.waitForSelector('#workflow-run-dialog[open]');
+    expect(await page.inputValue('#workflow-run-inputs [data-lesson-route]')).toBe('connections');
     expect(await page.textContent('#workflow-run-inputs')).toContain('Email delivery');
     expect(s.workflows.find(w=>w.reportItems)?.reportItems).toEqual(['Login','Email delivery']);
   }finally{await browser.close();await app.close();server.stop(true);rmSync(directory,{recursive:true,force:true});}

@@ -52,6 +52,14 @@ export function setupWorkflows(getState,getAgent,onRun,refresh,redraw) {
     if(!agents.some(a=>a.id===selected))selected=getAgent();
     return agents.map(a=>`<option value="${esc(a.id)}" ${selected===a.id?'selected':''}>${esc(a.customization?.name||'Odwyn')}</option>`).join('');
   }
+  function routeChoices(route='auto'){
+    const names=getState().connections.filter(c=>c.enabled).map(c=>c.name);
+    return `<label>How should I get the data?<select data-lesson-route>
+      <option value="auto">Try connections first, then the browser if permitted</option>
+      <option value="connections" ${route==='connections'?'selected':''}>Connections only</option>
+      <option value="browser" ${route==='browser'?'selected':''}>Browser only</option>
+    </select></label><small>${names.length?'Available connections · '+esc(names.join(', ')):'No enabled connections. Add one in Tools → Connections.'} You’ll review requests before they run. Agent restrictions still apply.</small>`;
+  }
   function openRun(workflow,trial=false){running=workflow;
     const delegate=$('#workflow-run-agent');
     delegate.parentElement.hidden=!workflow.taught;
@@ -64,6 +72,7 @@ export function setupWorkflows(getState,getAgent,onRun,refresh,redraw) {
     runFiles=[];$('#workflow-run-files').value='';$('#workflow-run-attachments').replaceChildren();$('#workflow-run-title').textContent=running.name;const rooms=running.steps.every(step=>step.type==='room');$('#workflow-run-inputs').innerHTML=running.inputs.map((f,index)=>`<label>${esc(f.label || f.name)}${rooms&&index>0?`<textarea name="${esc(f.name)}" rows="8" maxlength="20000" ${f.required?'required':''}>${esc(f.default??'')}</textarea>`:`<input name="${esc(f.name)}" value="${esc(f.default??'')}" ${f.required?'required':''}>`}</label>${rooms&&index===0?'<p class="field-hint">Used to name rooms: identifier · stage.</p>':''}`).join('') || (lesson?'<p>Try this lesson once. Your agent will ask before actions that need approval. Find the result in chat.</p>':'<p>This workflow has no required inputs.</p>');
     const items=running.checklist||running.reportItems;
     if(items)$('#workflow-run-inputs').innerHTML=`<p>Check yesterday in workspace time. All ${items.length} readings are required. Any sheet edits need your approval.</p><ul>${items.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`;
+    if(items||running.monitor||running.steps.some(s=>s.monitor))$('#workflow-run-inputs').insertAdjacentHTML('afterbegin',routeChoices(running.route)+'<small>This choice applies to this run. Schedules use the saved lesson setting.</small>');
     $('#workflow-run-error').textContent='';$('#workflow-run-dialog').showModal();}
   function drawRunFiles(){
     $('#workflow-run-attachments').innerHTML=runFiles.map(file=>`<div class="attachment-chip"><div class="attachment-preview">${file.mimeType?.startsWith('image/')?`<img src="${esc(workspaceUrl('/api/files/'+file.id+'/preview'))}" alt="Preview of ${esc(file.name)}">`:`<span class="attachment-file-icon">${icon('paperclip')}</span>`}<span class="attachment-info"><strong>${esc(file.name)}</strong><small>${Math.ceil(file.size/1024)} KB</small></span></div><button type="button" class="attachment-remove" data-run-remove="${esc(file.id)}" aria-label="Remove ${esc(file.name)}">${icon('close')}</button></div>`).join('');
@@ -158,7 +167,7 @@ export function setupWorkflows(getState,getAgent,onRun,refresh,redraw) {
     });
     form.innerHTML=`<label>Task name<input required maxlength="70" name="title" value="${esc(plan?.name||'My browser task')}"></label>
       ${checklist?`<p>Your agent will inspect yesterday’s dashboard in workspace time. Recorded clicks are hints. ${daily.sheet?'You’ll review the sheet cells before any edits. Odwyn checks the values again after saving.':'The report stays in Odwyn.'}</p>
-      <label>Required percentages, one per line<textarea name="metrics" required rows="6">${esc(daily.items.join('\n'))}</textarea></label>`:monitor?`<p>Each run starts at ${esc(start)}. Your agent can browse this site, change filters and inspect text and screenshots with your AI.</p>
+      <label>Required percentages, one per line<textarea name="metrics" required rows="6">${esc(daily.items.join('\n'))}</textarea></label>`:monitor?`<p>Use ${esc(start)} as the reference. When permitted, the agent can inspect this site and its screenshots.</p>
       <label>What should I find?<textarea name="target" required maxlength="500" rows="3">${esc(plan.target)}</textarea></label>
       <label>Time range (workspace time)<select name="period">${Object.entries(periods).map(([value,label])=>`<option value="${value}">${label}</option>`).join('')}</select></label>
       <label>What should I check and report?<textarea name="analysis" required maxlength="2000" rows="4">${esc(plan.analysis||plan.report||goal)}</textarea></label>`:`
@@ -168,6 +177,7 @@ export function setupWorkflows(getState,getAgent,onRun,refresh,redraw) {
       <small>For a report, your AI reads the final page’s visible text on ${esc(origin)} during replay. The draft stays in Odwyn.</small>`:''}
       `}
       ${recording.map((s,i)=>s.focus?`<label>Step ${i+1} · ${esc(s.instruction)}<textarea aria-label="Focus for step ${i+1}" name="focus${i}" maxlength="500" rows="3">${esc(s.focus)}</textarea></label>`:'').join('')}
+      ${monitor||checklist?routeChoices():''}
       <label>Delegate to<select name="delegate">${agentChoices(getAgent())}</select></label>
       <label>When?<select name="repeat"><option value="manual">When I ask</option><option value="daily">Every day</option><option value="weekly">Every week</option></select></label>
       <p role="alert"></p><button class="primary-button" type="submit"></button> <button type="button" class="text-button" id="lesson-discard">Discard</button>`;
@@ -192,6 +202,7 @@ export function setupWorkflows(getState,getAgent,onRun,refresh,redraw) {
       try{
         const result=structuredClone(draft);
         result.delegateId=fields.delegate.value;
+        result.route=form.querySelector('[data-lesson-route]')?.value;
         result.name=fields.title.value.trim();
         result.command=editor.uniqueCommand(result.name,null);
         result.inputs=[];
@@ -270,7 +281,7 @@ export function setupWorkflows(getState,getAgent,onRun,refresh,redraw) {
     $('#workflow-run-dialog').close();
     document.dispatchEvent(new CustomEvent('schedule-workflow',{detail:{agentId:running.taught?$('#workflow-run-agent').value:getAgent(),title:running.name,prompt:'/'+running.command+' '+JSON.stringify(inputs)}}));
   };
-  $('#workflow-run-form').onsubmit=async event=>{event.preventDefault();if(uploading)return;const button=event.target.querySelector('button.primary-button');button.disabled=true;try{const inputs=Object.fromEntries(new FormData(event.target));const job=await api(`/api/workflows/${running.id}/run`,{agentId:running.taught?$('#workflow-run-agent').value:getAgent(),inputs,attachments:runFiles.map(file=>file.id),interactionMode:event.target.dataset.trial==='true'?'confirm':$('#interaction-mode').value});$('#workflow-run-dialog').close();await refresh();onRun(job);}catch(error){showError('#workflow-run-error',error);}finally{button.disabled=false;}};
+  $('#workflow-run-form').onsubmit=async event=>{event.preventDefault();if(uploading)return;const button=event.target.querySelector('button.primary-button');button.disabled=true;try{const inputs=Object.fromEntries(new FormData(event.target));const job=await api(`/api/workflows/${running.id}/run`,{agentId:running.taught?$('#workflow-run-agent').value:getAgent(),route:event.target.querySelector('[data-lesson-route]')?.value,inputs,attachments:runFiles.map(file=>file.id),interactionMode:event.target.dataset.trial==='true'?'confirm':$('#interaction-mode').value});$('#workflow-run-dialog').close();await refresh();onRun(job);}catch(error){showError('#workflow-run-error',error);}finally{button.disabled=false;}};
   $('#workflow-import-file').onchange=async event=>{try{const file=event.target.files[0];if(!file)return;if(file.size>30000)throw new Error('Choose a workflow definition under 30 KB.');const imported=JSON.parse(await file.text());delete imported.id;editor.open(imported);}catch(error){handleError(error);}finally{event.target.value='';}};
   $('#skill-import-folder').onchange=async event=>{
     try {

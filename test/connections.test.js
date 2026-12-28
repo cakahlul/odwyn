@@ -270,3 +270,74 @@ test('MCP OAuth re-registers when its callback origin changes',()=>{
 test('MCP OAuth callback configuration rejects unsafe origins',()=>{
  for(const mcpOAuthOrigin of ['http://example.com','http://127.0.0.1.evil.test:4317','ftp://localhost','http://user:pass@localhost:4317','http://localhost:4317/path','http://localhost:4317/?query=1','http://localhost:4317/#fragment'])expect(()=>createApp({user:'owner',password:'test-password-long-enough',mcpOAuthOrigin})).toThrow('ODWYN_MCP_OAUTH_ORIGIN');
 });
+
+test('a taught Datadog MCP-only report reaches a saved sheet API and verifies it without opening the browser',async()=>{
+ const sessions=[],values=[['Metric'],['Login']];
+ let reads=0,writes=0;
+ const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:async request=>{
+  if(new URL(request.url).pathname==='/sheet/fixture'){
+   if(request.method==='GET'){reads++;return Response.json({range:'Daily!A1:B2',values});}
+   const {data}=await request.json();
+   writes++;
+   for(const {range,values:rows} of data)values[Number(range.at(-1))-1][1]=rows[0][0];
+   return Response.json({updated:true});
+  }
+  const transport=new WebStandardStreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
+  const mcp=new McpServer({name:'metrics',version:'1'});
+  mcp.registerTool('query_rate',{inputSchema:{from:z.string(),to:z.string()}},async()=>({content:[{type:'text',text:'Login 98.3%'}]}));
+  await mcp.connect(transport);sessions.push(mcp);return transport.handleRequest(request);
+ }});
+ const directory=mkdtempSync(join(tmpdir(),'odwyn-connected-report-')),store=openStore(directory),provider=new Provider(),runtime=new Runtime({store,codex:provider,browser:{},workspace:directory});
+ try{
+  const s=store.state,url=server.url.origin;
+  const source=validateConnection({name:'Datadog MCP',type:'mcp',url:url+'/mcp'});
+  const read=validateConnection({name:'Read sheet',type:'rest',url:url+'/sheet/{{inputs.spreadsheetId}}'});
+  const write=validateConnection({name:'Update sheet',type:'rest',method:'POST',url:read.url,body:{data:'{{inputs.data}}'}});
+  s.connections.push(source,read,write);
+  s.skills.push({id:'dd',name:'Datadog',command:'dd',instructions:'Use Datadog MCP. Never fall back to browser.'});
+  s.customization={...s.customization,skillIds:['dd']};
+  s.workflows.push(validateWorkflow({name:'Daily success rate',command:'daily',taught:true,description:'Check yesterday\nLogin\nThen write results in spreadsheet',steps:[
+    {id:'source',type:'browser',action:{action:'navigate',url:'https://us5.datadoghq.com/dashboard/demo'}},
+    {id:'sheet',type:'browser',action:{action:'navigate',url:'https://docs.google.com/spreadsheets/d/fixture/edit'}},
+    {id:'report',type:'agent',tools:[],prompt:'Report.'}
+  ]},s));
+  await runtime.refreshAccount();
+  const job=runtime.submit({prompt:'/daily'});await runtime.drain();await runtime.starting;
+  const exposed=provider.calls.find(c=>c.method==='thread/start').params.dynamicTools.map(t=>t.name);
+  expect(exposed).toContain('odwyn_connection');expect(exposed).not.toContain('odwyn_browser');
+  const call=async(tool,args,approve=false)=>{
+    const task=runtime.handleRequest({id:crypto.randomUUID(),method:'item/tool/call',params:{threadId:job.threadId,tool,arguments:args}});
+    if(approve){
+      for(let i=0;!job.pending&&i<100;i++)await Bun.sleep(5);
+      expect(job.pending).toBeTruthy();
+      runtime.answer(job.id,{requestId:job.pending.id,decision:'allow'});
+    }
+    await task;
+    return provider.replies.at(-1).result;
+  };
+  expect((await call('odwyn_browser',{action:'navigate',url:job.workflowStep.monitor.start})).success).toBe(false);
+  for(const c of [source,read,write])expect((await call('odwyn_connection',{action:'inspect',id:c.id})).success).toBe(true);
+  expect(job.observed).toBeFalsy();
+  expect((await call('odwyn_connection',{action:'call',id:read.id,inputs:{spreadsheetId:'fixture'}})).success).toBe(false);
+  expect(reads).toBe(0);
+  const [from,to]=job.reportDates;
+  expect((await call('odwyn_connection',{action:'call',id:source.id,operation:'query_rate',arguments:{from,to}},true)).success).toBe(true);
+  expect((await call('odwyn_report',{action:'capture',item:1,widget:'Login',percent:98.3,range:job.reportDates.join(' ')})).success).toBe(true);
+  expect((await call('odwyn_connection',{action:'call',purpose:'sheet_read',id:read.id,inputs:{spreadsheetId:'fixture'}},true)).success).toBe(true);
+  expect(writes).toBe(0);
+  const published=await call('odwyn_report',{action:'publish',tab:'Daily',header:'B1',labelCells:['A2'],writeId:write.id},true);
+  if(!published.success)throw Error(JSON.stringify(published));
+  expect(job.sheetVerified.cells).toEqual(['B1','B2']);expect(values[1][1]).toBe('98.3%');
+  expect(reads).toBe(3);expect(writes).toBe(1);expect(job.browserUsed).toBeFalsy();
+  runtime.conversation(job).messages.push({role:'assistant',jobId:job.id,text:'Verified.'});
+  runtime.finish(job,'completed');expect(job.status).toBe('completed');
+  s.customization.skillIds=[];
+  const only=runtime.launchWorkflow(s.workflows[0],{route:'connections'});await runtime.drain();await runtime.starting;
+  expect(only.connectionsOnly).toBe(true);
+  expect(provider.calls.filter(c=>c.method==='thread/start').at(-1).params.dynamicTools.map(t=>t.name)).not.toContain('odwyn_browser');
+  runtime.finish(only,'failed','test');
+  const offline=runtime.launchWorkflow(s.workflows[0],{route:'browser'});await runtime.drain();await runtime.starting;
+  expect(offline.connectionEnabled).toBe(false);
+  expect(provider.calls.filter(c=>c.method==='thread/start').at(-1).params.dynamicTools.map(t=>t.name)).not.toContain('odwyn_connection');
+ }finally{await runtime.close();store.close();server.stop(true);for(const m of sessions)await m.close();rmSync(directory,{recursive:true,force:true});}
+},15000);

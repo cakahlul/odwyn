@@ -4,6 +4,14 @@
 
 ## Teach by doing
 
+### Connected reports
+
+Teach Me dashboard checks and daily percentage reports can use enabled REST, GraphQL, unary gRPC and MCP connections. The agent inspects the saved request or tool schema and asks for approval before calling it. A successful source query can supply fresh evidence without a browser. Inspection alone cannot satisfy the check. The agent needs both calendar boundaries, a matching metric and a percentage from 0 to 100 to capture a connected rate.
+
+For Google Sheets, the saved reader must accept the recorded spreadsheet ID and return formatted row values as a rectangular range such as `Daily!A1:Z100` with a `values` array. Include the row labels and destination cells. Use a GET request for a REST reader. The writer must accept a batch of `data` entries containing `range` and `values`. For saved requests, use `{{inputs.spreadsheetId}}` and `{{inputs.data}}`. The MCP writer receives `spreadsheetId`, `valueInputOption` set to `USER_ENTERED`, and `data`.
+
+Review the cells before approving. Odwyn repeats the read to check for conflicts, writes missing values and verifies them with another read. If the readback fails, inspect the sheet for partial edits before retrying.
+
 **Delegation and learning.** Select an agent in the Teach Me review. Trials default to that agent. Each schedule keeps its own assignment. Explicit agent choices on individual workflow steps still take precedence.
 
 Odwyn records limited execution signals such as an empty search or a chart that needed a screenshot. Matching runs can receive built-in hints automatically. Trial hints follow the same agent and lesson version. Routine hints stay with the assignment. Reassigning starts fresh unless you choose to transfer approved routine preferences. Editing the goal or actions resets routine guidance.

@@ -16,13 +16,25 @@ Return to **My lessons** to try or schedule a saved lesson. **Zoom in** makes sm
 
 **For a weekly update**, open your team board, filter the week and show the relevant work. Try “Draft a short Friday update for leadership. Include completed work, risks, next steps and named owners. Flag missing details.” The draft appears in the conversation. Nothing is emailed automatically.
 
+### Choose how the agent gets data
+
+For a dashboard check or daily percentage report, choose **How should I get the data?** when reviewing your demonstration. For an existing lesson, open **Workflows → Run**. You can change the choice for that run without recording again.
+
+- **Try connections first** lets the agent look for a matching saved connection. If it cannot do the work, the agent can use the browser where permitted.
+- **Connections only** keeps the browser closed during execution. Use this when both the source and destination have compatible connections.
+- **Browser only** disables saved connections for that run. Agent restrictions still apply.
+
+For example, an agent whose skill requires Datadog MCP can query that connection, then use the browser for Google Sheets. Keep the default for this combination. Check the proposed request and approve only the data and operation you intended. If a connection needs sign-in, open **Tools → Connections**. A declined request stops that route.
+
+The saved choice applies to scheduled runs. Connection calls can pause for your approval. Recorded actions and manual handoffs still follow their original steps.
+
 ### Example — daily API health
 
 Open Datadog APM and select the production service. Show yesterday’s success rate. Choose **Show AI this view** while the card is visible. Each selected view sends the whole preview to your AI on **Done**. Skip sensitive views. Use a model that accepts images.
 
 Try “Every morning, report yesterday’s checkout API success rate. Compare it with the previous day and flag missing data.” Confirm the service, environment, metric and **Yesterday**. Choose **When I ask** for a trial. Check the answer against the dashboard before scheduling it.
 
-The agent starts at the reviewed address, can explore pages on that site and uses fresh text or screenshots. Calendar ranges follow workspace time. The last 24 hours is a rolling window. Results still depend on the agent interpreting the right card and dates. Sign in before teaching. Adding a handoff or an exact text check keeps the recorded steps.
+The agent uses the reviewed address to identify the dashboard. It can query a saved connection or, when permitted, inspect the site and take screenshots. Calendar ranges follow workspace time. The last 24 hours is a rolling window. Results still depend on the agent interpreting the right card and dates. Sign in before teaching. Adding a handoff or an exact text check keeps the recorded steps.
 
 ### Write daily percentages into Google Sheets
 
@@ -37,7 +49,7 @@ Open the dashboard, show the relevant cards and open the Google Sheet. Stay sign
 
 For compatible lessons, Odwyn uses the recording as guidance. Each run needs a fresh reading for every item. The agent can inspect screenshots when text is missing. Check the proposed tab, MM-DD-YYYY date, row names, cell addresses and percentages before approving. Odwyn skips matching cells, stops on conflicts and reads back the values after reload. If interrupted, check for partial edits before retrying. An **Incomplete** run needs your attention.
 
-This works with a single source dashboard, a Google Sheet with one date per column and one service per row, and the web browser. Manual handoffs, custom workflow steps and exact text checks keep their original behavior.
+Use a single source dashboard and a Google Sheet with one date per column and one service per row. The agent can use [compatible saved sheet requests](WORKFLOWS.md#connected-reports) or the browser. Manual handoffs, custom workflow steps and exact text checks keep their original behavior.
 
 **For step-by-step replay**, ask for an event name each time, enter a public fixed value once, or choose a moving date. Dates use the workspace time zone and YYYY-MM-DD format. A prompt for a value pauses the run. The AI writes from the final page’s visible text during replay. A chart drawn only as an image may need its table view. Check the first result before relying on a schedule.
 
