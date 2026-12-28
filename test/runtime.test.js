@@ -915,5 +915,20 @@ test('a taught daily sheet report uses live tools and cannot finish on a confide
     runtime.finish(job,'completed');
     expect(s.workflowRuns[0].status).toBe('failed');
     expect(job.error).toContain('Incomplete — missing verified readings for Email');
+    const retry=runtime.retry(job.id);
+    await runtime.drain();
+    expect(retry.reportValues).toEqual(job.reportValues);
+    expect(retry.reportValues).not.toBe(job.reportValues);
+    delete retry.reportValues; // Simulate a retry made before the fix.
+    runtime.finish(retry,'completed');
+    const next=runtime.retry(retry.id);
+    await runtime.drain();
+    expect(next.reportValues[1].percent).toBe(97);
+    expect(next.prompt).toContain('Still missing: ["2. Email"]');
+    expect(next.sheetVerified).toBeUndefined();
+    runtime.finish(next,'completed');
+    const fresh=runtime.submit({prompt:'/health'});
+    await runtime.drain();
+    expect(fresh.reportValues).toBeUndefined();
   }finally{await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
 });
