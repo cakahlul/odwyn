@@ -2,7 +2,7 @@ import {mkdirSync,mkdtempSync,writeFileSync} from 'node:fs';
 import {join,dirname} from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
-import { textInput } from './security.js';
+import { textInput,webUrl } from './security.js';
 import {validateRoomConfig} from './store.js';
 
 const identifier = /^[a-z][a-z0-9_-]{0,59}$/;
@@ -69,6 +69,13 @@ export function validateWorkflow(input,state) {
     const retries = step.retries ?? 0;
     if (!Number.isInteger(retries) || retries<0 || retries>5) throw new Error('Retries must be between 0 and 5.');
     const result = {id:key(step.id),name:optionalText(step.name,80) || step.id,type:step.type,agentId:step.agentId || null,skills:[...(step.skills || [])],tools:step.tools===undefined ? ['browser','terminal','search','ask','send_file'] : [...step.tools],prompt:optionalText(step.prompt),next,retries,retrySafe:step.retrySafe===true,format:step.format==='json' ? 'json':'text'};
+    if(step.monitor!==undefined){
+      const {start,period}=step.monitor;
+      const url=webUrl(start);
+      if(step.type!=='agent'||url.search||url.hash||!['today','yesterday','week','month','rolling24','custom'].includes(period))throw Error('Check the monitoring site and time range.');
+      result.monitor={start:url.href,period};
+      result.tools=['browser','ask'];
+    }
     if(step.position!==undefined) {
       if(!step.position || ['x','y'].some(axis=>!Number.isFinite(step.position[axis]) || step.position[axis]<0 || step.position[axis]>10000)) throw new Error('Canvas positions must be between 0 and 10,000.');
       result.position={x:step.position.x,y:step.position.y};

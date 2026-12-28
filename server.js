@@ -554,8 +554,11 @@ export function createApp(options = {}) {
         if(auditMatch&&req.method==='GET')return response(store.audit.detail(auditMatch[1],url.searchParams));
         if (pathname === '/api/events' && req.method === 'GET') return events(req,server);
         if(pathname==='/api/teaching/plan' && req.method==='POST'){
-          const input=await json(req,40000);
-          store.credentials.assertNoSecret(JSON.stringify(input));
+          const input=await json(req,4_100_000);
+          const {views,...lesson}=input;
+          const data=JSON.stringify(lesson);
+          if(data.length>40000)throw Error('Shorten the demonstration.');
+          store.credentials.assertNoSecret(data);
           return response(await reports.proposeLesson(input,req.signal));
         }
         if(pathname==='/api/inbox' && req.method==='GET'){

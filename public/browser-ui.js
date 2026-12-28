@@ -156,7 +156,11 @@ async function control(enabled = !getState()?.runtime.takeover) {
 }
 let lesson, paused=false;
 const lessonKey=storageKey('odwyn-teaching');
+let views=[];
 function setLesson(steps){
+  if(!steps)views=[];
+  $('#teach-view').hidden=paused;
+  $('#teach-clear').hidden=!views.length;
   lesson=steps;
   if(!steps)paused=false;
   try{
@@ -294,6 +298,15 @@ export function setupBrowser(stateGetter) {
     }
     if(!lesson)$('#teach-start').click();
   });
+  $('#teach-view').onclick=()=>{
+    if(paused||!frame?.image||frame.error||frame.dialog||!/^https?:/.test(frame.url))return handleError(Error('Wait for a website preview.'));
+    if(views.length>=4)return handleError(Error('Choose up to four views.'));
+    if(!confirm('Include this full preview when you select Done? Check for private information first.'))return;
+    views.push({image:frame.image,site:new URL(frame.url).origin,step:lesson.length});
+    $('#teach-clear').hidden=false;
+    $('#teach-clear').textContent='Clear views ('+views.length+')';
+  };
+  $('#teach-clear').onclick=()=>{views=[];$('#teach-clear').hidden=true;};
   $('#teach-start').onclick=()=>{
     $('#teach-goal').value='';
     const url=frame?.url && /^https?:/.test(frame.url) ? new URL(frame.url) : null;
@@ -303,7 +316,7 @@ export function setupBrowser(stateGetter) {
     if(!lesson.length || confirm('Discard the recording? Website actions will remain.'))setLesson(null);
   };
   $('#teach-done').onclick=$('#teach-finish').onclick=async event=>{
-    const steps=lesson;
+    const steps=lesson,samples=views;
     if(!steps?.length)return;
     const smart=event.currentTarget.id==='teach-done',goal=$('#teach-goal').value.trim();
     const origin=/^https?:/.test(frame?.url)?new URL(frame.url).origin:null;
@@ -312,7 +325,7 @@ export function setupBrowser(stateGetter) {
       await api('/api/browser/takeover',{enabled:false});
       setLesson(null);
       $('#teach-goal').value='';
-      document.dispatchEvent(new CustomEvent('odwyn-teach',{detail:{steps,smart,goal,origin}}));
+      document.dispatchEvent(new CustomEvent('odwyn-teach',{detail:{steps,smart,goal,origin,views:samples}}));
     }catch(error){handleError(error);}
     finally{$('#teach-session').inert=false;}
   };

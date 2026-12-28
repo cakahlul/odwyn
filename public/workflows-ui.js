@@ -73,7 +73,7 @@ export function setupWorkflows(getState,getAgent,onRun,refresh,redraw) {
   $('#workflow-run-form').ondrop=event=>{const files=Array.from(event.dataTransfer?.files||[]);if(files.length){event.preventDefault();void attachRunFiles(files);}};
   $('#workflow-run-dialog').addEventListener('cancel',event=>{if(uploading)event.preventDefault();});
   const editor=createWorkflowEditor(getState,refresh,openRun);
-  async function reviewLesson({steps:recording,goal,origin},draft){
+  async function reviewLesson({steps:recording,goal,origin,views},draft){
     const dialog=document.createElement('dialog');
     dialog.className='modal';
     dialog.id='lesson-review';
@@ -88,10 +88,14 @@ export function setupWorkflows(getState,getAgent,onRun,refresh,redraw) {
       kind:action?.action||'manual',field,label:action?.label||action?.origin||(action?.url?new URL(action.url).origin:field)
     }));
     let plan;
-    try{plan=await api('/api/teaching/plan',{agentId:getAgent(),goal,steps});}catch{}
+    try{plan=await api('/api/teaching/plan',{agentId:getAgent(),goal,steps,views});}catch{}
     if(!dialog.open)return;
     dialog.querySelector('p').textContent=plan?'Here’s my suggestion. Change anything before saving.':'AI unavailable. Review these local defaults or edit the steps manually.';
     const form=document.createElement('form');
+    const monitor=origin && plan?.target && recording.every(s=>s.action&&!s.action.expectedText);
+    if(monitor)$('#lesson-title').textContent='What should I check?';
+    const start=recording.findLast(s=>s.action?.action==='navigate'&&new URL(s.action.url).origin===origin)?.action.url||origin;
+    const periods={yesterday:'Yesterday',today:'Today so far',week:'Last 7 complete days',month:'Last 30 complete days',rolling24:'Previous 24 hours',custom:'As described below'};
     const dates={today:'Today',yesterday:'Yesterday',weekAgo:'7 days ago',monthAgo:'30 days ago'};
     const fixed=[];
     const rows=recording.map(({action,field,instruction},i)=>{
@@ -108,14 +112,20 @@ export function setupWorkflows(getState,getAgent,onRun,refresh,redraw) {
         <input name="fixed${i}" aria-label="Value for ${esc(label)}" maxlength="400" placeholder="Public value to save"></li>`;
     });
     form.innerHTML=`<label>Task name<input required maxlength="70" name="title" value="${esc(plan?.name||'My browser task')}"></label>
+      ${monitor?`<p>Each run starts at ${esc(start)}. Your agent can browse this site, change filters and inspect text and screenshots with your AI.</p>
+      <label>What should I find?<textarea name="target" required maxlength="500" rows="3">${esc(plan.target)}</textarea></label>
+      <label>Time range (workspace time)<select name="period">${Object.entries(periods).map(([value,label])=>`<option value="${value}">${label}</option>`).join('')}</select></label>
+      <label>What should I check and report?<textarea name="analysis" required maxlength="800" rows="4">${esc(plan.analysis||plan.report||goal)}</textarea></label>`:`
       <details><summary>Repeat ${fixed.length} recorded steps</summary><ol>${fixed.map(name=>'<li>'+esc(name)+'</li>').join('')}</ol></details>
       ${rows.some(Boolean)?`<ul>${rows.join('')}</ul><small>Dates update each run (YYYY-MM-DD). Saved values are visible in Workflows. Leave out passwords.</small>`:''}
       ${origin?`<label>What should the report cover? (optional)<textarea maxlength="400" name="report" rows="3">${esc(plan?.report||goal)}</textarea></label>
       <small>For a report, your AI reads the final page’s visible text on ${esc(origin)} during replay. The draft stays in Odwyn.</small>`:''}
+      `}
       <label>When?<select name="repeat"><option value="manual">When I ask</option><option value="daily">Every day</option><option value="weekly">Every week</option></select></label>
       <p role="alert"></p><button class="primary-button" type="submit"></button> <button type="button" class="text-button" id="lesson-discard">Discard</button>`;
     dialog.insertBefore(form,$('#lesson-edit'));
     const fields=form.elements,submit=form.querySelector('[type=submit]');
+    if(monitor)fields.period.value=Object.hasOwn(periods,plan.period)?plan.period:"custom";
     fields.repeat.value=plan?.repeat||'manual';
     form.onchange=()=>{
       recording.forEach((_,i)=>{
@@ -136,7 +146,11 @@ export function setupWorkflows(getState,getAgent,onRun,refresh,redraw) {
         result.name=fields.title.value.trim();
         result.command=editor.uniqueCommand(result.name,null);
         result.inputs=[];
-        result.steps=result.steps.flatMap((step,i)=>{
+        if(monitor){
+          const prompt=[fields.target.value.trim(),fields.analysis.value.trim()].join('\n');
+          if(/[{}]/.test(prompt)||!fields.target.value.trim()||!fields.analysis.value.trim())throw Error('Describe the target and report without braces.');
+          result.steps=[{id:'inspect',type:'agent',name:'Inspect and report',tools:['browser','ask'],prompt,monitor:{start,period:fields.period.value}}];
+        }else result.steps=result.steps.flatMap((step,i)=>{
           const mode=fields['mode'+i]?.value;
           if(!mode||mode==='repeat')return [step];
           const key=recording[i].field?'text':'label';

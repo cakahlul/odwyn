@@ -251,3 +251,68 @@ test('Teach Me suggests a weekly funnel report and changes dates only after conf
     expect(app.runtime.workflowContext({createdAt:'2026-03-09T04:15:00Z'}).dates).toMatchObject({today:'2026-03-09',yesterday:'2026-03-08',weekAgo:'2026-03-02'});
   }finally{await browser.close();await app.close();server.stop(true);rmSync(directory,{recursive:true,force:true});}
 },45000);
+
+test('Teach Me inspects a moving API card and requires fresh evidence',async()=>{
+  const {observationWindow}=await import('../runtime.js');
+  expect(observationWindow('yesterday','2026-03-09T04:15:00Z','America/New_York')).toBe('2026-03-08 00:00 until 2026-03-09 00:00 (exclusive end) in America/New_York');
+  const directory=mkdtempSync(join(tmpdir(),'odwyn-monitor-'));
+  const httpCredentials={username:'owner',password:'test-password-long-enough'};
+  const start='https://93.184.216.34/apm';
+  let app,source,pass=0;
+  const server=Bun.serve({hostname:'127.0.0.1',port:0,idleTimeout:90,fetch:req=>app.fetch(req)});
+  const codex=Object.assign(new EventEmitter(),{stop(){},request:async()=>({account:{type:'chatgpt'}})});
+  app=createApp({directory,user:httpCredentials.username,password:httpCredentials.password,origin:server.url.origin,codex,providerOptions:{fetch:async(url,options)=>{
+    source=JSON.parse(options.body);
+    const message={role:'assistant',content:JSON.stringify({name:'API health',target:'Prod checkout success',analysis:'Report rate',period:'yesterday'})};
+    if(source.tools){
+      const results=source.messages.filter(m=>m.role==='tool');
+      const command=[{action:'navigate',url:start},{action:'navigate',url:'https://example.com/'},{action:'read'}][results.length];
+      if(command&&pass<2){
+        message.content=null;
+        message.tool_calls=[{id:'id'+results.length,type:'function',function:{name:'odwyn_browser',arguments:JSON.stringify({...command,reason:'Inspect dashboard'})}}];
+      }else message.content=results.at(-1)?.content.match(/Prod checkout success [\d.]+%/)?.[0]||'No evidence';
+    }
+    return Response.json({choices:[{message}]});
+  }}});
+  const browser=await chromium.launch();
+  try{
+    const s=app.runtime.state;
+    s.customization=defaults;
+    s.agents[0].provider={configured:true,type:'openai',model:'test',baseUrl:'https://reports.example/v1',apiKey:'test-key'};
+    s.provider.configured=s.globalProvider.configured=true;
+    await app.runtime.refreshAccount();
+    await app.browser.start();
+    const dashboard=()=>app.browser.context.route('**/*',route=>route.fulfill({contentType:'text/html',body:pass?'<p>Dev 100%</p><aside>Prod checkout success 96%</aside>':'<div>Prod checkout success 99%</div><p>Dev 100%</p>'}));
+    await dashboard();
+    const page=await newPageWithoutTutorials(browser,{httpCredentials});
+    page.setDefaultTimeout(9000);
+    await page.goto(server.url.href);
+    await page.click('[data-start-teaching]');
+    await page.fill('#navigate-url',start);
+    await page.press('#navigate-url','Enter');
+    await page.waitForSelector('#teach-list li');
+    await page.waitForFunction(url=>document.querySelector('#browser-url').textContent===url,start);
+    page.once('dialog',dialog=>dialog.accept());
+    await page.click('#teach-view');
+    await page.click('#teach-done');
+    await page.waitForSelector('#lesson-review [name=target]');
+    expect(source.messages.at(-1).content[1].type).toBe('image_url');
+    await page.click('#lesson-review [type=submit]');
+    await page.waitForSelector('#lesson-review',{state:'hidden'});
+    const flow=s.workflows[0];
+    expect(JSON.stringify(flow)).not.toContain('base64');
+    app.runtime.providers.get(s.agents[0].id).configure(s.agents[0].provider);
+    await app.runtime.refreshAccount();
+    for(;pass<3;pass++){
+      if(pass===1){await app.runtime.cleaning;await app.browser.start();await dashboard();}
+      app.runtime.launchWorkflow(flow,{agentId:s.agents[0].id});
+      const run=s.workflowRuns[0];
+      for(let i=0;i<250&&run.status==='running';i++)await Bun.sleep(40);
+      if(pass===2){expect(run.error).toContain('No fresh browser evidence');break;}
+      expect(run.error||run.status).toBe('completed');
+      expect(run.outputs.inspect).toBe('Prod checkout success '+(pass?'96%':'99%'));
+      expect(source.messages.filter(m=>m.role==='tool')[1].content).toContain('approved starting page');
+      if(pass)expect(JSON.stringify(source)).toContain('Historical context');
+    }
+  }finally{await browser.close();await app.close();server.stop(true);rmSync(directory,{recursive:true,force:true});}
+},45000);

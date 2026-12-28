@@ -5,14 +5,22 @@
 ## Teach Me in three steps
 
 1. Choose **Home → Teach Me** in the web app. Demonstrate your usual task. For a signup funnel, open the dashboard, choose the events and filter the dates. Show both periods in a table if you want a comparison.
-2. Choose **Done · Suggest a routine**. Your AI sees the goal, site names and step labels. Review its suggestions. Leave “Last 7 days” as a repeated click if the site already moves the dates. For date fields, use **7 days ago** through **Yesterday** for seven complete days.
+2. Choose **Done · Suggest a routine**. Your AI sees the goal, site names, step labels and any views you selected. Review its suggestions. Leave “Last 7 days” as a repeated click if the site already moves the dates. For date fields, use **7 days ago** through **Yesterday** for seven complete days.
 3. Check the report question and frequency. **Save and choose time** opens the schedule for confirmation. Check the agent, permissions and first run before choosing **Set routine**. **When I ask** saves a task you can run on demand.
 
 ![Sample review of a signup funnel](../guide/plan.png)
 
 **For a weekly update**, open your team board, filter the week and show the relevant work. Try “Draft a short Friday update for leadership. Include completed work, risks, next steps and named owners. Flag missing details.” The draft appears in the conversation. Nothing is emailed automatically.
 
-**What changes each run?** Ask for an event name each time, enter a public fixed value once, or choose a moving date. Dates use the workspace time zone and YYYY-MM-DD format. A prompt for a value pauses the run. The AI writes from the final page’s visible text during replay. A chart drawn only as an image may need its table view. Check the first result before relying on a schedule.
+### Example — daily API health
+
+Open Datadog APM and select the production service. Show yesterday’s success rate. Choose **Show AI this view** while the card is visible. Each selected view sends the whole preview to your AI on **Done**. Skip sensitive views. Use a model that accepts images.
+
+Try “Every morning, report yesterday’s checkout API success rate. Compare it with the previous day and flag missing data.” Confirm the service, environment, metric and **Yesterday**. Choose **When I ask** for a trial. Check the answer against the dashboard before scheduling it.
+
+The agent starts at the reviewed address, can explore pages on that site and uses fresh text or screenshots. Calendar ranges follow workspace time. The last 24 hours is a rolling window. Results still depend on the agent interpreting the right card and dates. Sign in before teaching. Adding a handoff or an exact text check keeps the recorded steps.
+
+**For step-by-step replay**, ask for an event name each time, enter a public fixed value once, or choose a moving date. Dates use the workspace time zone and YYYY-MM-DD format. A prompt for a value pauses the run. The AI writes from the final page’s visible text during replay. A chart drawn only as an image may need its table view. Check the first result before relying on a schedule.
 
 ## Pick up where you left off
 
