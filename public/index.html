@@ -197,7 +197,7 @@
   <dialog id="inbox" class="modal" aria-labelledby="inbox-title">
     <div class="modal-top"><h2 id="inbox-title">Inbox <small id="inbox-unread"></small></h2><form method="dialog"><button class="text-button">Close</button></form></div>
     <div class="team-actions">
-      <select id="inbox-filter" aria-label="Show messages"><option value="">All updates</option><option value="unread">Unread</option><option value="reports">Routine reports</option><option value="messages">Agent messages</option><option value="attention">Needs you</option></select>
+      <select id="inbox-filter" aria-label="Show messages"><option value="">All updates</option><option value="unread">Unread</option><option value="reports">Routine reports</option><option value="messages">Agent messages</option><option value="improvements">Suggested improvements</option><option value="attention">Needs you</option></select>
       <select id="inbox-agent" aria-label="Filter by agent"></select>
       <button id="inbox-refresh" class="text-button">Refresh</button>
     </div>
@@ -233,7 +233,7 @@
         <label for="schedule-minutes">Minutes you expect to save per run (optional)</label>
         <input id="schedule-minutes" type="number" min="0" max="1440" placeholder="Leave blank if unsure">
         <div class="form-columns">
-          <div><label for="schedule-agent">Run with</label><select id="schedule-agent"></select></div>
+          <div><label for="schedule-agent">Delegate to</label><select id="schedule-agent"></select><label hidden><input type="checkbox" id="schedule-transfer"> Carry approved preferences to the new agent if the task stays the same</label></div>
           <div><label for="schedule-approval">Tool approvals</label><select id="schedule-approval" aria-describedby="schedule-approval-hint"><option value="confirm">Ask me</option><option value="safe">Auto-approve safe actions</option><option value="allow">Always approve</option></select></div>
         </div>
         <p id="schedule-approval-hint" class="field-hint">Always approve allows terminal commands and connection calls. Sensitive browser actions and Mac approvals still require confirmation.</p>

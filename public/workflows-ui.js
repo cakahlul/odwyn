@@ -33,7 +33,7 @@ export function renderWorkflows(state, view='workflows') {
 }
 
 export function setupWorkflows(getState,getAgent,onRun,refresh,redraw) {
-  document.body.insertAdjacentHTML('beforeend',`<dialog id="skill-editor" class="modal tool-editor" aria-labelledby="skill-title"><div class="modal-top"><div><h2 id="skill-title">Reusable instructions</h2></div><button type="button" class="icon-button" data-skill-close aria-label="Close skill editor">${icon('close')}</button></div><form id="skill-form"><label>Name<input name="name" required maxlength="80" aria-describedby="skill-error"></label><label>Command<input name="command" required pattern="[a-z][a-z0-9_-]{0,59}" placeholder="review-code"></label><label>Description<input name="description" maxlength="20000"></label><label>Instructions<textarea name="instructions" required rows="10" maxlength="20000"></textarea></label><details id="skill-resources" hidden><summary></summary><ul></ul></details><div class="form-footer"><small id="skill-error" role="status"></small><button class="primary-button">Save skill</button></div></form></dialog><dialog id="workflow-run-dialog" class="modal tool-editor" aria-labelledby="workflow-run-title"><div class="modal-top"><div><h2 id="workflow-run-title"></h2></div><button type="button" class="icon-button" data-run-close aria-label="Close run form">${icon('close')}</button></div><form id="workflow-run-form"><div class="modal-fields"><div id="workflow-run-inputs"></div><div id="workflow-run-attachments" class="attachments" aria-live="polite"></div><button type="button" class="secondary-button" id="workflow-run-attach">${icon('paperclip')} Attach files</button><input type="file" id="workflow-run-files" multiple hidden><p class="field-hint">Attach files, paste images or drop files here. Up to 20 files, 20 MB each. Attachments go to the first task or room.</p></div><div class="form-footer"><small id="workflow-run-error" role="status"></small><button type="button" class="secondary-button" id="schedule-workflow">Schedule</button><button class="primary-button">Run workflow</button></div></form></dialog><dialog id="workflow-history" class="modal workflow-modal" aria-labelledby="workflow-history-title"><div class="modal-top"><div><h2 id="workflow-history-title"></h2></div><button type="button" class="icon-button" data-history-close aria-label="Close run details">${icon('close')}</button></div><div id="workflow-history-content"></div></dialog><input type="file" id="workflow-import-file" accept="application/json,.json" hidden><input type="file" id="skill-import-folder" webkitdirectory multiple hidden><input type="file" id="skill-import-file" accept="text/markdown,.md" hidden>`);
+  document.body.insertAdjacentHTML('beforeend',`<dialog id="skill-editor" class="modal tool-editor" aria-labelledby="skill-title"><div class="modal-top"><div><h2 id="skill-title">Reusable instructions</h2></div><button type="button" class="icon-button" data-skill-close aria-label="Close skill editor">${icon('close')}</button></div><form id="skill-form"><label>Name<input name="name" required maxlength="80" aria-describedby="skill-error"></label><label>Command<input name="command" required pattern="[a-z][a-z0-9_-]{0,59}" placeholder="review-code"></label><label>Description<input name="description" maxlength="20000"></label><label>Instructions<textarea name="instructions" required rows="10" maxlength="20000"></textarea></label><details id="skill-resources" hidden><summary></summary><ul></ul></details><div class="form-footer"><small id="skill-error" role="status"></small><button class="primary-button">Save skill</button></div></form></dialog><dialog id="workflow-run-dialog" class="modal tool-editor" aria-labelledby="workflow-run-title"><div class="modal-top"><div><h2 id="workflow-run-title"></h2></div><button type="button" class="icon-button" data-run-close aria-label="Close run form">${icon('close')}</button></div><form id="workflow-run-form"><div class="modal-fields"><label hidden>Delegate to<select id="workflow-run-agent"></select></label><div id="workflow-run-inputs"></div><div id="workflow-run-attachments" class="attachments" aria-live="polite"></div><button type="button" class="secondary-button" id="workflow-run-attach">${icon('paperclip')} Attach files</button><input type="file" id="workflow-run-files" multiple hidden><p class="field-hint">Attach files, paste images or drop files here. Up to 20 files, 20 MB each. Attachments go to the first task or room.</p></div><div class="form-footer"><small id="workflow-run-error" role="status"></small><button type="button" class="secondary-button" id="schedule-workflow">Schedule</button><button class="primary-button">Run workflow</button></div></form></dialog><dialog id="workflow-history" class="modal workflow-modal" aria-labelledby="workflow-history-title"><div class="modal-top"><div><h2 id="workflow-history-title"></h2></div><button type="button" class="icon-button" data-history-close aria-label="Close run details">${icon('close')}</button></div><div id="workflow-history-content"></div></dialog><input type="file" id="workflow-import-file" accept="application/json,.json" hidden><input type="file" id="skill-import-folder" webkitdirectory multiple hidden><input type="file" id="skill-import-file" accept="text/markdown,.md" hidden>`);
   let skillFiles=[],skillId=null,running=null,runFiles=[],uploading=false;
   document.addEventListener('input',event=>{
     const key=event.target.dataset.librarySearch;if(!key)return;
@@ -47,7 +47,15 @@ export function setupWorkflows(getState,getAgent,onRun,refresh,redraw) {
   });
 
   function openSkill(skill={},id=null){skillId=id;skillFiles=skill.files || [];$('#skill-resources').hidden=!skillFiles.length;$('#skill-resources summary').textContent=`${skillFiles.length} bundled files`;$('#skill-resources ul').innerHTML=skillFiles.map(file=>`<li>${esc(file.path)}</li>`).join('');for(const name of ['name','command','description','instructions'])$('#skill-form').elements[name].value=skill[name] || '';$('#skill-error').textContent='';$('#skill-editor').showModal();}
+  function agentChoices(selected){
+    const agents=getState().agents;
+    if(!agents.some(a=>a.id===selected))selected=getAgent();
+    return agents.map(a=>`<option value="${esc(a.id)}" ${selected===a.id?'selected':''}>${esc(a.customization?.name||'Odwyn')}</option>`).join('');
+  }
   function openRun(workflow,trial=false){running=workflow;
+    const delegate=$('#workflow-run-agent');
+    delegate.parentElement.hidden=!workflow.taught;
+    delegate.innerHTML=agentChoices(workflow.delegateId);
     const lesson=trial&&workflow.taught;
     $('#workflow-run-attach').hidden=lesson;
     $('#workflow-run-form .field-hint').hidden=lesson;
@@ -154,6 +162,7 @@ export function setupWorkflows(getState,getAgent,onRun,refresh,redraw) {
       <small>For a report, your AI reads the final page’s visible text on ${esc(origin)} during replay. The draft stays in Odwyn.</small>`:''}
       `}
       ${recording.map((s,i)=>s.focus?`<label>Step ${i+1} · ${esc(s.instruction)}<textarea aria-label="Focus for step ${i+1}" name="focus${i}" maxlength="500" rows="3">${esc(s.focus)}</textarea></label>`:'').join('')}
+      <label>Delegate to<select name="delegate">${agentChoices(getAgent())}</select></label>
       <label>When?<select name="repeat"><option value="manual">When I ask</option><option value="daily">Every day</option><option value="weekly">Every week</option></select></label>
       <p role="alert"></p><button class="primary-button" type="submit"></button> <button type="button" class="text-button" id="lesson-discard">Discard</button>`;
     dialog.insertBefore(form,$('#lesson-edit'));
@@ -176,6 +185,7 @@ export function setupWorkflows(getState,getAgent,onRun,refresh,redraw) {
       submit.disabled=true;
       try{
         const result=structuredClone(draft);
+        result.delegateId=fields.delegate.value;
         result.name=fields.title.value.trim();
         result.command=editor.uniqueCommand(result.name,null);
         result.inputs=[];
@@ -214,7 +224,7 @@ export function setupWorkflows(getState,getAgent,onRun,refresh,redraw) {
         dialog.close();
         await refresh();
         if(fields.repeat.value==='manual')openRun(saved,true);
-        else document.dispatchEvent(new CustomEvent('schedule-workflow',{detail:{title:saved.name,prompt:'/'+saved.command,intervalMinutes:fields.repeat.value==='weekly'?10080:1440}}));
+        else document.dispatchEvent(new CustomEvent('schedule-workflow',{detail:{agentId:fields.delegate.value,title:saved.name,prompt:'/'+saved.command,intervalMinutes:fields.repeat.value==='weekly'?10080:1440}}));
       }catch(error){form.querySelector('[role=alert]').textContent=error.message;submit.disabled=false;}
     };
   }
@@ -251,9 +261,9 @@ export function setupWorkflows(getState,getAgent,onRun,refresh,redraw) {
     if(uploading || runFiles.length)return showError('#workflow-run-error',Error('Remove attachments before scheduling.'));
     const inputs=Object.fromEntries(new FormData($('#workflow-run-form')));
     $('#workflow-run-dialog').close();
-    document.dispatchEvent(new CustomEvent('schedule-workflow',{detail:{title:running.name,prompt:'/'+running.command+' '+JSON.stringify(inputs)}}));
+    document.dispatchEvent(new CustomEvent('schedule-workflow',{detail:{agentId:running.taught?$('#workflow-run-agent').value:getAgent(),title:running.name,prompt:'/'+running.command+' '+JSON.stringify(inputs)}}));
   };
-  $('#workflow-run-form').onsubmit=async event=>{event.preventDefault();if(uploading)return;const button=event.target.querySelector('button.primary-button');button.disabled=true;try{const inputs=Object.fromEntries(new FormData(event.target));const job=await api(`/api/workflows/${running.id}/run`,{agentId:getAgent(),inputs,attachments:runFiles.map(file=>file.id),interactionMode:event.target.dataset.trial==='true'?'confirm':$('#interaction-mode').value});$('#workflow-run-dialog').close();await refresh();onRun(job);}catch(error){showError('#workflow-run-error',error);}finally{button.disabled=false;}};
+  $('#workflow-run-form').onsubmit=async event=>{event.preventDefault();if(uploading)return;const button=event.target.querySelector('button.primary-button');button.disabled=true;try{const inputs=Object.fromEntries(new FormData(event.target));const job=await api(`/api/workflows/${running.id}/run`,{agentId:running.taught?$('#workflow-run-agent').value:getAgent(),inputs,attachments:runFiles.map(file=>file.id),interactionMode:event.target.dataset.trial==='true'?'confirm':$('#interaction-mode').value});$('#workflow-run-dialog').close();await refresh();onRun(job);}catch(error){showError('#workflow-run-error',error);}finally{button.disabled=false;}};
   $('#workflow-import-file').onchange=async event=>{try{const file=event.target.files[0];if(!file)return;if(file.size>30000)throw new Error('Choose a workflow definition under 30 KB.');const imported=JSON.parse(await file.text());delete imported.id;editor.open(imported);}catch(error){handleError(error);}finally{event.target.value='';}};
   $('#skill-import-folder').onchange=async event=>{
     try {
@@ -291,7 +301,7 @@ export function setupWorkflows(getState,getAgent,onRun,refresh,redraw) {
       if(target.dataset.lessonSchedule){
         const w=state.workflows.find(w=>w.id===target.dataset.lessonSchedule);
         if(w.inputs.length)openRun(w);
-        else document.dispatchEvent(new CustomEvent('schedule-workflow',{detail:{title:w.name,prompt:'/'+w.command}}));
+        else document.dispatchEvent(new CustomEvent('schedule-workflow',{detail:{agentId:w.delegateId,title:w.name,prompt:'/'+w.command}}));
       }
       if(target.dataset.workflowHistory){const run=await api('/api/workflow-runs/'+target.dataset.workflowHistory,undefined,'GET');$('#workflow-history-title').textContent=run.workflow.name;$('#workflow-history-content').innerHTML=`<p>${esc(run.status)} · ${esc(run.currentStep)} · ${run.visits} completed steps</p>${run.error ? `<p class="run-error">${esc(run.error)}</p>`:''}<h3>Inputs</h3><pre>${esc(JSON.stringify(run.inputs,null,2))}</pre>${Object.entries(run.outputs).map(([id,value])=>`<details open><summary>${esc(id)}</summary><pre>${esc(text(value))}</pre></details>`).join('')}<h3>Step history</h3>${(run.jobs||state.jobs.filter(j=>j.workflowRunId===run.id)).slice().reverse().map(j=>`<p>${esc(j.workflowStepId)} · ${esc(j.status)} ${j.error ? `· ${esc(j.error)}`:''}</p>${j.workflowOutput!==undefined ? `<details><summary>Saved step result</summary><pre>${esc(text(j.workflowOutput))}</pre></details>`:''}`).join('')}`;$('#workflow-history').showModal();}
     }catch(error){handleError(error);}

@@ -37,7 +37,11 @@ Give each agent a role, an AI provider and access to the knowledge it needs. Sav
 
 1. Open **Tools → Teach Me**. Describe the result you want, enter a website and select **Start demonstration**.
 2. Work as usual. Choose **Show AI this view** to include a full preview of an important chart or dashboard. Leave out private data.
-3. Choose **Done** and review the plan. Return to **My lessons** to try it or schedule it.
+3. Choose **Done**, review the plan and pick an agent under **Delegate to**. Try it once, then schedule it. Change the assignment in **My lessons**.
+
+### See what your agent learns
+
+If a dashboard shows only “24h”, Odwyn can remind the agent to check the exact dates and timezone next time. Agents can also suggest better ways to work after a discovery or a clarification. Review these in **Inbox → Suggested improvements**. Choose **Approve** to use the suggestion on future runs or **Dismiss** to skip it.
 
 [Walk through a daily API check](docs/GETTING_STARTED.md#example--daily-api-health) · [Explore workflows and skills](docs/WORKFLOWS.md)
 

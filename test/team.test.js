@@ -1,6 +1,6 @@
 import {inbox} from '../state-view.js';
 import {test,expect} from 'bun:test';
-import {teamDecision,guidance,briefing,suggestRepair} from '../team.js';
+import {learn,learnFromRun,teamDecision,guidance,briefing,suggestRepair} from '../team.js';
 import {newPageWithoutTutorials} from '../tests/browser-page.js';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -108,6 +108,17 @@ test('Home shows results, collects a suggestion, approves and forgets it, and st
     await page.click('[data-inbox-read="fare"]');
     await page.waitForSelector('[data-inbox-read="fare"][data-read=true]');
     await page.click('#inbox form button');
+    learn(s,job,'Compare fares for the same departure window.');
+    app.runtime.changed();
+    await page.click('[data-inbox-open]');
+    await page.selectOption('#inbox-filter','improvements');
+    await page.waitForSelector('#inbox-items [data-decision=approve]');
+    expect(await page.textContent('#inbox-items')).toContain('same departure window');
+    expect(await page.locator('#inbox').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await page.click('#inbox-items [data-decision=approve]');
+    await page.waitForSelector('#inbox-items [data-decision=approve]',{state:'detached'});
+    expect(guidance(s,job)).toContain('same departure window');
+    await page.click('#inbox form button');
     const notices=Array.from({length:100},(_,i)=>({...job,id:'alert'+i,scheduleId:null,inboxMessage:'Price dropped '+i}));
     s.jobs.unshift(...notices);
     app.runtime.changed();
@@ -166,4 +177,33 @@ test('Inbox groups scheduled steps, excludes ordinary replies and keeps open que
   Object.assign(jobs[0],{pending:null,status:'completed'});
   expect(inbox(store,'reports',null,0).total).toBe(1);
   expect(inbox(store,'reports',null,20).items).toHaveLength(0);
+});
+
+test('failed checks teach only their assigned agent and forgotten observations stay off',()=>{
+  const state={schedules:[{id:'daily',agentId:'a'}],workflowRuns:[]};
+  const job={status:'failed',id:'run',agentId:'a',scheduleId:'daily',journey:{blocked:true}};
+  learnFromRun(state,job);
+  learnFromRun(state,job);
+  expect(state.lessons).toHaveLength(1);
+  expect(guidance(state,job)).toContain('expired session');
+  expect(guidance(state,{...job,agentId:'b'})).toBe('');
+  teamDecision(state,{action:'remove',status:'observed',id:state.lessons[0].id});
+  learnFromRun(state,{...job,id:'next'});
+  expect(guidance(state,job)).toBe('');
+});
+
+test('assigned workflow steps retain reviewed clarifications only for that agent and lesson version',()=>{
+  const workflow={id:'report',updatedAt:'v1',steps:[{id:'review',agentId:'reviewer'}]};
+  const state={schedules:[{id:'daily',agentId:'lead'}],workflows:[{...workflow}],workflowRuns:[{id:'run',agentId:'lead',workflow}]};
+  const job={id:'j',workflowRunId:'run',workflowStepId:'review',scheduleId:'daily',agentId:'reviewer',ownerAnswers:[{answer:'private value'}]};
+  const text='Compare the same timezone and calendar boundaries.';
+  expect(learn(state,job,text)).toBe('pending');
+  const [note]=state.lessons;
+  expect(note.origin).toBe('Clarification');
+  expect(JSON.stringify(note)).not.toContain('private value');
+  teamDecision(state,{action:'approve',id:note.id,status:'pending'});
+  expect(guidance(state,job)).toContain(text);
+  expect(guidance(state,{...job,agentId:'lead'})).toBe('');
+  state.workflows[0].updatedAt='v2';
+  expect(guidance(state,job)).toBe('');
 });

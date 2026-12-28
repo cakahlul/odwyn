@@ -1,3 +1,4 @@
+import {AIProvider} from '../providers.js';
 import {newPageWithoutTutorials,chatAction} from '../tests/browser-page.js';
 import { test, expect } from 'bun:test';
 import { EventEmitter } from 'node:events';
@@ -201,6 +202,7 @@ test('Teach Me suggests a weekly funnel report and changes dates only after conf
     const s=app.runtime.state;
     s.customization=defaults;
     s.agents[0].provider={configured:true,type:'openai',model:'test',baseUrl:'https://reports.example/v1',apiKey:'test-key'};
+    s.agents.push({...structuredClone(s.agents[0]),id:'second',customization:{...defaults,name:'Tali'}});
     s.provider.configured=s.globalProvider.configured=true;
     await app.runtime.refreshAccount();
     await app.browser.start();
@@ -240,11 +242,14 @@ test('Teach Me suggests a weekly funnel report and changes dates only after conf
     await page.setViewportSize({width:1280,height:1100});
     if(process.env.ODWYN_GUIDE_SHOTS)await page.locator('#lesson-review').screenshot({path:'guide/plan.png'});
     await page.selectOption('[name=mode2]','yesterday');
+    await page.selectOption('[name=delegate]','second');
     await page.click('#lesson-review [type=submit]');
     await page.waitForSelector('#schedule-dialog[open]');
     expect(await page.inputValue('#schedule-interval')).toBe('10080');
     expect(s.schedules).toHaveLength(0);
     const flow=s.workflows[0];
+    expect(flow.delegateId).toBe('second');
+    expect(await page.inputValue('#schedule-agent')).toBe('second');
     expect(flow.description).toBe(goal);
     expect(flow.steps[2].action.text).toBe('{{dates.yesterday}}');
     expect(flow.steps[3].prompt).toContain('Check the signup rate after filtering.');
@@ -255,7 +260,9 @@ test('Teach Me suggests a weekly funnel report and changes dates only after conf
     expect(flow.steps.at(-2).action.expectedOrigin).toBe('https://93.184.216.34');
     await page.click('#schedule-form button[type=submit]');
     await page.waitForSelector('#schedule-dialog',{state:'hidden'});
-    app.runtime.providers.get(s.agents[0].id).configure(s.agents[0].provider);
+    expect(s.schedules[0].agentId).toBe('second');
+    app.runtime.addProvider('second',new AIProvider({config:s.agents[1].provider,home:directory,workspace:directory,fetch:app.runtime.providers.get(s.agents[0].id).fetch}));
+    await app.runtime.refreshAccount('second');
     await app.runtime.refreshAccount();
     expect(enqueueSchedules(s,new Date(s.schedules[0].nextAt),input=>app.runtime.submitRoutine(input))).toBe(1);
     const run=s.workflowRuns[0];
@@ -307,7 +314,7 @@ test('Teach Me inspects a moving API card and requires fresh evidence',async()=>
     s.provider.configured=s.globalProvider.configured=true;
     await app.runtime.refreshAccount();
     await app.browser.start();
-    const dashboard=()=>app.browser.context.route('**/*',route=>route.fulfill({contentType:'text/html',body:pass?'<p>Dev 100%</p><aside>Prod checkout success 96%</aside>':'<div>Prod checkout success 99%</div><p>Dev 100%</p>'}));
+    const dashboard=()=>app.browser.context.route('**/*',route=>route.fulfill({contentType:'text/html',body:pass?'<p>Dev 100%</p><aside>Prod checkout success 96%</aside>':'<p>24h</p><div>Prod checkout success 99%</div><p>Dev 100%</p>'}));
     await dashboard();
     const page=await newPageWithoutTutorials(browser,{httpCredentials});
     page.setDefaultTimeout(9000);
@@ -345,6 +352,7 @@ test('Teach Me inspects a moving API card and requires fresh evidence',async()=>
     await page.click('#lesson-review [type=submit]');
     await page.waitForSelector('#lesson-review',{state:'hidden'});
     const flow=s.workflows[0];
+    expect(flow.delegateId).toBe(s.agents[0].id);
     await page.click('#workflow-run-dialog [data-run-close]');
     await page.waitForSelector('.my-lessons [data-workflow-run]');
     expect(await page.isVisible('#browser-panel:not([inert])')).toBe(false);
@@ -363,6 +371,7 @@ test('Teach Me inspects a moving API card and requires fresh evidence',async()=>
       expect(run.outputs.inspect).toBe('Prod checkout success '+(pass?'96%':'99%'));
       expect(source.messages.filter(m=>m.role==='tool')[1].content).toContain('approved starting page');
       if(pass)expect(JSON.stringify(source)).toContain('Historical context');
+      if(pass)expect(JSON.stringify(source.messages)).toContain('time picker');
     }
   }finally{await browser.close();await app.close();server.stop(true);rmSync(directory,{recursive:true,force:true});}
 },45000);

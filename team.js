@@ -3,8 +3,77 @@ import {textInput} from './security.js';
 
 const key=text=>text.toLowerCase().replace(/\s+/g,' ').replace(/[.!?]+$/,'').trim();
 
+// Only server-observed signals can change guidance without review. No page or model text.
+const methods={
+  bounds:'A relative duration appeared without dates. Open the time picker and verify both calendar boundaries and timezone before asking the owner.',
+  visual:'A screenshot followed a page read. Inspect the matching chart visually if the text is incomplete.',
+  recover:'A browser action failed before a later read. Refresh the page references and verify the current view before interacting.',
+  blocked:'Access was blocked. Check for an expired session before continuing. Never retry a verification challenge.',
+  empty:'The run ended without fresh evidence. Read the requested source again after changing filters.',
+  search:'A search returned no results. Check the query and source availability before reporting no matches.',
+  retry:'An information source failed before a later attempt succeeded. Check availability and validate the returned data before relying on it.',
+  comparison:'The previous check used more than one view. Verify the active filters again after switching pages.'
+};
+
+export function responsibility(state,job){
+  const run=job.workflowRunId&&state.workflowRuns.find(r=>r.id===job.workflowRunId);
+  if(job.workflowRunId&&!run)return;
+  const workflow=run?.workflow;
+  const assigned=workflow?.steps?.some(step=>step.id===job.workflowStepId&&step.agentId===job.agentId);
+  const routine=job.scheduleId&&state.schedules.find(s=>s.id===job.scheduleId);
+  if(job.scheduleId&&(!routine||routine.agentId!==(run?.agentId||job.agentId)||routine.revision!==job.routineRevision))return;
+  if(workflow&&!state.workflows.some(w=>w.id===workflow.id&&w.updatedAt===workflow.updatedAt))return;
+  if(!routine&&!workflow?.taught&&!assigned)return;
+  if(run&&run.agentId!==job.agentId&&!assigned)return;
+  return {scheduleId:routine?.id||null,workflowId:workflow?.id,version:workflow?.updatedAt,...(routine&&routine.agentId!==job.agentId?{delegateId:routine.agentId}:{})};
+}
+
+function current(state,l){
+  return !l.archived&&(!l.scheduleId||state.schedules.some(s=>s.id===l.scheduleId&&s.agentId===(l.delegateId||l.agentId)))&&
+    (!l.workflowId||state.workflows.some(w=>w.id===l.workflowId&&w.updatedAt===l.version));
+}
+
+export function learn(state,job,text,method){
+  const scope=responsibility(state,job);
+  if(!scope)return;
+  if(method)text=methods[method];
+  if(!text)return;
+  const lessons=state.lessons ||= [];
+  const same=l=>!l.archived&&l.agentId===job.agentId&&l.scheduleId===scope.scheduleId&&l.workflowId===scope.workflowId&&l.version===scope.version&&!l.repair;
+  const existing=lessons.find(l=>same(l)&&key(l.text)===key(text));
+  if(existing){
+    if(existing.status==='dismissed')return 'dismissed';
+    if(!existing.sources.includes(job.id))existing.sources=[...existing.sources.slice(-19),job.id];
+    return existing.status;
+  }
+  if(!method&&lessons.filter(l=>same(l)&&l.status==='pending').length>=3)return 'full';
+  lessons.unshift({id:randomUUID(),agentId:job.agentId,...scope,method,text,status:method?'observed':'pending',
+    origin:method?'Observed':job.ownerAnswers?.length?'Clarification':'Discovery',sources:[job.id],createdAt:new Date().toISOString()});
+  return method?'observed':'pending';
+}
+
+export function learnFromRun(state,job){
+  if(!['completed','failed','interrupted'].includes(job.status)||!responsibility(state,job))return;
+  const path=job.journey||{};
+  if(path.blocked)learn(state,job,null,'blocked');
+  if(path.emptySearch)learn(state,job,null,'search');
+  if(path.duration)learn(state,job,null,'bounds');
+  if(path.recovered)learn(state,job,null,'recover');
+  if(job.workflowStep?.monitor&&!job.observed)learn(state,job,null,'empty');
+  if(job.status==='completed'){
+    if(path.retry)learn(state,job,null,'retry');
+    if(path.visual)learn(state,job,null,'visual');
+    if(path.pages>1)learn(state,job,null,'comparison');
+  }
+}
+
 // A request and its eventual result have separate read and dismissal states.
 export function* inboxRows(state){
+  for(const item of state.lessons||[]){
+    if(item.status!=='pending'||item.inboxDeleted||!item.origin||!current(state,item))continue;
+    const job=state.jobs.find(j=>j.id===item.sources.at(-1));
+    if(job)yield {job,item,kind:'improvements'};
+  }
   const runs=new Map(state.workflowRuns.map(r=>[r.id,r.status]));
   const seen=new Set(state.jobs.filter(j=>j.pending).map(j=>j.workflowRunId||j.conversationId));
   for(const job of state.jobs){
@@ -56,9 +125,9 @@ export function teamDecision(state,input){
     if(!job || !state.agents.some(a=>a.id===job.agentId))throw Error('Choose a finished task from a current agent.');
     if(input.useful===true){job.useful=true;return;}
     const text=textInput(input.text,500);
-    const scheduleId=input.routine && state.schedules.some(s=>s.id===job.scheduleId && s.agentId===job.agentId)?job.scheduleId:null;
+    const scheduleId=input.routine&&state.schedules.some(s=>s.id===job.scheduleId&&s.agentId===job.agentId&&s.revision===job.routineRevision)?job.scheduleId:null;
     if(input.routine&&!scheduleId)throw Error('This responsibility has changed. Please review it again.');
-    const existing=lessons.find(l=>!l.repair && l.agentId===job.agentId && l.scheduleId===scheduleId && key(l.text)===key(text));
+    const existing=lessons.find(l=>!l.archived && !l.workflowId && !l.repair && l.agentId===job.agentId && l.scheduleId===scheduleId && key(l.text)===key(text));
     if(existing){
       if(!existing.sources.includes(job.id))existing.sources.push(job.id);
       return;
@@ -84,22 +153,31 @@ export function teamDecision(state,input){
     return;
   }
   if(input.action==='approve' && lesson.status==='pending'){
-    if(lessons.filter(l=>l.agentId===lesson.agentId && l.status==='approved').length>=20)throw Error('Remove an old preference before adding another.');
+    if(!current(state,lesson))throw Error('Assignment changed. Review the current task.');
+    if(input.text!==undefined)lesson.text=textInput(input.text,500);
+    if(lessons.filter(l=>l.agentId===lesson.agentId && l.status==='approved' && current(state,l)).length>=20)throw Error('Remove an old preference before adding another.');
     lesson.status='approved';
-  }else if(input.action==='remove')lessons.splice(lessons.indexOf(lesson),1);
+  }else if(input.action==='remove'){
+    if(lesson.method)lesson.status='dismissed';
+    else lessons.splice(lessons.indexOf(lesson),1);
+  }
   else throw Error('Choose a valid review action.');
 }
 
 export function guidance(state,job){
-  const routine=state.schedules.find(s=>s.id===job.scheduleId && s.agentId===job.agentId);
-  const notes=(state.lessons||[]).filter(l=>!l.repair && l.agentId===job.agentId && l.status==='approved' && (!l.scheduleId || l.scheduleId===routine?.id)).map(l=>l.text);
-  return notes.length || routine?.goal ? JSON.stringify({goal:routine?.goal,preferences:notes}):'';
+  const scope=responsibility(state,job);
+  const routine=scope?.scheduleId&&state.schedules.find(s=>s.id===scope.scheduleId&&s.agentId===job.agentId);
+  const relevant=(state.lessons||[]).filter(l=>!l.archived&&!l.repair&&l.agentId===job.agentId&&
+    (!l.scheduleId||l.scheduleId===scope?.scheduleId)&&(!l.workflowId||l.workflowId===scope?.workflowId&&l.version===scope.version));
+  const notes=relevant.filter(l=>l.status==='approved').map(l=>l.text);
+  const experience=[...new Set(relevant.filter(l=>l.status==='observed'&&methods[l.method]).map(l=>methods[l.method]))];
+  return notes.length||experience.length||routine?.goal?JSON.stringify({goal:routine?.goal,preferences:notes,experience}):'';
 }
 
 export function briefing(state,now=Date.now()){
   const since=Date.parse(state.briefedAt)||now-86400000;
   const agents=new Map(state.agents.map(a=>[a.id,{id:a.id,completed:0,useful:0}]));
-  const lessons=(state.lessons||[]).filter(l=>agents.has(l.agentId) && (!l.scheduleId || state.schedules.some(s=>s.id===l.scheduleId && s.agentId===l.agentId)))
+  const lessons=(state.lessons||[]).filter(l=>l.status!=='dismissed'&&agents.has(l.agentId)&&current(state,l))
     .map(({sources,repair,...lesson})=>({...lesson,count:sources.length,repair:!!repair,
       stale:!!repair && !state.workflows.some(w=>w.id===repair.workflowId && w.updatedAt===repair.version)}));
   const runs=new Map(),results=[];

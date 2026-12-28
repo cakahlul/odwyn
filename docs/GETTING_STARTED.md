@@ -64,7 +64,13 @@ Choose **Home → Assign a routine** or **Save and schedule** in the workflow ed
 
 Choose your first Friday, select **Every week** and use **Ask me** for the first runs. Enter the minutes you expect to save each time, or leave that blank. Choose **Set routine**. Keep the computer hosting Odwyn awake and online. Approval requests pause the work until you respond.
 
+In **Teach Me**, choose **Delegate to** when reviewing the lesson. A trial lets you try another agent once. To change who runs an existing schedule, open **My lessons → Edit assignment** and save the new agent. Check the transfer box only if you want to carry over approved routine preferences. Changing the goal or actions starts fresh.
+
 ## Review and improve
+
+An agent can learn during a run without waiting for feedback. For example, a “24h” label alone cannot confirm yesterday. On the next check, Odwyn can remind the same agent to inspect the time picker and timezone. The agent still needs fresh evidence and may ask if the dates remain unclear.
+
+Open **Inbox → Suggested improvements**. A suggestion might say “Use the production card and compare the same weekdays.” Check the source conversation, then approve or dismiss the suggestion in Inbox or on Home. Approval applies to future runs. To stop using a hint or preference, open **Home → Responsibilities & experience → Forget**.
 
 ![Sample briefing with a fare comparison and a suggestion awaiting approval](../guide/briefing.png)
 

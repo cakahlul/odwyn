@@ -811,7 +811,7 @@ function render() {
     updateBrowser(state); return;
   }
   $('#composer-area').hidden = view !== 'chat';
-  const nextSignature = view==='audit'?'audit':JSON.stringify({ view, conversationId, filter, customization:state.customization, owner:state.owner, mentions:[state.agents.map(a=>[a.id,a.customization]),state.skills,state.workflows.map(w=>w.command)], data: view==='teach' ? [state.workflows,state.runtime.takeover] : view === 'connections' ? state.connections : view === 'knowledge' ? state.knowledge : view === 'home' ? [workspace.briefing,workspace.schedules,workspace.conversations,workspace.jobs,workspace.agents.map(agent=>[agent.id,!!agent.runtime?.account]),$('#prompt').value,attachments] : view === 'chat' ? [conversation || state.conversations, state.jobs.filter(j => !conversation || j.conversationId === conversationId), !!state.runtime.account] : view === 'runs' ? state.jobs : view === 'routines' ? [state.schedules,state.jobs] : ['workflows','skills'].includes(view) ? [state.workflows,state.skills,state.workflowRuns,state.jobs] : state.files });
+  const nextSignature = view==='audit'?'audit':JSON.stringify({ view, conversationId, filter, customization:state.customization, owner:state.owner, mentions:[state.agents.map(a=>[a.id,a.customization]),state.skills,state.workflows.map(w=>w.command)], data: view==='teach' ? [state.workflows,workspace.schedules,state.runtime.takeover] : view === 'connections' ? state.connections : view === 'knowledge' ? state.knowledge : view === 'home' ? [workspace.briefing,workspace.schedules,workspace.conversations,workspace.jobs,workspace.agents.map(agent=>[agent.id,!!agent.runtime?.account]),$('#prompt').value,attachments] : view === 'chat' ? [conversation || state.conversations, state.jobs.filter(j => !conversation || j.conversationId === conversationId), !!state.runtime.account] : view === 'runs' ? state.jobs : view === 'routines' ? [state.schedules,state.jobs] : ['workflows','skills'].includes(view) ? [state.workflows,state.skills,state.workflowRuns,state.jobs] : state.files });
   if (signature !== nextSignature) {
     const nearBottom = $('#view').scrollHeight - $('#view').scrollTop - $('#view').clientHeight < 100;
     const previousScroll = $('#view').scrollTop, anchor=chatScrollAnchor();
@@ -821,7 +821,7 @@ function render() {
     const homeFocus = view === 'home' && $('#view').contains(document.activeElement) ? document.activeElement.closest('[data-conversation],[data-agent]') : null;
     const disclosures=[...$('#view').querySelectorAll('[data-room-disclosure]')].map(node=>({key:node.dataset.roomDisclosure,open:node.open,focused:node.querySelector('summary')===document.activeElement}));
     const previousThread = $('#view .conversation');
-    const markup = view === 'connections' ? renderConnections(state) : view === 'knowledge' ? renderKnowledge(state) : view === 'audit' ? renderAudit() : view === 'home' ? renderHome(workspace,{agentId,conversationId,hasDraft:!!$('#prompt').value.trim() || attachments.length > 0}) : view === 'chat' ? renderChat(state, conversationId) : view === 'runs' ? renderRuns(state,filter) : view === 'routines' ? renderRoutines(state,filter) : view==='teach' ? renderTeach(state) : ['workflows','skills'].includes(view) ? renderWorkflows(state,view) : renderFiles(state);
+    const markup = view === 'connections' ? renderConnections(state) : view === 'knowledge' ? renderKnowledge(state) : view === 'audit' ? renderAudit() : view === 'home' ? renderHome(workspace,{agentId,conversationId,hasDraft:!!$('#prompt').value.trim() || attachments.length > 0}) : view === 'chat' ? renderChat(state, conversationId) : view === 'runs' ? renderRuns(state,filter) : view === 'routines' ? renderRoutines(state,filter) : view==='teach' ? renderTeach({...state,schedules:workspace.schedules}) : ['workflows','skills'].includes(view) ? renderWorkflows(state,view) : renderFiles(state);
     const teachingForm=view==='teach'&&$('#teach-form');
     if(view==='chat' && previousThread?.dataset.conversationId===conversationId){
       const template=document.createElement('template');template.innerHTML=markup;
@@ -955,7 +955,14 @@ function openSchedule(id = null, preset) {
   const room=currentRoom(), members=workspace.agents;
   $('#schedule-agent').innerHTML=members.map(a=>`<option value="${esc(a.id)}">${esc(a.customization?.name || defaults.name)}</option>`).join('');
   $('#schedule-agent').value=room && room.memberIds.includes($('#reply-agent').value) ? $('#reply-agent').value : members.find(a=>a.id===agentId)?.id || members[0]?.id;
-  if (schedule) $('#schedule-agent').value=schedule.agentId;
+  const delegate=$('#schedule-agent'),transfer=$('#schedule-transfer');
+  if(schedule)delegate.value=schedule.agentId;
+  else if(members.some(a=>a.id===preset?.agentId))delegate.value=preset.agentId;
+  delegate.onchange=()=>{
+    transfer.checked=false;
+    transfer.parentElement.hidden=!schedule||schedule.agentId===delegate.value;
+  };
+  delegate.onchange();
   $('#schedule-actions').replaceChildren();
   for (const prompt of schedule?.actions || [schedule?.prompt ?? preset?.prompt ?? $('#prompt').value]) addScheduleAction(prompt);
   const interval=schedule?.intervalMinutes ?? preset?.intervalMinutes ?? 1440;
@@ -1581,12 +1588,13 @@ async function showInbox(offset=0,keepSelection=false){
     if(request!==inboxRequest)return;
     if(!items.length && offset)return showInbox(0);
     inboxPage=offset;
-    const kinds={reports:'Routine report',messages:'Agent message',attention:'Needs you'};
+    const kinds={improvements:'Suggested improvement',reports:'Routine report',messages:'Agent message',attention:'Needs you'};
     list.innerHTML=items.map(item=>{
       const name=workspace.agents.find(a=>a.id===item.agentId)?.customization?.name||defaults.name;
       return `<article class="team-row"><input type="checkbox" data-inbox-select="${esc(item.id)}" aria-label="Select ${esc(item.title)}" ${inboxSelection.has(item.id)?'checked':''}><button class="team-link" data-inbox-chat="${esc(item.conversationId)}" data-item="${esc(item.id)}">
         <small>${item.read?'':'Unread · '}${kinds[item.kind]} · ${esc(date(item.at))}</small>
-        <strong>${esc(name)}${item.kind==='messages'?'':' · '+esc(item.title)}</strong><span>${esc(item.kind==='messages'?item.preview:plainPreview(item.preview))}</span></button>
+        <strong>${esc(name)}${item.kind==='messages'?'':' · '+esc(item.title)}</strong><span>${esc(['messages','improvements'].includes(item.kind)?item.preview:plainPreview(item.preview))}</span></button>
+        ${item.kind==='improvements'?`<div class="team-actions"><button class="secondary-button" data-decision="approve" data-lesson="${esc(item.id)}" data-status="pending">Approve</button><button class="text-button" data-decision="remove" data-lesson="${esc(item.id)}" data-status="pending">Dismiss</button></div>`:''}
         <button class="text-button" data-inbox-read="${esc(item.id)}" data-read="${!item.read}">Mark ${item.read?'unread':'read'}</button></article>`;
     }).join('')||'<p>No updates here yet.</p>';
     updateInboxSelection();
@@ -1618,7 +1626,7 @@ $('#schedule-form').onsubmit = async event => {
   button.disabled=true; status.textContent='Saving…';
   try {
     await api(editingId ? `/api/schedules/${editingId}` : '/api/schedules',{
-      agentId:selectedAgent, title:$('#schedule-title').value.trim(), goal:$('#schedule-goal').value.trim(),savedMinutes:Number($('#schedule-minutes').value), interactionMode:$('#schedule-approval').value,
+      agentId:selectedAgent, transfer:$('#schedule-transfer').checked, title:$('#schedule-title').value.trim(), goal:$('#schedule-goal').value.trim(),savedMinutes:Number($('#schedule-minutes').value), interactionMode:$('#schedule-approval').value,
       actions, at:new Date($('#schedule-at').value).toISOString(), intervalMinutes
     },editingId ? 'PATCH' : 'POST');
     $('#schedule-dialog').close(); await refresh(); const completed=await switchAgent(selectedAgent); if(completed!==false)navigate('routines'); toast(editingId ? 'Routine updated.' : 'Routine scheduled.');
@@ -1788,9 +1796,13 @@ document.addEventListener('click', event => {
     $('#feedback-scope').hidden=!$('#routine-only').checked;
     $('#feedback-dialog').showModal();
   }
-  if(target.dataset.decision){
+  if(target.dataset.decision&&!target.dataset.job){
     const {decision:action,lesson:id,status}=target.dataset;
-    void perform(()=>api('/api/team',{action,id,status,through:workspace.briefing.through}));
+    void perform(async()=>{
+      await api('/api/team',{action,id,status,through:workspace.briefing?.through});
+      if($('#inbox').open)await showInbox(inboxPage);
+    });
+    return;
   }
   if (target.hasAttribute('data-schedule-open')) openSchedule();
   if (target.hasAttribute('data-upload')) $('#file-input').click();
@@ -1911,6 +1923,9 @@ window.addEventListener('pagehide', event => { if (event.persisted) updates.clos
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 
 setupConnections(()=>workspace,refresh);
-setupWorkflows(()=>workspace,()=>agentId,job=>navigate('chat',job.conversationId),refresh,()=>{signature='';render();});
+setupWorkflows(()=>workspace,()=>agentId,async job=>{
+  if(job.agentId&&job.agentId!==agentId&&await switchAgent(job.agentId)===false)return;
+  navigate('chat',job.conversationId);
+},refresh,()=>{signature='';render();});
 
 setupAudit(()=>view);

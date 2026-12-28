@@ -848,3 +848,36 @@ test('approving and forgetting feedback refreshes the instructions in an ongoing
     expect(latest()).not.toContain(text);
   }finally{await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
 });
+
+test('a delegated agent proposes a method, applies it after approval and transfers it only by request',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'odwyn-evolve-')),store=openStore(dir),codex=new FakeCodex();
+  const runtime=new Runtime({store,codex,browser:{},workspace:dir});
+  try{
+    const {teamDecision,guidance}=await import('../team.js');
+    await runtime.refreshAccount();
+    const s=store.state,at=new Date(Date.now()+60000).toISOString();
+    const settings={prompt:'Compare sales',at,intervalMinutes:1440};
+    const routine=runtime.schedule(settings);
+    const start=async()=>{
+      expect(enqueueSchedules(s,new Date(routine.nextAt),input=>runtime.submitRoutine(input))).toBe(1);
+      await runtime.drain();
+      return runtime.active;
+    };
+    const job=await start();
+    const lesson='Compare only stores open in both periods.';
+    const params={threadId:job.threadId,turnId:job.turnId};
+    await runtime.handleRequest({id:1,method:'item/tool/call',params:{...params,tool:'odwyn_evolve',arguments:{lesson}}});
+    expect(s.lessons[0]).toMatchObject({origin:'Discovery',status:'pending',text:lesson});
+    expect(guidance(s,job)).toBe('');
+    codex.emit('notification',{method:'turn/completed',params:{...params,turn:{id:job.turnId,status:'completed'}}});
+    teamDecision(s,{action:'approve',id:s.lessons[0].id,status:'pending'});
+    const next=await start();
+    expect(codex.calls.filter(c=>c.method==='thread/start').at(-1).params.developerInstructions).toContain(lesson);
+    s.agents.push({...s.agents[0],id:'second'});
+    runtime.schedule({...settings,agentId:'second',transfer:true},routine.id);
+    expect(guidance(s,next)).toBe('');
+    expect(guidance(s,{...next,agentId:'second',routineRevision:routine.revision})).toContain(lesson);
+    runtime.schedule(settings,routine.id);
+    expect(guidance(s,{...next,routineRevision:routine.revision})).toBe('');
+  }finally{await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
+});

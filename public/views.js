@@ -51,8 +51,8 @@ function renderBriefing(state,latest){
   const hour=new Date().getHours();
   const greeting=hour<12?'Good morning':hour<18?'Good afternoon':'Good evening';
   const saved=b.minutes>=60?Math.floor(b.minutes/60)+'h '+b.minutes%60+'m':b.minutes+' min';
-  const lesson=l=>`<article class="team-row"><div><strong>${name(l.agentId)} · ${l.repair?'Workflow correction':esc(state.schedules.find(s=>s.id===l.scheduleId)?.title || (l.scheduleId?'This routine':'All agent tasks'))}</strong>
-    <p>${esc(l.text)}</p>${l.count>1?`<small>Suggested on ${l.count} tasks</small>`:''}</div>
+  const lesson=l=>`<article class="team-row"><div><strong>${name(l.agentId)} · ${l.repair?'Workflow correction':esc(state.schedules.find(s=>s.id===l.scheduleId)?.title || state.workflows.find(w=>w.id===l.workflowId)?.name || (l.scheduleId?'This routine':'All agent tasks'))}</strong>
+    <p>${l.origin?esc(l.origin)+' · ':''}${esc(l.text)}</p>${l.count>1?`<small>Seen on ${l.count} tasks</small>`:''}</div>
     <div class="team-actions">${l.stale?'Workflow changed':l.status==='pending'?`<button class="secondary-button" data-decision="approve" data-lesson="${esc(l.id)}" data-status="pending">Approve</button>`:''}
     <button class="text-button" data-decision="${l.repair&&!l.stale&&l.status==='approved'?'undo':'remove'}" data-lesson="${esc(l.id)}" data-status="${l.status}">${l.stale||l.status==='pending'?'Dismiss':l.repair?'Undo':'Forget'}</button></div></article>`;
   const pending=b.lessons.filter(l=>l.status==='pending');
@@ -75,7 +75,7 @@ function renderBriefing(state,latest){
       ${b.agents.map(a=>`<div class="team-member"><strong>${name(a.id)}</strong><small>${a.completed} tasks finished · ${a.useful} marked helpful</small>
         ${state.schedules.filter(s=>s.agentId===a.id).map(s=>`<button class="team-link" data-schedule-edit="${esc(s.id)}"><b>${esc(s.title||s.prompt.slice(0,60))}</b>
           ${s.goal?`<span>${esc(s.goal)}</span>`:''}<small>${b.schedules.find(t=>t.id===s.id)?.completed||0} completed · ${s.error?esc(s.error):s.enabled?'Next '+esc(date(s.nextAt)):s.lastAt&&!s.intervalMinutes?'Finished':'Paused'} · Edit</small></button>`).join('')}
-        ${b.lessons.filter(l=>l.agentId===a.id&&l.status==='approved').map(lesson).join('')}</div>`).join('')}
+        ${b.lessons.filter(l=>l.agentId===a.id&&['approved','observed'].includes(l.status)).map(lesson).join('')}</div>`).join('')}
     </details></section>`;
 }
 
@@ -337,6 +337,8 @@ export function renderActivity(state, conversationId) {
 
 export function renderTeach(state){
   const lessons=state.workflows.filter(w=>w.taught);
+  const assignments=w=>state.schedules.filter(s=>s.prompt?.split(/\s+/)[0]==='/'+w.command).map(s=>
+    `<button class="text-button" data-schedule-edit="${esc(s.id)}">${esc(s.title)} · ${esc(state.agents.find(a=>a.id===s.agentId)?.customization?.name||'Odwyn')} · Edit assignment</button>`).join('');
   return `<section class="collection tool-workspace teach-page">
     <div class="collection-heading"><h1>Teach Me</h1><p>Show a task once. Decide what your agent should do next time.</p></div>
     <form id="teach-form">
@@ -346,6 +348,6 @@ export function renderTeach(state){
       <p>Show the task on the real website. Pause before signing in. You’ll review the plan before anything runs again.</p>
       <p role="alert"></p><button class="primary-button">Start demonstration</button>
     </form>
-    <section class="my-lessons"><h2>My lessons</h2>${lessons.map(w=>`<article class="workflow-row"><div><h3>${esc(w.name)}</h3><p>${esc(w.description)}</p></div><div class="workflow-actions"><button class="secondary-button" data-workflow-run="${esc(w.id)}">Try it</button><button class="text-button" data-lesson-schedule="${esc(w.id)}">Schedule</button></div></article>`).join('')||'<p>Your saved lessons will appear here. Try one before putting it on a schedule.</p>'}</section>
+    <section class="my-lessons"><h2>My lessons</h2>${lessons.map(w=>`<article class="workflow-row"><div><h3>${esc(w.name)}</h3><p>${esc(w.description)}</p>${assignments(w)}</div><div class="workflow-actions"><button class="secondary-button" data-workflow-run="${esc(w.id)}">Try it</button><button class="text-button" data-lesson-schedule="${esc(w.id)}">Schedule</button></div></article>`).join('')||'<p>Your saved lessons will appear here. Try one before putting it on a schedule.</p>'}</section>
   </section>`;
 }

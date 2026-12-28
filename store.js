@@ -297,7 +297,11 @@ export function createJob(state, input, recordMessage = true) {
   }
   const job = { id: randomUUID(), agentId: agent.id, conversationId: conversation.id, prompt, attachments, interactionMode, status: 'queued', createdAt: now, events: [], toolCount: 0, files: [], scheduleId: input.scheduleId || null };
   if (scheduleTitle) job.scheduleTitle = scheduleTitle;
-  if(input.scheduleId) job.savedMinutes=state.schedules.find(s=>s.id===input.scheduleId)?.savedMinutes||0;
+  if(input.scheduleId){
+    const routine=state.schedules.find(s=>s.id===input.scheduleId);
+    job.savedMinutes=routine?.savedMinutes||0;
+    job.routineRevision=routine?.revision;
+  }
   if (input.desktopClient) job.desktopClient = input.desktopClient;
   if(replyTo)job.replyTo=replyTo;
   if(input.clientCommand)job.command={...input.clientCommand,ordinal:input.commandOrdinal||0};

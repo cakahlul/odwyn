@@ -4,6 +4,12 @@
 
 ## Teach by doing
 
+**Delegation and learning.** Select an agent in the Teach Me review. Trials default to that agent. Each schedule keeps its own assignment. Explicit agent choices on individual workflow steps still take precedence.
+
+Odwyn records limited execution signals such as an empty search or a chart that needed a screenshot. Matching runs can receive built-in hints automatically. Trial hints follow the same agent and lesson version. Routine hints stay with the assignment. Reassigning starts fresh unless you choose to transfer approved routine preferences. Editing the goal or actions resets routine guidance.
+
+During a delegated task the AI can propose a reusable method for review, even without a question from you. Suggestions depend on the model. They require approval and cannot grant permissions or edit the workflow. Review them in **Inbox → Suggested improvements** or on **Home**. Deleting an Inbox update leaves the suggestion on Home.
+
 For the guided path, use **Tools → Teach Me**. Enter a goal and website, choose **Start demonstration**, then **Done · Suggest a routine**. [See how to review a funnel or draft a weekly report](GETTING_STARTED.md). For dashboard checks, select **Show AI this view** on the relevant cards. Up to four previews stay in this tab until you send the lesson or discard it. The saved agent step contains the reviewed instructions, starting address and time range. A fresh read or screenshot is required after filter interactions. The agent can consult the last completed report for the same workflow and agent with unchanged steps. This does not verify the numbers automatically.
 
 Open **What to focus on** to add an instruction to a recorded step. The AI uses it when suggesting the plan. Dashboard lessons carry the reviewed notes into every run. Step-by-step lessons add a read-only AI check using the visible text or search results from that step. The final report can include those observations. For a chart with no readable text, use a dashboard lesson or switch to table view.
