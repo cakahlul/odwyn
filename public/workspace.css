@@ -2547,3 +2547,5 @@ input[type=color]::-moz-color-swatch { border:0; border-radius:6px; }
 #teach-demo.zoomed #page-scroll {overflow:visible;aspect-ratio:auto}
 #teach-demo.zoomed #page-scroll>div {width:auto;height:auto}
 #teach-demo.zoomed #page-scroll #browser-image {position:static;width:1280px}
+#teach-focus {min-width:0}
+#teach-focus :is(select,textarea) {display:block;width:100%;box-sizing:border-box;margin-top:6px;font-size:16px}

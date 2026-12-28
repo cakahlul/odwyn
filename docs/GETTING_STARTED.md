@@ -8,6 +8,8 @@
 2. Choose **Done · Suggest a routine**. Your AI sees the goal, site names, step labels and any views you selected. Review its suggestions. Leave “Last 7 days” as a repeated click if the site already moves the dates. For date fields, use **7 days ago** through **Yesterday** for seven complete days.
 3. Check the report question and frequency. **Save and choose time** opens the schedule for confirmation. Check the agent, permissions and first run before choosing **Set routine**. **When I ask** saves a task you can run on demand.
 
+**Guide the AI on a specific screen.** Open **What to focus on** after a step. The latest step is selected, or you can pick an earlier one. Try “Read the Success rate card for checkout in Production. Ignore Staging. Flag anything below 99.9%.” Select **Show AI this view** on the relevant screen if a picture will help. Notes are saved with the lesson and sent to your AI. Leave out sensitive details. Review the notes when you choose **Done**.
+
 Return to **My lessons** to try or schedule a saved lesson. **Zoom in** makes small labels readable. **Type, scroll or go back** opens the browser controls. Open **Recording details** for step checks and manual editing.
 
 ![New lesson in Teach Me](../guide/lesson.png)
@@ -52,7 +54,7 @@ Open Odwyn in a web browser and choose your agent. If you have no workspace yet,
 
 ![A sample recording with five steps](../guide/teach.png)
 
-**You’re on a live website.** Undo removes a recorded instruction. It cannot reverse a purchase or submission. Use **Pause** for private actions and **Add handoff** when a person needs to sign in on each run. Typed values are left out of the recording. Check page addresses, labels and visible text before saving. Run inputs and results can appear in history.
+**You’re on a live website.** Undo step restores supported browser changes and removes the step and its selected previews. If it cannot restore the page, it asks before removing just the instruction. It cannot reverse a purchase or submission. Use **Pause** for private actions and **Add handoff** when a person needs to sign in on each run. Typed values are left out of the recording. Check page addresses, labels and visible text before saving. Run inputs and results can appear in history.
 
 ## Delegate the Friday check
 

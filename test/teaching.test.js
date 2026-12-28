@@ -63,6 +63,17 @@ test('teach a search and save a parameterized workflow without private values',a
     await page.click('#teach-pause');
     await page.click('#browser-image');
     await page.waitForSelector('#teach-list li:nth-child(3)');
+    await page.fill('#browser-text','wrong city');
+    await page.press('#browser-text','Enter');
+    await page.waitForSelector('#teach-list li:nth-child(4)');
+    expect(await app.browser.page.inputValue('input')).toBe('wrong city');
+    await page.click('#teach-focus summary');
+    await page.fill('#focus-note','Ignore this undone note');
+    await page.click('#teach-undo');
+    await page.waitForSelector('#teach-list li:nth-child(4)',{state:'detached'});
+    expect(await app.browser.page.inputValue('input')).toBe('');
+    expect(await page.inputValue('#focus-note')).toBe('');
+    expect(await page.evaluate(()=>JSON.stringify(sessionStorage))).not.toContain('Ignore this undone note');
     await page.fill('#browser-text','private city');
     await page.press('#browser-text','Enter');
     await page.waitForSelector('#teach-list li:nth-child(4)');
@@ -215,6 +226,8 @@ test('Teach Me suggests a weekly funnel report and changes dates only after conf
     await page.press('#browser-text','Enter');
     await page.waitForSelector('#teach-list li:nth-child(3)');
     expect(await page.inputValue('#teach-goal')).toBe(goal);
+    await page.click('#teach-focus summary');
+    await page.fill('#focus-note','Check the signup rate after filtering.');
     await page.click('#teach-done');
     await page.waitForSelector('#lesson-review form');
     expect(source.messages.at(-1).content).toContain(JSON.stringify(goal));
@@ -234,6 +247,9 @@ test('Teach Me suggests a weekly funnel report and changes dates only after conf
     const flow=s.workflows[0];
     expect(flow.description).toBe(goal);
     expect(flow.steps[2].action.text).toBe('{{dates.yesterday}}');
+    expect(flow.steps[3].prompt).toContain('Check the signup rate after filtering.');
+    expect(flow.steps[3].prompt).toContain('{{steps.step_3.text}}');
+    expect(flow.steps.at(-1).prompt).toContain('{{steps.focus_3}}');
     expect(flow.steps.at(-1).prompt).toContain('Compare conversion');
     expect(flow.steps.at(-1).tools).toEqual([]);
     expect(flow.steps.at(-2).action.expectedOrigin).toBe('https://93.184.216.34');
@@ -253,6 +269,7 @@ test('Teach Me suggests a weekly funnel report and changes dates only after conf
     }
     expect(run.error||run.status).toBe('completed');
     expect(JSON.stringify(source)).toContain('Current 65%, previous 70%');
+    expect(run.outputs.focus_3).toContain('5 percentage points');
     expect(run.outputs.report).toContain('5 percentage points');
     expect(briefing(s).completed).toBe(1);
     s.timeZone='America/New_York';
@@ -315,10 +332,16 @@ test('Teach Me inspects a moving API card and requires fresh evidence',async()=>
     expect(await page.locator('#browser-viewport').evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true);
     await page.click('#demo-zoom');
     page.once('dialog',dialog=>dialog.accept());
+    const note='Only read the production success card. Ignore Dev.';
+    await page.click('#teach-focus summary');
+    await page.fill('#focus-note',note);
     await page.click('#teach-view');
     await page.click('#teach-done');
     await page.waitForSelector('#lesson-review [name=target]');
     expect(source.messages.at(-1).content[1].type).toBe('image_url');
+    expect(source.messages.at(-1).content[0].text).toContain(note);
+    expect(await page.inputValue('[name=focus0]')).toBe(note);
+    await page.fill('[name=focus0]',note+' Include units.');
     await page.click('#lesson-review [type=submit]');
     await page.waitForSelector('#lesson-review',{state:'hidden'});
     const flow=s.workflows[0];
@@ -326,6 +349,7 @@ test('Teach Me inspects a moving API card and requires fresh evidence',async()=>
     await page.waitForSelector('.my-lessons [data-workflow-run]');
     expect(await page.isVisible('#browser-panel:not([inert])')).toBe(false);
     expect(JSON.stringify(flow)).not.toContain('base64');
+    expect(flow.steps[0].prompt).toContain(note+' Include units.');
     app.runtime.providers.get(s.agents[0].id).configure(s.agents[0].provider);
     await app.runtime.refreshAccount();
     for(;pass<3;pass++){
@@ -335,6 +359,7 @@ test('Teach Me inspects a moving API card and requires fresh evidence',async()=>
       for(let i=0;i<250&&run.status==='running';i++)await Bun.sleep(40);
       if(pass===2){expect(run.error).toContain('No fresh browser evidence');break;}
       expect(run.error||run.status).toBe('completed');
+      expect(JSON.stringify(source.messages)).toContain(note+' Include units.');
       expect(run.outputs.inspect).toBe('Prod checkout success '+(pass?'96%':'99%'));
       expect(source.messages.filter(m=>m.role==='tool')[1].content).toContain('approved starting page');
       if(pass)expect(JSON.stringify(source)).toContain('Historical context');

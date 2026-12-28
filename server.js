@@ -847,6 +847,7 @@ export function createApp(options = {}) {
         if (pathname === '/api/browser/frame' && req.method === 'GET') return response(await browser.frame());
         if (pathname === '/api/browser/takeover' && req.method === 'POST') {
           const { enabled } = await json(req); if (typeof enabled !== 'boolean') throw new Error('Choose browser control mode.');
+          if(!enabled)browser.clearTeaching?.();
           await runtime.setTakeover(enabled);
           if (enabled) { try { await browser.serial(() => browser.start()); runtime.changed(); } catch (error) { await runtime.setTakeover(false); throw error; } }
           return response({ ok: true });
@@ -863,6 +864,17 @@ export function createApp(options = {}) {
         if (pathname === '/api/browser/search' && req.method === 'POST') {
           if (!runtime.takeover) return response({error:'Take browser control first.'},409);
           return response(await searchWeb((await json(req)).query));
+        }
+        if(pathname==='/api/browser/undo' && req.method==='DELETE'){
+          browser.clearTeaching();
+          return response({ok:true});
+        }
+        if(pathname==='/api/browser/undo' && req.method==='POST'){
+          if(!runtime.takeover)return response({error:'Take browser control first.'},409);
+          const {id}=await json(req);
+          const restored=await browser.undoTeaching(id,()=>runtime.takeover);
+          runtime.changed();
+          return response({restored});
         }
         if (pathname === '/api/browser/action' && req.method === 'POST') {
           if (!runtime.takeover) return response({ error: 'Take browser control first.' }, 409);

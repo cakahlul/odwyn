@@ -185,16 +185,31 @@ async function control(enabled = !getState()?.runtime.takeover) {
 let lesson, paused=false, guided=false;
 const lessonKey=storageKey('odwyn-teaching');
 let views=[];
+function saveRecording(){
+  try{
+    if(lesson)sessionStorage.setItem(lessonKey,JSON.stringify(guided?{guided,steps:lesson}:lesson));
+    else sessionStorage.removeItem(lessonKey);
+  }catch{ /* Storage can be disabled in private windows. */ }
+}
+function stepText(step){
+  return step.instruction+(step.focus?' · '+step.focus:'')+(step.warning?' — '+step.warning:'');
+}
 function setLesson(steps){
   if(!steps)views=[];
   $('#teach-view').hidden=paused;
   $('#teach-clear').hidden=!views.length;
   lesson=steps;
   if(!steps)paused=false;
-  try{
-    if(steps)sessionStorage.setItem(lessonKey,JSON.stringify(guided?{guided,steps}:steps));
-    else sessionStorage.removeItem(lessonKey);
-  }catch{ /* Storage can be disabled in private windows. */ }
+  saveRecording();
+  const focus=$('#focus-step');
+  focus.replaceChildren();
+  steps?.forEach((step,i)=>{
+    if(step.action)focus.add(new Option((i+1)+'. '+step.instruction,String(i)));
+  });
+  $('#teach-focus').hidden=!focus.length||paused;
+  $('#teach-focus').open=false;
+  focus.selectedIndex=focus.length-1;
+  $('#focus-note').value=steps?.[focus.value]?.focus||'';
   $('#teach-pause').textContent=paused?'Resume':'Pause';
   $('#teach-undo').disabled=!steps?.length;
   $('#teach-check').hidden=paused;
@@ -210,7 +225,7 @@ function setLesson(steps){
   $('#teach-done').disabled=$('#teach-finish').disabled=!steps.length;
   for(const step of steps){
     const item=document.createElement('li');
-    item.textContent=step.instruction+(step.warning?' — '+step.warning:'');
+    item.textContent=stepText(step);
     if(step.field)item.title='Run input: '+step.field;
     $('#teach-list').append(item);
   }
@@ -231,7 +246,9 @@ async function action(input,recorded) {
       input.repair=$('#repair-next').value;
       $('#repair-next').checked=false;
     }
-    const {step,select}=await api('/api/browser/action', steps?{...input,teach:true}:input);
+    const previous=steps?.at(-1);
+    const mergeUndo=input.action==='scroll'&&input.left!==undefined&&previous?.action?.left!==undefined&&!previous.focus?previous.undo:undefined;
+    const {step,select}=await api('/api/browser/action', steps?{...input,teach:true,mergeUndo}:input);
     const picker=$('#browser-select');
     picker.hidden=!select;
     picker.querySelector('select').replaceChildren(...(select?.options||[]).map(item=>new Option(item.label,item.value)));
@@ -245,8 +262,8 @@ async function action(input,recorded) {
       const entry=recorded||step;
       if(step.warning)entry.warning=step.warning;
       if(!entry.action)paused=true;
-      const previous=steps.at(-1)?.action;
-      if(previous?.action==='scroll'&&entry.action?.left!==undefined&&previous.left!==undefined&&previous.expectedOrigin===entry.action.expectedOrigin)setLesson([...steps.slice(0,-1),entry]);
+      if(step.undo)entry.undo=step.undo;
+      if(mergeUndo&&entry.undo===mergeUndo)setLesson([...steps.slice(0,-1),entry]);
       else setLesson([...steps,entry]);
     }
   }
@@ -373,8 +390,36 @@ export function setupBrowser(stateGetter) {
     }catch(error){if(lesson===steps)box.textContent=error.message;}
     finally{form.inert=false;}
   };
+  $('#focus-step').onchange=event=>{$('#focus-note').value=lesson[event.target.value].focus||'';};
+  $('#focus-note').oninput=event=>{
+    const index=$('#focus-step').value,step=lesson[index];
+    step.focus=event.target.value.trim();
+    $('#teach-list').children[index].textContent=stepText(step);
+    saveRecording();
+  };
   $('#teach-pause').onclick=()=>{paused=!paused;setLesson(lesson);};
-  $('#teach-undo').onclick=()=>setLesson(lesson.slice(0,-1));
+  $('#teach-undo').onclick=async()=>{
+    const steps=lesson,last=steps?.at(-1),session=$('#teach-session');
+    if(!last||session.ariaBusy==='true')return;
+    pendingScroll=null;
+    session.ariaBusy='true';
+    $('#browser-content').inert=true;
+    try{
+      let restored=['read','search'].includes(last.action?.action);
+      if(last.undo)({restored}=await api('/api/browser/undo',{id:last.undo}));
+      if(lesson!==steps)return;
+      if(!restored&&!confirm('Odwyn can’t restore this website change. Remove only the recorded step? You may need to correct the page yourself.'))return;
+      views=views.filter(view=>view.step<steps.length);
+      $('#teach-clear').textContent='Clear views ('+views.length+')';
+      $('#browser-select').hidden=true;
+      setLesson(steps.slice(0,-1));
+    }catch(error){handleError(error);}
+    finally{
+      session.ariaBusy='false';
+      $('#browser-content').inert=false;
+      await refreshFrame();
+    }
+  };
   $('#teach-manual').onclick=()=>{
     if(lesson.length>=60)return handleError(Error('Recording full. Review the workflow before continuing.'));
     const instruction=prompt('What should the owner do during takeover? Leave out private details.','Complete sign-in');
@@ -450,8 +495,10 @@ export function setupBrowser(stateGetter) {
     const url=frame?.url && /^https?:/.test(frame.url) ? new URL(frame.url) : null;
     setLesson(url?[{instruction:'Open '+url.origin+url.pathname.replace(/[{}]/g,encodeURIComponent),action:{action:'navigate',url:url.origin+url.pathname.replace(/[{}]/g,encodeURIComponent)}}]:[]);
   };
-  $('#teach-cancel').onclick=()=>{
-    if(!lesson.length || confirm('Discard the recording? Website actions will remain.'))setLesson(null);
+  $('#teach-cancel').onclick=async()=>{
+    if(lesson.length&&!confirm('Discard the recording? Website actions will remain.'))return;
+    setLesson(null);
+    try{await api('/api/browser/undo',{},'DELETE');}catch(error){handleError(error);}
   };
   $('#teach-done').onclick=$('#teach-finish').onclick=async event=>{
     const steps=lesson,samples=views,fromTool=guided;

@@ -273,3 +273,50 @@ test('location permission returns supplied coordinates only to its configured or
     expect(await browser.page.evaluate(async()=>(await navigator.permissions.query({name:'geolocation'})).state)).not.toBe('granted');
   }finally{await browser.close();rmSync(directory,{recursive:true,force:true});}
 });
+
+test('teaching undo restores live fields, scroll and navigation without replaying clicks',async()=>{
+  const directory=mkdtempSync(join(tmpdir(),'odwyn-undo-'));
+  const browser=new Browser({directory});
+  const record=async input=>{
+    let step;
+    await browser.action({...input,teach:true},()=>true,s=>step=s);
+    return step;
+  };
+  const undo=step=>browser.undoTeaching(step.undo,()=>true);
+  try{
+    await browser.start();
+    await browser.context.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<body style="height:3000px;width:2400px"><input aria-label="City" value="Rome"><select aria-label="Country"><option>Italy</option><option>Japan</option></select><input type="checkbox" aria-label="Filter"><button onclick="this.textContent=42">Run task</button></body>'}));
+    const url='https://93.184.216.34/';
+    await browser.action({action:'navigate',url});
+    const page=browser.page;
+    await page.focus('input');
+    const edit=await record({action:'type',text:'secret city'});
+    expect(edit.undo).toBeTruthy();
+    expect(JSON.stringify(edit)).not.toContain('secret city');
+    const choose=await record({action:'select',ref:'1',text:'Japan'});
+    const check=await record({action:'click',ref:'2'});
+    expect(await undo(edit)).toBe(false);
+    expect(await undo(check)).toBe(true);
+    expect(await page.isChecked('[type=checkbox]')).toBe(false);
+    expect(await undo(choose)).toBe(true);
+    expect(await page.inputValue('select')).toBe('Italy');
+    expect(await undo(edit)).toBe(true);
+    expect(await page.inputValue('input')).toBe('Rome');
+    const scroll=await record({action:'scroll',left:200,top:300});
+    const moved=await record({action:'scroll',left:400,top:500,mergeUndo:scroll.undo});
+    expect(moved.undo).toBe(scroll.undo);
+    expect(await page.evaluate(()=>[scrollX,scrollY])).toEqual([400,500]);
+    expect(await undo(moved)).toBe(true);
+    expect(await page.evaluate(()=>[scrollX,scrollY])).toEqual([0,0]);
+    const click=await record({action:'click',ref:'3'});
+    expect(click.undo).toBeUndefined();
+    const nav=await record({action:'navigate',url:url+'next'});
+    expect(await undo(nav)).toBe(true);
+    expect(page.url()).toBe(url);
+    await page.focus('input');
+    const stale=await record({action:'type',text:'unexpected'});
+    await page.fill('input','Newer edit');
+    expect(await undo(stale)).toBe(false);
+    expect(await page.inputValue('input')).toBe('Newer edit');
+  }finally{await browser.close();rmSync(directory,{force:true,recursive:true});}
+},30000);

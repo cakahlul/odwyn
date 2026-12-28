@@ -53,7 +53,89 @@ export function replayTarget(snapshot,action){
   return matches.length===1?matches[0]:undefined;
 }
 
+// This closure lives in the page. Field values never enter the recorded lesson.
+function captureChange({action,ref,x,y,key}){
+  const focused=document.activeElement;
+  const hit=ref!==undefined?document.querySelector(`[data-odwyn-ref="${ref}"]`):x!==undefined?document.elementFromPoint(x,y):focused;
+  const el=hit?.closest('label')?.control||hit;
+  const restoreFocus=()=>focused===document.body?document.activeElement?.blur():focused?.focus({preventScroll:true});
+  if(action==='scroll'){
+    const positions=[];
+    for(let node=hit;node;node=node.parentElement){
+      if(node.scrollWidth>node.clientWidth||node.scrollHeight>node.clientHeight)positions.push([node,node.scrollLeft,node.scrollTop]);
+    }
+    const left=scrollX,top=scrollY;
+    return seal=>{
+      if(seal)return true;
+      if(positions.some(([node])=>!node.isConnected))return false;
+      for(const [node,x,y] of positions)node.scrollTo({left:x,top:y,behavior:'instant'});
+      window.scrollTo({left,top,behavior:'instant'});
+      return scrollX===left&&scrollY===top&&positions.every(([node,x,y])=>node.scrollLeft===x&&node.scrollTop===y);
+    };
+  }
+  if(!el)return null;
+  if(action==='press'&&key==='Tab'||action==='click'&&el.matches('textarea,select,input:not([type]),input:is([type=text],[type=search],[type=email],[type=number],[type=date])')){
+    return seal=>{if(seal)return true;restoreFocus();return document.activeElement===focused;};
+  }
+  const details=action==='click'&&el.closest('summary')?.closest('details');
+  if(details){
+    const open=details.open;
+    return seal=>{
+      if(!details.isConnected||details.open===open)return false;
+      if(!seal)details.open=open;
+      return true;
+    };
+  }
+  let field;
+  if(action==='select'&&el.matches('select:not([multiple])'))field='value';
+  if((action==='type'||action==='press'&&key==='Backspace')&&el.matches('textarea,input')&&!['password','file','hidden'].includes(el.type)&&!/password|one-time-code|cc-/.test(el.autocomplete))field='value';
+  if(action==='click'&&el.matches('input[type=checkbox]'))field='checked';
+  if(!field)return null;
+  const before=el[field],type=el.type;
+  let after;
+  return seal=>{
+    if(!el.isConnected||el.type!==type)return false;
+    if(seal){after=el[field];return true;}
+    if(el[field]!==after||el.disabled||el.readOnly)return false;
+    if(action==='select'&&![...el.options].some(option=>option.value===before))return false;
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),field).set.call(el,before);
+    el.dispatchEvent(new Event('input',{bubbles:true}));
+    if(field==='checked'||action==='select')el.dispatchEvent(new Event('change',{bubbles:true}));
+    restoreFocus();
+    return el.isConnected&&el[field]===before;
+  };
+}
+
 export class Browser {
+  undoSteps=[];
+
+  clearTeaching(){
+    for(const item of this.undoSteps.splice(0))void item.handle?.dispose().catch(()=>{});
+  }
+
+  undoTeaching(id,allowed){
+    return this.serial(async()=>{
+      const item=this.undoSteps.at(-1);
+      if(!allowed()||!item||item.id!==id||this.dialog||item.end!==this.page||this.page.isClosed()||this.page.url()!==item.url)return false;
+      const {page,handle,from,action}=item;
+      if(page.isClosed())return false;
+      this.undoSteps.pop();
+      try{
+        if(page!==this.page){
+          if(page.url()!==from)return false;
+          this.page=page;
+        }else if(from!==item.url){
+          if(from==='about:blank'&&action==='navigate')await page.goto('about:blank');
+          else if(action==='back')await page.goForward({waitUntil:'domcontentloaded'});
+          else await page.goBack({waitUntil:'domcontentloaded'});
+        }else if(!handle||!await handle.evaluate(fn=>fn(false)).catch(()=>false))return false;
+        if(!allowed()||this.page!==page||page.url()!==from)return false;
+        await this.snapshot();
+        return true;
+      }finally{await handle?.dispose().catch(()=>{});}
+    });
+  }
+
   constructor({ directory, engine, communityPath, onFile = () => {}, findFile = () => null, executablePath, headless = true, proxyOptions, contextOptions, onContext, getLocation = () => null }) {
     this.issue=null;
     this.communityPath=communityPath;
@@ -312,6 +394,7 @@ export class Browser {
 
   action(input, allowed = () => true, record) {
     const command = validateAction(input);
+    let handle;
     return this.serial(async () => {
       const generation = this.generation;
       if (!allowed()) throw new Error('Browser control changed.');
@@ -324,6 +407,12 @@ export class Browser {
       if (['navigate','new_tab','set_location'].includes(command.action)) await resolvePublic(command.url);
       if (generation !== this.generation || !allowed()) throw new Error('Browser control changed.');
       const step=record && teachingStep(command,['click','type','select','press'].includes(command.action)?await this.inspectTarget(command):{});
+      if(!allowed())throw Error('Browser control changed.');
+      if(!command.teach&&command.action!=='read')this.clearTeaching();
+      const undo=command.teach===true&&step?.action&&command.action!=='read';
+      const from=undo?page.url():null;
+      handle=undo&&['click','press','type','select','scroll'].includes(command.action)
+        ?await page.evaluateHandle(captureChange,{action:command.action,ref:command.ref,x:command.x,y:command.y,key:command.action==='press'?command.text:undefined}).catch(()=>null):null;
       if(!allowed())throw Error('Browser control changed.');
       if(command.label && element){
         const live=await this.inspectTarget(command);
@@ -375,13 +464,29 @@ export class Browser {
       if (['click','press','fill','type','navigate','back','select'].includes(command.action)) await this.untilDialog(page,execute);
       else await execute();
       const result=await this.snapshot(command.action === 'screenshot');
+      if(undo){
+        const url=this.page.url();
+        const local=page===this.page&&url===from;
+        const reversible=!local||await handle?.evaluate(fn=>!!fn&&fn(true)).catch(()=>false);
+        if(reversible&&allowed()){
+          const previous=this.undoSteps.at(-1);
+          if(command.left!==undefined&&previous?.id===command.mergeUndo&&previous?.action==='scroll'&&previous.page===page&&previous.url===url){
+            step.undo=previous.id;
+          }else{
+            if(this.undoSteps.length>=60)await this.undoSteps.shift().handle?.dispose().catch(()=>{});
+            step.undo=randomUUID();
+            this.undoSteps.push({id:step.undo,action:command.action,page,end:this.page,from,url,handle:local?handle:null});
+            if(local)handle=null;
+          }
+        }
+      }
       if(step){
         if(step.action && /^https?:/.test(result.url))step.action.expectedOrigin=new URL(result.url).origin;
         if(result.verification || result.blocked)step.warning=this.issue;
         record(step);
       }
       return result;
-    });
+    }).finally(()=>handle?.dispose().catch(()=>{}));
   }
 
   frame() {
@@ -418,10 +523,11 @@ export class Browser {
 
   reset() {
     return this.serial(async () => {
+      this.clearTeaching();
       try { await this.context?.close(); }
       finally { this.proxy?.close(); this.proxy = null; this.context = null; this.page = null; this.dialog = null; this.last = null; this.issue=null; this.preview=null; }
     });
   }
 
-  async close() { this.stopping = true; await this.interrupt(); await this.context?.close(); this.proxy?.close(); }
+  async close() { this.clearTeaching(); this.stopping = true; await this.interrupt(); await this.context?.close(); this.proxy?.close(); }
 }
