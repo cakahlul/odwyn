@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { createApp } from '../server.js';
+import { teachingStep } from '../browser.js';
+import { validateAction } from '../security.js';
 import { defaults } from '../public/profile.js';
 
 test('browser takeover explains queued work, Open browser preserves control, Hand back resumes', async () => {
@@ -79,3 +81,65 @@ test('browser takeover explains queued work, Open browser preserves control, Han
     await browser.close(); server.stop(true); await app.close(); rmSync(directory, { recursive: true, force: true });
   }
 }, 20_000);
+
+test('takeover scrolls both axes, closes all tabs and can reopen',async()=>{
+  const directory=mkdtempSync(join(tmpdir(),'odwyn-scroll-'));
+  const codex=Object.assign(new EventEmitter(),{stop(){},request:async()=>({account:{type:'chatgpt'}})});
+  const httpCredentials={username:'owner',password:'test-password-long-enough'};
+  let app;
+  const server=Bun.serve({hostname:'127.0.0.1',port:0,fetch:req=>app.fetch(req)});
+  app=createApp({directory,user:httpCredentials.username,password:httpCredentials.password,origin:server.url.origin,codex});
+  const browser=await chromium.launch();
+  try{
+    app.runtime.state.customization=defaults;
+    app.runtime.state.provider.configured=app.runtime.state.globalProvider.configured=true;
+    await app.runtime.refreshAccount();
+    await app.runtime.setTakeover(true);
+    await app.browser.start();
+    const remote=app.browser.page;
+    await remote.setContent('<style>body{width:3000px;height:3000px;margin:0}</style><div style="width:300px;height:300px;overflow:auto"><div style="width:1500px;height:1600px">Table</div></div>');
+    const page=await newPageWithoutTutorials(browser,{httpCredentials,hasTouch:true});
+    page.setDefaultTimeout(6000);
+    await page.goto(server.url.href);
+    await page.waitForSelector('#browser-image');
+    await page.waitForFunction(()=>document.querySelector('#page-scroll').scrollHeight>2000);
+    const image=page.locator('#browser-image');
+    await image.hover({position:{x:30,y:30}});
+    await page.mouse.wheel(120,240);
+    await remote.waitForFunction(()=>document.querySelector('div').scrollLeft===120&&document.querySelector('div').scrollTop===240,null,{timeout:5000});
+    const before=await image.boundingBox();
+    await page.locator('#page-scroll').evaluate(el=>el.scrollTo(900,1000));
+    await remote.waitForFunction(()=>scrollX===900&&scrollY===1000,null,{timeout:5000});
+    expect(await image.boundingBox()).toEqual(before);
+    await page.click('[data-scroll-x="500"]');
+    await remote.waitForFunction(()=>scrollX===1400,null,{timeout:5000});
+    await page.setViewportSize({width:390,height:844});
+    const box=await image.boundingBox();
+    const client=await page.context().newCDPSession(page);
+    for(const [type,offset] of [['touchStart',0],['touchMove',50],['touchEnd',null]]){
+      await client.send('Input.dispatchTouchEvent',{type,touchPoints:offset===null?[]:[{x:box.x+160-offset,y:box.y+100-offset}]});
+    }
+    await remote.waitForFunction(()=>scrollX>1400&&scrollY>1000,null,{timeout:5000});
+    const step=teachingStep({action:'scroll',delta:0,deltaX:-400,x:640,y:400});
+    const initial=await remote.evaluate(()=>scrollX);
+    await app.browser.action(step.action);
+    await remote.waitForFunction(x=>scrollX===x,initial-400,{timeout:5000});
+    expect(()=>validateAction({...step.action,deltaX:4001})).toThrow();
+    expect(()=>validateAction({action:'scroll',left:10})).toThrow();
+    await page.click('#takeover-button');
+    await page.waitForSelector('#browser-takeover-dialog',{state:'hidden'});
+    expect(app.browser.context).toBeTruthy();
+    page.once('dialog',d=>d.accept());
+    await page.click('#browser-end');
+    await page.waitForSelector('#browser-end',{state:'hidden'});
+    expect(remote.isClosed()).toBe(true);
+    expect(app.browser.context).toBeNull();
+    await page.click('#takeover-button');
+    await page.waitForSelector('#browser-takeover-dialog[open] #browser-image');
+    page.once('dialog',d=>d.accept());
+    await page.click('#browser-end');
+    await page.waitForSelector('#browser-takeover-dialog',{state:'hidden'});
+    expect(app.runtime.takeover).toBe(false);
+    expect(app.browser.context).toBeNull();
+  }finally{await browser.close();await app.close();server.stop(true);rmSync(directory,{recursive:true,force:true});}
+},45000);

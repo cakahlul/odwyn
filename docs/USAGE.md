@@ -12,6 +12,12 @@ Send a goal with its constraints and optional attachments. Search past conversat
 
 Attachments can contain PDF text, Word (`.doc`, `.docx`), Excel (`.xlsx`, `.xlsm`), OpenDocument (`.odt`, `.ods`, `.odp`, `.odg`), PowerPoint (`.pptx`), RTF, EPUB, CSV, TSV, JSON, Markdown, other UTF-8 text, and supported images. The shared reader works in chats, Oddy, rooms and workflow inputs. Document extraction runs locally in a Bun subprocess with a 15-second timeout and a watchdog that stops the reader when resident memory exceeds 256 MB (checked every 25 ms, so brief overshoot is possible); document packages are limited to 32 MB decompressed. No Node.js installation is required for document reading. Text is limited to 100,000 characters per file and 200,000 per turn; incomplete extraction is marked explicitly. Scanned/image-only documents need OCR and are not transcribed; encrypted, damaged or unsupported files report that they could not be read. Legacy Excel `.xls` and PowerPoint `.ppt` are unsupported; export to `.xlsx`/`.pptx` or CSV. Embedded images, macros and spreadsheet formulas are not executed. Original uploads remain available for download.
 
+## Using Agent computer
+
+Choose **Take control** to browse. Drag the page scrollbars, use a trackpad or swipe over the preview. For wide tables, point at the table and scroll sideways with **Shift + wheel**. The arrow buttons also move the page in four directions. In Teach Me, choose **Fit page** after zooming to scroll the website again.
+
+**Hide** and **Minimize** leave the browser running. **Hand back** lets agents continue. Choose **Close browser** to close all tabs in this workspace, release control and stop the current browser session. Save your work first. Closing keeps the browser profile and cookies. A later task can open the browser again.
+
 ## Browser and terminal confirmations
 
 Tasks use the selected interaction mode. Ask me confirms browser interactions and terminal commands. Approve safe actions permits low-risk browser controls; commands still require confirmation. Always approve permits routine interactions and commands automatically. Payment and credential interactions still require confirmation. Owner questions pause the task until answered.

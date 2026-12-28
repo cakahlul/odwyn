@@ -60,13 +60,25 @@ export async function refreshFrame() {
     updateConversationFrame();
     if (!frame) {
       if ($('#browser-image') || $('.browser-dialog')) $('#browser-viewport').innerHTML = emptyMarkup;
-      $('#browser-url').textContent = 'No page open'; return;
+      $('#browser-url').textContent = 'No page open'; $('#browser-url').title=''; $('#browser-tabs')?.remove(); return;
     }
     const current = $('#browser-viewport');
     if (frame.dialog) current.innerHTML = `<div class="browser-dialog"><h2>Website confirmation</h2><p>${esc(frame.dialog)}</p><button class="secondary-button" data-dialog="accept">Accept</button><button class="secondary-button" data-dialog="dismiss">Dismiss</button></div>`;
     else if (frame.image) {
       let image = $('#browser-image');
-      if (!image) { current.innerHTML = '<img id="browser-image" alt="Live preview of the assistant browser. Take control to interact." draggable="false">'; image = $('#browser-image'); }
+      if (!image) {
+        current.innerHTML='<div id="page-scroll" tabindex="0" role="region" aria-label="Scroll website"><div><img id="browser-image" alt="Live browser preview" draggable="false"></div></div>';
+        image=$('#browser-image');
+        $('#page-scroll').onscroll=scrollPage;
+      }
+      const area=$('#page-scroll');
+      if(!pendingScroll&&!scrolling && frame.scroll && getState()?.runtime.takeover){
+        const {left,top,width,height}=frame.scroll;
+        area.style.setProperty('--extra-x',Math.max(0,width)+'px');
+        area.style.setProperty('--extra-y',Math.max(0,height)+'px');
+        area.scrollTo(left,top);
+        area.synced=[area.scrollLeft,area.scrollTop];
+      }
       image.src = `data:image/jpeg;base64,${frame.image}`;
     } else if(frame.error&&$('#browser-image')){current.innerHTML='<p class="browser-empty">Waiting for a fresh browser preview…</p>';}
     $('#browser-url').textContent = frame.loading ? 'Waiting for popup website…' : frame.url === 'about:blank' ? 'Ready for a website' : frame.url;
@@ -118,6 +130,8 @@ export function updateBrowser(state) {
   updateConversationFrame();
   if (preview?.open && frame?.jobId !== preview.dataset.job) void refreshFrame();
   const controlled = state.runtime.takeover;
+  $('#browser-end').hidden=!state.runtime.browserOpen&&!controlled;
+  if(!controlled)pendingScroll=null;
   const repair=state.jobs.find(j=>j.id===state.runtime.activeJobId && j.pending?.repair)?.pending.id;
   $('#repair-option').hidden=!repair || !controlled;
   if(!controlled || $('#repair-next').value!==repair)$('#repair-next').checked=false;
@@ -231,7 +245,9 @@ async function action(input,recorded) {
       const entry=recorded||step;
       if(step.warning)entry.warning=step.warning;
       if(!entry.action)paused=true;
-      setLesson([...steps,entry]);
+      const previous=steps.at(-1)?.action;
+      if(previous?.action==='scroll'&&entry.action?.left!==undefined&&previous.left!==undefined&&previous.expectedOrigin===entry.action.expectedOrigin)setLesson([...steps.slice(0,-1),entry]);
+      else setLesson([...steps,entry]);
     }
   }
   catch (error) { handleError(error); }
@@ -243,6 +259,44 @@ async function action(input,recorded) {
       $('#teach-finish').disabled=!lesson?.length;
     }
   }
+}
+
+let pendingScroll,scrolling=false;
+function scrollPage(){
+  if(!getState()?.runtime.takeover||!this.synced||!this.clientWidth||$('#teach-demo').classList.contains('zoomed'))return;
+  const left=Math.round(this.scrollLeft),top=Math.round(this.scrollTop);
+  if(left===Math.round(this.synced[0])&&top===Math.round(this.synced[1]))return;
+  this.synced=[left,top];
+  queueScroll({left,top});
+}
+async function queueScroll(change){
+  if(!frame?.image||frame.error||!getState()?.runtime.takeover)return;
+  if(change.delta!==undefined&&pendingScroll?.delta!==undefined){
+    change.delta+=pendingScroll.delta;
+    change.deltaX+=pendingScroll.deltaX;
+  }
+  pendingScroll=change;
+  if(scrolling)return;
+  scrolling=true;
+  try{
+    while(pendingScroll){
+      await new Promise(resolve=>setTimeout(resolve,65));
+      if(!pendingScroll||!getState()?.runtime.takeover)break;
+      if($('#teach-session').ariaBusy==='true')continue;
+      const next=pendingScroll;
+      pendingScroll=null;
+      if(next.delta!==undefined){
+        for(const key of ['delta','deltaX'])next[key]=Math.max(-4000,Math.min(4000,Math.round(next[key])));
+      }
+      await action({action:'scroll',...next});
+    }
+  }finally{scrolling=false;}
+}
+function scrollAt(point,dx,dy){
+  const box=$('#browser-image').getBoundingClientRect();
+  const x=Math.round((point.clientX-box.left)*frame.width/box.width);
+  const y=Math.round((point.clientY-box.top)*frame.height/box.height);
+  queueScroll({delta:dy,deltaX:dx,x:Math.max(0,Math.min(frame.width-1,x)),y:Math.max(0,Math.min(frame.height-1,y))});
 }
 
 export function setupBrowser(stateGetter) {
@@ -261,6 +315,38 @@ export function setupBrowser(stateGetter) {
   $('#browser-panel').addEventListener('keydown', event => {
     if (event.key === 'Escape') { setBrowserVisible(false); event.preventDefault(); event.stopPropagation(); }
   });
+  $('#browser-end').onclick=async event=>{
+    const button=event.currentTarget;
+    if(!confirm('Close all tabs in this workspace? Unsaved work and the current demonstration will be lost. Waiting agents can resume.'))return;
+    button.disabled=true;
+    pendingScroll=null;
+    try{
+      await api('/api/browser/close',{});
+      frame=null;
+      $('#browser-viewport').innerHTML=emptyMarkup;
+      $('#navigate-url').value=$('#browser-text').value='';
+      await refreshFrame();
+    }catch(error){handleError(error);}
+    finally{button.disabled=false;}
+  };
+  const viewport=$('#browser-viewport');
+  const canScroll=e=>e.target.id==='browser-image'&&frame?.width&&getState()?.runtime.takeover&&!$('#teach-demo').classList.contains('zoomed');
+  viewport.addEventListener('wheel',e=>{
+    if(!canScroll(e)||e.ctrlKey)return;
+    e.preventDefault();
+    const unit=e.deltaMode===1?16:e.deltaMode===2?frame.height:1;
+    const sideways=e.shiftKey&&!e.deltaX;
+    scrollAt(e,(sideways?e.deltaY:e.deltaX)*unit,sideways?0:e.deltaY*unit);
+  },{passive:false});
+  let touch;
+  viewport.addEventListener('touchstart',e=>{touch=canScroll(e)&&e.touches.length===1?e.touches[0]:null;},{passive:true});
+  viewport.addEventListener('touchmove',e=>{
+    if(!touch||!canScroll(e)||e.touches.length!==1){touch=null;return;}
+    e.preventDefault();
+    const next=e.touches[0],scale=frame.width/e.target.getBoundingClientRect().width;
+    scrollAt(touch,(touch.clientX-next.clientX)*scale,(touch.clientY-next.clientY)*scale);
+    touch=next;
+  },{passive:false});
   $('#browser-close').onclick = () => setBrowserVisible(false);
   $('#browser-refresh').onclick = refreshFrame;
   $('#teach-search').onsubmit=async event=>{
@@ -440,7 +526,8 @@ export function setupBrowser(stateGetter) {
   $('#takeover-controls').onclick = event => {
     const key = event.target.closest('[data-key]'); const scroll = event.target.closest('[data-scroll]');
     if (key) void action({ action:'press', text:key.dataset.key });
-    if (scroll) void action({ action:'scroll', delta:Number(scroll.dataset.scroll) });
+    const horizontal=event.target.closest('[data-scroll-x]');
+    if(scroll||horizontal)queueScroll({delta:Number(scroll?.dataset.scroll||0),deltaX:Number(horizontal?.dataset.scrollX||0),x:640,y:400});
   };
   $('#browser-viewport').onclick = event => {
     if (!getState()?.runtime.takeover) return;

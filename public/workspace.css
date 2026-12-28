@@ -2532,3 +2532,18 @@ input[type=color]::-moz-color-swatch { border:0; border-radius:6px; }
 #teach-demo #teach-session {gap:6px}
 #teach-demo #teach-session>p {line-height:1.4}
 #teach-demo #browser-content {align-items:stretch}
+
+.browser-control-row {flex-wrap:wrap}
+#browser-end {color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+#browser-viewport.controlled #page-scroll {
+  aspect-ratio:8/5;overflow:auto;overscroll-behavior:contain;scrollbar-color:var(--muted) var(--surface)
+}
+#browser-viewport.controlled #page-scroll>div {
+  width:calc(100% + var(--extra-x,0px));height:calc(100% + var(--extra-y,0px))
+}
+#browser-viewport.controlled #browser-image {
+  position:sticky;top:0;left:0;width:calc(100% - var(--extra-x,0px))
+}
+#teach-demo.zoomed #page-scroll {overflow:visible;aspect-ratio:auto}
+#teach-demo.zoomed #page-scroll>div {width:auto;height:auto}
+#teach-demo.zoomed #page-scroll #browser-image {position:static;width:1280px}

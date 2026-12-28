@@ -87,7 +87,11 @@ export function validateAction(input) {
   if (['fill','type','select','press'].includes(input.action) && (typeof input.text !== 'string' || input.text.length > 20_000)) throw new Error('Text is required (maximum 20,000 characters).');
   if (input.action === 'press' && !/^(?:Control\+|Meta\+|Shift\+|Alt\+)*(?:[A-Za-z0-9]|Enter|Tab|Escape|Backspace|Delete|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|PageUp|PageDown|Space)$/.test(input.text)) throw new Error('Unsupported browser key.');
   if (input.action === 'tab' && (!Number.isInteger(input.index) || input.index < 0)) throw new Error('Choose a tab index.');
-  if (input.action === 'scroll' && (!Number.isFinite(input.delta) || Math.abs(input.delta) > 4000)) throw new Error('Scroll must be between -4000 and 4000 pixels.');
+  if(input.action==='scroll'){
+    if(input.left!==undefined||input.top!==undefined){
+      if(![input.left,input.top].every(n=>Number.isSafeInteger(n)&&Math.abs(n)<=100000000))throw Error('Invalid page position.');
+    }else if(![input.delta,input.deltaX===undefined?0:input.deltaX].every(n=>Number.isFinite(n)&&Math.abs(n)<=4000))throw Error('Scroll must be between -4000 and 4000 pixels.');
+  }
   if (input.action === 'wait' && (!Number.isFinite(input.ms) || input.ms < 0 || input.ms > 10_000)) throw new Error('Wait must be at most 10 seconds.');
   if (input.action === 'upload' && (typeof input.fileId !== 'string' || !/^[a-f0-9-]{36}$/.test(input.fileId))) throw new Error('Choose an uploaded file ID.');
   if (input.action === 'dialog' && !['accept','dismiss'].includes(input.choice)) throw new Error('Choose accept or dismiss.');

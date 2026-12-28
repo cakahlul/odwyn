@@ -76,6 +76,7 @@ export function createApp(options = {}) {
   runtime = new Runtime({store,codex,browser,desktop,workspace,workspaceId:options.workspaceId,model:store.state.provider.model});
   // Text updates travel directly; other state changes still invalidate the saved snapshot.
   const eventClients=new Set(),eventEpoch=randomUUID(),eventHistory=[],pendingMessages=new Map();
+  let closingBrowser=false;
   let eventSequence=0,eventBytes=0,eventTimer=null,invalidated=false;
   function eventFrame(type,payload){
     const value={...payload,epoch:eventEpoch,sequence:++eventSequence};
@@ -831,6 +832,18 @@ export function createApp(options = {}) {
           logins.delete(agent.id); await runtime.refreshAccount(agent.id); return response({ok:true});
         }
         if (client && pathname.startsWith('/api/browser/')) return response({error:'Use the browser on this Mac.'},409);
+        if(closingBrowser && pathname.startsWith('/api/browser/'))return response({error:'Browser is closing.'},409);
+        if(pathname==='/api/browser/close' && req.method==='POST'){
+          if(browser.owner&&!runtime.takeover)return response({error:'Take control before closing a browser in use by an agent.'},409);
+          closingBrowser=true;
+          try{
+            await browser.interrupt();
+            await browser.reset();
+            if(runtime.takeover)await runtime.setTakeover(false);
+            runtime.changed();
+            return response({ok:true});
+          }finally{closingBrowser=false;}
+        }
         if (pathname === '/api/browser/frame' && req.method === 'GET') return response(await browser.frame());
         if (pathname === '/api/browser/takeover' && req.method === 'POST') {
           const { enabled } = await json(req); if (typeof enabled !== 'boolean') throw new Error('Choose browser control mode.');

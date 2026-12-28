@@ -83,7 +83,9 @@ export function createWorkflowEditor(getState,refresh,onRun) {
     if(['navigate','new_tab'].includes(name))fields+=field('Website URL','action.url',action.url || '','input','placeholder="https://example.com or a workflow input"');
     if(!action.label && ['click','fill','select','upload','press'].includes(name))fields+=field('Element reference','action.ref',action.ref ?? '','input','placeholder="Reference from a previous page read"');
     if(['fill','type','press','select'].includes(name))fields+=field(name==='press' ? 'Key':'Text / value','action.text',action.text || '');
-    if(name==='scroll')fields+=field('Scroll amount','action.delta',action.delta ?? 500,'input','type="number" min="-4000" max="4000"');
+    if(name==='scroll')fields+=action.left!==undefined
+      ?field('Page left','action.left',action.left,'input','type="number"')+field('Page top','action.top',action.top,'input','type="number"')
+      :field('Vertical scroll','action.delta',action.delta ?? 500,'input','type="number" min="-4000" max="4000"')+field('Horizontal scroll','action.deltaX',action.deltaX ?? 0,'input','type="number" min="-4000" max="4000"');
     if(name==='wait')fields+=field('Wait (milliseconds)','action.ms',action.ms ?? 1000,'input','type="number" min="0" max="10000"');
     if(name==='tab')fields+=field('Tab index','action.index',action.index ?? 0,'input','type="number" min="0"');
     if(name==='upload')fields+=field('Uploaded file ID','action.fileId',action.fileId || '');

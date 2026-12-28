@@ -24,7 +24,11 @@ export function teachingStep(action,context) {
     return {instruction:'Open '+address,action:{action:kind,url:address}};
   }
   if(kind==='back')return {instruction:'Go back',action:{action:kind}};
-  if(kind==='scroll')return {instruction:action.delta>0?'Scroll down':'Scroll up',action:{action:kind,delta:action.delta}};
+  if(kind==='scroll'){
+    const {left,top,delta,deltaX,x,y}=action;
+    if(left!==undefined)return {instruction:'Scroll to page position',action:{action:kind,left,top}};
+    return {instruction:deltaX?(deltaX>0?'Scroll right':'Scroll left'):(delta>0?'Scroll down':'Scroll up'),action:{action:kind,delta,...(deltaX?{deltaX}:{}),...(x!==undefined&&y!==undefined?{x,y}:{})}};
+  }
   if(kind==='tab')return {instruction:'Switch to tab '+(action.index+1),action:{action:kind,index:action.index}};
   if(!['click','type','select','press'].includes(kind))return manual;
   const el=context.element;
@@ -349,7 +353,15 @@ export class Browser {
           if(!(await element.selectOption(command.text)).length)throw Error('The selected option is unavailable.');
           break;
         case 'press': if (element) await element.press(command.text); else await page.keyboard.press(command.text); break;
-        case 'scroll': await page.mouse.wheel(0, command.delta); break;
+        case 'scroll':
+          if(command.left!==undefined)await page.evaluate(({left,top})=>window.scrollTo({left,top,behavior:'instant'}),{left:command.left,top:command.top});
+          else {
+            if(command.x!==undefined&&command.y!==undefined)await page.mouse.move(command.x,command.y);
+            await page.mouse.wheel(command.deltaX||0,command.delta);
+            // Playwright wheel resolves before the browser paints the scrolled frame.
+            await page.waitForTimeout(50);
+          }
+          break;
         case 'wait': await page.waitForTimeout(command.ms); break;
         case 'upload': { const file = this.findFile(command.fileId); if (!file || file.kind !== 'upload') throw new Error('Uploaded file not found.'); await element.setInputFiles(join(this.directory, 'files', file.id)); break; }
         case 'dialog': { if (!this.dialog) throw new Error('No browser dialog is open.'); const dialog = this.dialog; this.dialog = null; if (command.choice === 'accept') await dialog.accept(command.text || ''); else await dialog.dismiss(); break; }
@@ -385,12 +397,15 @@ export class Browser {
       let timer;
       try{
         // Preview is observational: never queue it behind actions or reset a session on failure.
-        const image=await Promise.race([
-          page.screenshot({type:'jpeg',quality:65,timeout:2500}),
+        const [image,scroll]=await Promise.race([
+          Promise.all([page.screenshot({type:'jpeg',quality:65,timeout:2500}),page.evaluate?.(()=>{
+            const root=document.scrollingElement;
+            return root&&{left:scrollX,top:scrollY,width:root.scrollWidth-root.clientWidth,height:root.scrollHeight-root.clientHeight};
+          }).catch(()=>null)]),
           new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Preview capture timed out.')),3000);}),
         ]);
         if(!current())return null;
-        const frame={...metadata(),image:image.toString('base64')};this.preview={page,context,owner,frame};return frame;
+        const frame={...metadata(),scroll,image:image.toString('base64')};this.preview={page,context,owner,frame};return frame;
       }catch{
         if(!current())return null;
         if(this.dialog)return dialog();
