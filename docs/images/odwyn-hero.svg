@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 208" width="1520" height="416" role="img" aria-labelledby="title">
- <title id="title">Odwyn — Teach. Delegate. Evolve.</title>
+ <title id="title">Odwyn — Your AI team, one workspace.</title>
  <defs>
   <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#a4cecb"/><stop offset=".62" stop-color="#ffebca"/><stop offset="1" stop-color="#f0ac78"/></linearGradient>
   <linearGradient id="lake" x2="0" y2="1"><stop stop-color="#ffe8c2"/><stop offset="1" stop-color="#87b5aa"/></linearGradient>
@@ -21,6 +21,6 @@
  <path fill="url(#mist)" d="M0 0h760v208H0z"/>
  <g fill="#163f40">
   <text x="38" y="110" font-family="Georgia,serif" font-size="82" font-weight="bold" letter-spacing="-4">Odwyn</text>
-  <text x="44" y="157" font-family="Arial,sans-serif" font-size="21" font-weight="bold">Teach. Delegate. Evolve.</text>
+  <text x="44" y="157" font-family="Arial,sans-serif" font-size="21" font-weight="bold">Your AI team, one workspace.</text>
  </g>
 </svg>

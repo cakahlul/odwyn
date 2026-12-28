@@ -1,58 +1,53 @@
 <h1 align="center">
-  <img src="docs/images/odwyn-hero.svg" width="100%" alt="Odwyn — Teach. Delegate. Evolve.">
+  <img src="docs/images/odwyn-hero.svg" width="100%" alt="Odwyn — Your AI team, one workspace.">
 </h1>
 
 <p align="center">
-  <strong>Show your AI team how you work. Get the next report in your Inbox.</strong><br>
-  Odwyn is a self-hosted workspace where agents browse, research and work together on your schedule.
+  <strong>Your own workspace for a team of AI agents.</strong><br>
+  Research a question, work through a decision together or delegate a recurring task. Self-host Odwyn and choose the AI behind each agent.
 </p>
 
 <p align="center">
   <a href="https://cakahlul.github.io/odwyn/"><strong>Take the illustrated tour</strong></a> ·
   <a href="#get-started">Install Odwyn</a> ·
-  <a href="docs/GETTING_STARTED.md">Try Teach Me</a> ·
+  <a href="docs/USAGE.md">Workspace guide</a> ·
   <a href="#guides">All guides</a>
 </p>
 
-## What changed while you were away?
+## What would you like to work on?
 
-Every Monday, you open the same dashboard, change the dates and work out where people dropped out of signup. Show Odwyn that check once and tell it what matters.
+| Start with | Try asking |
+| --- | --- |
+| **[An agent](docs/USAGE.md)** | “Read our onboarding notes and draft a welcome email for a new teammate.” |
+| **[A room](docs/ROOM_WORKFLOWS.md)** | “Have product, engineering and support review this launch. Bring me one recommendation and list the disagreements.” |
+| **[Browser research](docs/USAGE.md)** | “Compare these three vendors. Link to the evidence for each price and flag missing terms.” |
+| **[Teach Me](docs/GETTING_STARTED.md)** | “Watch how I check signup conversion. Next time, tell me which step lost the most people.” |
+| **[A routine](docs/WORKFLOWS.md)** | “Every Friday, turn our project board into a short update with risks and owners.” |
+| **[A report](docs/CONVERSATION_REPORTS.md)** | Turn a long conversation into a document for teammates who missed it. |
 
-> Compare last week’s signups with the week before. Where did we lose the most people? Show the numbers and flag anything you couldn’t verify.
+![Odwyn’s agents, shared browser, rooms, skills, routines and activity log](docs/images/odwyn-features.svg)
 
-**Here’s what a Monday Inbox report could look like.**
+### Build a team for each project
 
-> **Signup funnel · May 4–10**<br>
-> The biggest drop came at email verification. Of 1,000 people who started signup, 720 verified their email. That’s **72%, down from 80%** the week before.<br>
->
-> Mobile accounted for 210 of the 280 incomplete signups. The dashboard doesn’t show whether the emails arrived.
+Give each agent a role, an AI provider and access to the knowledge it needs. Save instructions as skills. Chat with one agent or invite several into a room to work on a shared result.
 
-### Teach → Delegate → Evolve
+**Ask Oddy** for help setting up your workspace. It can manage agents, rooms and workflows with your approval.
 
-1. **Teach the check.** Choose **Home → Teach Me**. Open the dashboard, set your filters and choose **Show AI this view**. Describe the result you want, then choose **Done · Suggest a routine**.
-2. **Delegate the next run.** Review the suggested metric, date range and report. Try **When I ask** first. Check the answer against your dashboard, then schedule the routine for Monday.
-3. **Improve the report.** Open **Inbox** and review the result. Give feedback like “Break down the biggest drop by device.” Approve the suggestion on Home to keep that preference.
+### Show a task in Teach Me
 
-For dashboard checks, the agent can explore the site, adjust filters and inspect fresh text or screenshots. A selected view sends the **full browser preview** to your AI when you choose Done. Leave sensitive information out and use a provider that accepts images.
+1. Open **Tools → Teach Me**. Describe the result you want, enter a website and select **Start demonstration**.
+2. Work as usual. Choose **Show AI this view** to include a full preview of an important chart or dashboard. Leave out private data.
+3. Choose **Done** and review the plan. Return to **My lessons** to try it or schedule it.
 
-[Follow the daily API health example](docs/GETTING_STARTED.md#example--daily-api-health) · [Learn about step-by-step replay](docs/WORKFLOWS.md#teach-by-doing)
+[Walk through a daily API check](docs/GETTING_STARTED.md#example--daily-api-health) · [Explore workflows and skills](docs/WORKFLOWS.md)
+
+### Catch up in Inbox
+
+Find routine reports, direct agent updates and decisions waiting for you. Ordinary replies stay in chat. Give feedback such as “Break down changes by device” and review suggested preferences on Home.
 
 <p align="center">
   <img src="guide/briefing.png" width="480" alt="Example Home briefing with a completed fare check, time saved and a suggested change awaiting approval">
 </p>
-
-## Give your team a job
-
-Choose a name, a role and an AI provider for each agent. Work one-on-one in a chat or bring several agents into a shared room.
-
-| You want to… | Try this |
-| --- | --- |
-| Get a second opinion | [Start a room](docs/ROOM_WORKFLOWS.md) and ask a product lead and a support agent to review a launch plan together. |
-| Research a decision | [Browse with an agent](docs/USAGE.md) to compare vendors, check sources and explain tradeoffs. Take over the browser to sign in. |
-| Write a weekly update | [Create a routine](docs/WORKFLOWS.md) that checks your project board and drafts progress, blockers and next steps. |
-| Share a discussion | [Turn a conversation into a report](docs/CONVERSATION_REPORTS.md) for someone who missed it. |
-
-**Need help setting up your team?** Ask Oddy, the built-in assistant, to help manage agents, rooms and workflows. Oddy asks before making changes.
 
 ## Get started
 

@@ -4,11 +4,11 @@
 
 ## Teach by doing
 
-For the guided path, use **Home → Teach Me → Done · Suggest a routine**. [See how to review a funnel or draft a weekly report](GETTING_STARTED.md). For dashboard checks, select **Show AI this view** on the relevant cards. Up to four previews stay in this tab until you send the lesson or discard it. The saved agent step contains the reviewed instructions, starting address and time range. A fresh read or screenshot is required after filter interactions. The agent can consult the last completed report for the same workflow and agent with unchanged steps. This does not verify the numbers automatically.
+For the guided path, use **Tools → Teach Me**. Enter a goal and website, choose **Start demonstration**, then **Done · Suggest a routine**. [See how to review a funnel or draft a weekly report](GETTING_STARTED.md). For dashboard checks, select **Show AI this view** on the relevant cards. Up to four previews stay in this tab until you send the lesson or discard it. The saved agent step contains the reviewed instructions, starting address and time range. A fresh read or screenshot is required after filter interactions. The agent can consult the last completed report for the same workflow and agent with unchanged steps. This does not verify the numbers automatically.
 
 For direct control over every recorded step, follow the manual path below.
 
-1. Choose **Home → Teach Me** in the web app. You can also take control in **Agent computer** and choose **Teach Me**. Everything you do on the website happens live, including submissions.
+1. In the web app, choose **Agent computer → Take control → Teach Me** for manual recording. In a guided demonstration, expand **Recording details**. Everything you do on the website happens live, including submissions.
 2. Navigate to a page or use **Search via SearXNG** with [local search](SETUP.md#local-web-search) enabled. Selecting a result records its site and position among matching results. Each run uses a fresh query. Use the address bar for a fixed destination.
 3. Click controls and type into labeled fields. Searches and typed values become named, required inputs. To check that an action worked, enter public text that should appear on the page and choose **Check**. Odwyn verifies it immediately and waits up to five seconds for it during replay.
 4. Use **Pause** for private actions that should stay out of the workflow. Use **Add handoff** when the owner should repeat an action, such as sign-in, on each run. After performing it, choose **Resume**. **Undo step** removes only the last instruction. It cannot reverse a website action.

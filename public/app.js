@@ -12,7 +12,7 @@ import {setupWorkspaceHomes} from './workspace-homes.js';
 import {setupWorkspaceSettings} from './workspace-settings.js';
 import { renderWorkflows, setupWorkflows } from './workflows-ui.js';
 import { $, esc, icon, hydrateIcons, api, isPendingRequest, toast, handleError, activeStatuses, date, workspaceUrl, workspaceId, storageKey, richText } from './ui.js';
-import { plainPreview, renderHome, renderAgentRoster, renderChat, insertMessages, patchChatNode, quoteMarkup, colorMentions, renderRuns, renderRoutines, renderFiles, renderActivity, conversationHistory } from './views.js';
+import { plainPreview, renderTeach, renderHome, renderAgentRoster, renderChat, insertMessages, patchChatNode, quoteMarkup, colorMentions, renderRuns, renderRoutines, renderFiles, renderActivity, conversationHistory } from './views.js';
 import { setupBrowser, updateBrowser, setBrowserVisible } from './browser-ui.js';
 import { setupCustomization, applyProfile, openCustomization, fillWorkspaceAppearance, readWorkspaceAppearance } from './customize.js';
 import { defaults, agentColor, choices, ownerPreferenceKeys, avatarSvg, currencies, effortLevels } from './profile.js';
@@ -637,7 +637,7 @@ document.addEventListener('keydown',event=>{
 });
 
 const scrollPositions = new Map();
-const routes=['home','chat','audit','runs','routines','files','workflows','skills','connections','knowledge'];
+const routes=['teach','home','chat','audit','runs','routines','files','workflows','skills','connections','knowledge'];
 const historyAgent=id=>/^[A-Za-z0-9_-]{1,128}$/.test(id||'')?id:null;
 function restoreLocation(){
   const [next,id]=location.hash.slice(1).split('/');
@@ -778,7 +778,7 @@ function render() {
   $('#chat-state').textContent=pending?'Needs your input':currentJobs.some(job=>job.status==='running')?'Working':currentJobs.some(job=>job.status==='queued')?'Queued':currentJobs[0]?.status==='interrupted'?'Interrupted':'';
   $('#main').classList.toggle('chat-start', view === 'chat' && !conversation);
   $('#agent-workspace').classList.toggle('chat-start', view === 'chat' && !conversation);
-  $('#page-title').textContent = view === 'chat' ? conversation?.title || 'New conversation' : { home:'Home', audit:'Audit log', runs:'Task runs', routines:'Routines', files:'Files & results', workflows:'Workflows', skills:'Skills', connections:'Connections', knowledge:'Knowledge' }[view];
+  $('#page-title').textContent = view === 'chat' ? conversation?.title || 'New conversation' : { home:'Home', teach:'Teach Me', audit:'Audit log', runs:'Task runs', routines:'Routines', files:'Files & results', workflows:'Workflows', skills:'Skills', connections:'Connections', knowledge:'Knowledge' }[view];
   $('#agent-name').textContent = view === 'home' ? 'Odwyn' : state.customization?.name || defaults.name;
   if($('[data-chat-portrait]').dataset.agentPortrait!==(agentId||''))$('[data-chat-portrait]').dataset.agentPortrait=agentId||'';
   $('#page-title').disabled = view !== 'chat' || !conversation;
@@ -791,7 +791,7 @@ function render() {
   $('#agents-open').classList.toggle('active',destination==='agents');
   $('#settings-open').classList.toggle('active',destination==='settings');
   if(destination)document.querySelectorAll('[data-view]').forEach(button=>button.classList.remove('active'));
-  $('#tools-open').classList.toggle('active',destination==='tools'||!destination&&['audit','routines','workflows','skills','connections','knowledge','files','runs'].includes(view));
+  $('#tools-open').classList.toggle('active',destination==='tools'||!destination&&['teach','audit','routines','workflows','skills','connections','knowledge','files','runs'].includes(view));
   for(const button of dockItems){
     if(button.classList.contains('active'))button.setAttribute('aria-current','page');
     else button.removeAttribute('aria-current');
@@ -811,7 +811,7 @@ function render() {
     updateBrowser(state); return;
   }
   $('#composer-area').hidden = view !== 'chat';
-  const nextSignature = view==='audit'?'audit':JSON.stringify({ view, conversationId, filter, customization:state.customization, owner:state.owner, mentions:[state.agents.map(a=>[a.id,a.customization]),state.skills,state.workflows.map(w=>w.command)], data: view === 'connections' ? state.connections : view === 'knowledge' ? state.knowledge : view === 'home' ? [workspace.briefing,workspace.schedules,workspace.conversations,workspace.jobs,workspace.agents.map(agent=>[agent.id,!!agent.runtime?.account]),$('#prompt').value,attachments] : view === 'chat' ? [conversation || state.conversations, state.jobs.filter(j => !conversation || j.conversationId === conversationId), !!state.runtime.account] : view === 'runs' ? state.jobs : view === 'routines' ? [state.schedules,state.jobs] : ['workflows','skills'].includes(view) ? [state.workflows,state.skills,state.workflowRuns,state.jobs] : state.files });
+  const nextSignature = view==='audit'?'audit':JSON.stringify({ view, conversationId, filter, customization:state.customization, owner:state.owner, mentions:[state.agents.map(a=>[a.id,a.customization]),state.skills,state.workflows.map(w=>w.command)], data: view==='teach' ? [state.workflows,state.runtime.takeover] : view === 'connections' ? state.connections : view === 'knowledge' ? state.knowledge : view === 'home' ? [workspace.briefing,workspace.schedules,workspace.conversations,workspace.jobs,workspace.agents.map(agent=>[agent.id,!!agent.runtime?.account]),$('#prompt').value,attachments] : view === 'chat' ? [conversation || state.conversations, state.jobs.filter(j => !conversation || j.conversationId === conversationId), !!state.runtime.account] : view === 'runs' ? state.jobs : view === 'routines' ? [state.schedules,state.jobs] : ['workflows','skills'].includes(view) ? [state.workflows,state.skills,state.workflowRuns,state.jobs] : state.files });
   if (signature !== nextSignature) {
     const nearBottom = $('#view').scrollHeight - $('#view').scrollTop - $('#view').clientHeight < 100;
     const previousScroll = $('#view').scrollTop, anchor=chatScrollAnchor();
@@ -821,12 +821,14 @@ function render() {
     const homeFocus = view === 'home' && $('#view').contains(document.activeElement) ? document.activeElement.closest('[data-conversation],[data-agent]') : null;
     const disclosures=[...$('#view').querySelectorAll('[data-room-disclosure]')].map(node=>({key:node.dataset.roomDisclosure,open:node.open,focused:node.querySelector('summary')===document.activeElement}));
     const previousThread = $('#view .conversation');
-    const markup = view === 'connections' ? renderConnections(state) : view === 'knowledge' ? renderKnowledge(state) : view === 'audit' ? renderAudit() : view === 'home' ? renderHome(workspace,{agentId,conversationId,hasDraft:!!$('#prompt').value.trim() || attachments.length > 0}) : view === 'chat' ? renderChat(state, conversationId) : view === 'runs' ? renderRuns(state,filter) : view === 'routines' ? renderRoutines(state,filter) : ['workflows','skills'].includes(view) ? renderWorkflows(state,view) : renderFiles(state);
+    const markup = view === 'connections' ? renderConnections(state) : view === 'knowledge' ? renderKnowledge(state) : view === 'audit' ? renderAudit() : view === 'home' ? renderHome(workspace,{agentId,conversationId,hasDraft:!!$('#prompt').value.trim() || attachments.length > 0}) : view === 'chat' ? renderChat(state, conversationId) : view === 'runs' ? renderRuns(state,filter) : view === 'routines' ? renderRoutines(state,filter) : view==='teach' ? renderTeach(state) : ['workflows','skills'].includes(view) ? renderWorkflows(state,view) : renderFiles(state);
+    const teachingForm=view==='teach'&&$('#teach-form');
     if(view==='chat' && previousThread?.dataset.conversationId===conversationId){
       const template=document.createElement('template');template.innerHTML=markup;
       patchChatNode(previousThread,template.content.firstElementChild);
     }else $('#view').innerHTML=markup;
     for(const saved of disclosures){const node=$('#view').querySelector(`[data-room-disclosure="${CSS.escape(saved.key)}"]`);if(node)node.open=saved.open;}
+    if(teachingForm&&$('#teach-form'))$('#teach-form').replaceWith(teachingForm);
     if (libraryFocus) { const input=$('#view').querySelector(`[data-library-search="${libraryFocus.key}"]`); input?.focus({preventScroll:true}); if(input && libraryFocus.start!==null)input.setSelectionRange(libraryFocus.start,libraryFocus.end); }
     if (homeFocus) { const key = homeFocus.dataset.conversation ? 'conversation' : 'agent'; $('#view').querySelector(`[data-${key}="${CSS.escape(homeFocus.dataset[key])}"]`)?.focus({preventScroll:true}); }
     if (view === 'chat') {

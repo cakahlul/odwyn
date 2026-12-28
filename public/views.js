@@ -68,7 +68,7 @@ function renderBriefing(state,latest){
     ${b.remaining?`<p>Showing the oldest ${b.results.length} results. Mark these as read to see ${b.remaining} newer results.</p>`:''}
     ${b.results.map(r=>`<article class="team-row"><button class="team-link" data-brief-chat="${esc(r.conversationId)}"><strong>${name(r.agentId)} · ${esc(r.title)}</strong><small>${esc(date(r.endedAt))} · ${r.status==='completed'?'View result':'Needs review'}</small><span>${esc(plainPreview(r.preview||''))}</span></button>
       ${r.status==='completed'?`<button class="text-button" data-feedback="${esc(r.id)}">Feedback</button>`:''}</article>`).join('')}
-    <div class="team-actions">${/^OdwynDesktop\//.test(navigator.userAgent)?'':'<button class="secondary-button" data-start-teaching>Teach Me</button>'}
+    <div class="team-actions">${/^OdwynDesktop\//.test(navigator.userAgent)?'':'<button class="secondary-button" data-start-teaching data-view="teach">Teach Me</button>'}
       <button class="secondary-button" data-schedule-open>Assign a routine</button></div>
     ${pending.length?`<h3>Suggested changes</h3><p>Approve only what you want your agents to remember.</p>${pending.map(lesson).join('')}`:''}
     <details data-room-disclosure="team-growth"><summary>Responsibilities &amp; experience</summary>
@@ -333,4 +333,19 @@ export function renderActivity(state, conversationId) {
   const jobs = state.jobs.filter(job => job.conversationId === conversationId);
   $('#activity-count').textContent = jobs.reduce((sum, job) => sum + job.events.length, 0) || '';
   $('#activity-list').innerHTML = jobs.length ? jobs.map(job => `<div class="activity-job"><div class="activity-job-heading">${badge(job.status)}<small>${esc(new Intl.DateTimeFormat(undefined, { month:'short', day:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit' }).format(new Date(job.createdAt)))}</small></div>${job.events.map((event,index) => `<div class="activity-item"><span class="activity-marker">${index === job.events.length - 1 && job.status === 'running' ? '<i></i>' : icon('check')}</span><div><strong>${esc(event.label)}</strong>${event.detail ? `<p>${esc(event.detail)}</p>` : ''}<time>${esc(new Intl.DateTimeFormat(undefined, { hour:'numeric', minute:'2-digit', second:'2-digit' }).format(new Date(event.at)))}</time></div></div>`).join('')}</div>`).join('') : `<div class="activity-empty">${icon('activity')}<h2>No activity yet</h2><p>Browser actions and task progress appear here.</p></div>`;
+}
+
+export function renderTeach(state){
+  const lessons=state.workflows.filter(w=>w.taught);
+  return `<section class="collection tool-workspace teach-page">
+    <div class="collection-heading"><h1>Teach Me</h1><p>Show a task once. Decide what your agent should do next time.</p></div>
+    <form id="teach-form">
+      <h2>New lesson</h2>
+      <label>What should I do?<textarea id="lesson-goal" rows="3" maxlength="300" placeholder="Check yesterday’s API success rate and explain any drop."></textarea></label>
+      <label>Where do we start?<input type="text" inputmode="url" autocomplete="off" required id="lesson-site" placeholder="dashboard.example.com"></label>
+      <p>Show the task on the real website. Pause before signing in. You’ll review the plan before anything runs again.</p>
+      <p role="alert"></p><button class="primary-button">Start demonstration</button>
+    </form>
+    <section class="my-lessons"><h2>My lessons</h2>${lessons.map(w=>`<article class="workflow-row"><div><h3>${esc(w.name)}</h3><p>${esc(w.description)}</p></div><div class="workflow-actions"><button class="secondary-button" data-workflow-run="${esc(w.id)}">Try it</button><button class="text-button" data-lesson-schedule="${esc(w.id)}">Schedule</button></div></article>`).join('')||'<p>Your saved lessons will appear here. Try one before putting it on a schedule.</p>'}</section>
+  </section>`;
 }

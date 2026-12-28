@@ -18,12 +18,15 @@ export function setBrowserVisible(visible, {activity = false} = {}) {
 }
 
 function openTakeover(){
-  const modal=$('#browser-takeover-dialog');
-  $('#browser-takeover-host').append($('#browser-content'));
+  const modal=$(guided?'#teach-demo':'#browser-takeover-dialog');
+  $('#demo-address').hidden=$('#demo-zoom').hidden=!guided;
+  $('#demo-keys').open=!guided;
+  $('#demo-keys summary').hidden=!guided;
+  $(guided?'#demo-host':'#browser-takeover-host').append($('#browser-content'));
   $('#browser-content').hidden=false;
   document.body.classList.add('browser-closed');$('#browser-panel').inert=true;
   $('#browser-toggle').setAttribute('aria-expanded','true');
-  $('#browser-toggle').setAttribute('aria-controls','browser-takeover-dialog');
+  $('#browser-toggle').setAttribute('aria-controls',modal.id);
   if(!modal.open)modal.showModal();
   void refreshFrame();
 }
@@ -47,13 +50,13 @@ function updateConversationFrame() {
 }
 
 export async function refreshFrame() {
-  if (desktop || frameBusy || document.hidden || (document.body.classList.contains('browser-closed') && !$('#conversation-browser')?.open && !$('#browser-takeover-dialog').open)) return;
+  if (desktop || frameBusy || document.hidden || (document.body.classList.contains('browser-closed') && !$('#conversation-browser')?.open && !$('#browser-takeover-dialog').open && !$('#teach-demo').open)) return;
   frameBusy = true;
   try {
     const response = await fetch(workspaceUrl('/api/browser/frame'), { signal: AbortSignal.timeout(50_000) });
     if (!response.ok) throw new Error('Browser preview unavailable');
     frame = await response.json();
-    $('#browser-preview-status').textContent=frame?.error || [frame?.engine,frame?.httpStatus?'HTTP '+frame.httpStatus:'',frame?.issue].filter(Boolean).join(' · ');
+    $('#browser-preview-status').textContent=frame?.error || (guided?frame?.issue||'':[frame?.engine,frame?.httpStatus?'HTTP '+frame.httpStatus:'',frame?.issue].filter(Boolean).join(' · '));
     updateConversationFrame();
     if (!frame) {
       if ($('#browser-image') || $('.browser-dialog')) $('#browser-viewport').innerHTML = emptyMarkup;
@@ -122,7 +125,12 @@ export function updateBrowser(state) {
   if(controlled&&!takeoverActive){
     try{
       const draft=JSON.parse(sessionStorage.getItem(lessonKey));
-      if(!lesson && Array.isArray(draft)){paused=true;setLesson(draft);}
+      if(!lesson && draft?.guided && Array.isArray(draft.steps)){
+        guided=true;paused=true;
+        $('#demo-goal').textContent='Paused after reload. Add your goal again under Recording details, then resume.';
+        $('#teach-options').open=true;
+        setLesson(draft.steps);
+      }else if(!lesson && Array.isArray(draft)){paused=true;setLesson(draft);}
     }catch{ /* A missing draft starts a clean session. */ }
     const location=state.browserLocation;
     if(location || !locationLoaded){
@@ -139,13 +147,19 @@ export function updateBrowser(state) {
   $('#panel-footer-text').textContent = controlled ? 'Finish your step, then hand the browser back.' : 'Agent actions appear in Activity.';
   if(controlled&&!takeoverActive)openTakeover();
   else if(!controlled&&takeoverActive){
+    const wasGuided=guided;
+    $('#teach-demo').close();
+    $('#demo-address').hidden=$('#demo-zoom').hidden=true;
+    $('#teach-demo').classList.remove('change-address','zoomed');
+    $('#demo-zoom').textContent='Zoom in';
+    guided=false;
     setLesson(null);
     $('#browser-select').hidden=true;
     $('#browser-select select').replaceChildren();
     $('#browser-select').onsubmit=null;
     $('#browser-takeover-dialog').close();contentHome.after($('#browser-content'));
     $('#browser-content').hidden = $('#browser-tab').getAttribute('aria-selected') !== 'true';
-    $('#browser-toggle').setAttribute('aria-controls','browser-panel');setBrowserVisible(true);
+    $('#browser-toggle').setAttribute('aria-controls','browser-panel');setBrowserVisible(!wasGuided);
   }
   takeoverActive=controlled;
 }
@@ -154,7 +168,7 @@ async function control(enabled = !getState()?.runtime.takeover) {
   try { await api('/api/browser/takeover', { enabled }); await refreshFrame(); }
   catch (error) { handleError(error); }
 }
-let lesson, paused=false;
+let lesson, paused=false, guided=false;
 const lessonKey=storageKey('odwyn-teaching');
 let views=[];
 function setLesson(steps){
@@ -164,7 +178,7 @@ function setLesson(steps){
   lesson=steps;
   if(!steps)paused=false;
   try{
-    if(steps)sessionStorage.setItem(lessonKey,JSON.stringify(steps));
+    if(steps)sessionStorage.setItem(lessonKey,JSON.stringify(guided?{guided,steps}:steps));
     else sessionStorage.removeItem(lessonKey);
   }catch{ /* Storage can be disabled in private windows. */ }
   $('#teach-pause').textContent=paused?'Resume':'Pause';
@@ -174,10 +188,11 @@ function setLesson(steps){
   $('#teach-search').reset();
   $('#teach-results').replaceChildren();
   $('#teach-start').hidden=!!steps;
+  if(!steps || !guided)$('#teach-options').open=true;
   $('#teach-session').hidden=!steps;
   $('#teach-list').replaceChildren();
   if(!steps)return;
-  $('#teach-count').textContent=(paused?'Paused':'Recording')+' · '+steps.length+' steps';
+  $('#teach-count').textContent=(paused?'Paused':'Recording')+' · '+steps.length+(steps.length===1?' step':' steps');
   $('#teach-done').disabled=$('#teach-finish').disabled=!steps.length;
   for(const step of steps){
     const item=document.createElement('li');
@@ -210,6 +225,7 @@ async function action(input,recorded) {
       event.preventDefault();
       if(select)void action({action:'select',ref:select.ref,text:picker.querySelector('select').value});
     };
+    if(input.action==='navigate')$('#teach-demo').classList.remove('change-address');
     await refreshFrame();
     if(step && steps===lesson){
       const entry=recorded||step;
@@ -289,15 +305,50 @@ export function setupBrowser(stateGetter) {
     await action({action:'read',checkText:text},{instruction:'Check for '+text,action:{action:'read',expectedText:text,expectedOrigin:new URL(frame.url).origin}});
     field.value='';
   };
-  document.addEventListener('click',async event=>{
-    if(!event.target.closest('[data-start-teaching]'))return;
-    if(getState()?.runtime.takeover)openTakeover();
-    else {
-      try{await api('/api/browser/takeover',{enabled:true});}
-      catch(error){handleError(error);return;}
+  document.addEventListener('submit',async event=>{
+    const form=event.target;
+    if(form.id!=='teach-form')return;
+    event.preventDefault();
+    const error=form.querySelector('[role=alert]'),button=form.querySelector('button');
+    if(button.disabled)return;
+    if(desktop){error.textContent='Open Teach Me in the web app to demonstrate a task.';return;}
+    if(getState().runtime.takeover){
+      if(guided)return openTakeover();
+      error.textContent='Finish your current browser session before starting a lesson.';
+      return;
     }
-    if(!lesson)$('#teach-start').click();
+    const address=form.querySelector('#lesson-site').value.trim();
+    const goal=form.querySelector('#lesson-goal').value.trim();
+    button.disabled=true;
+    error.textContent='';
+    try{
+      const url=new URL(address.includes('://')?address:'https://'+address);
+      if(!/^https?:$/.test(url.protocol)||url.username||url.password)throw Error('Enter a website address without login details.');
+      guided=true;
+      $('#demo-goal').textContent=goal||'Use the website as usual. Choose Done when you finish.';
+      $('#teach-goal').value=goal;
+      $('#teach-options').open=false;
+      $('#navigate-url').value=url.origin+url.pathname;
+      setLesson([]);
+      await api('/api/browser/takeover',{enabled:true});
+      if(!$('#teach-demo').open)openTakeover();
+      await action({action:'navigate',url:url.href});
+    }catch(problem){
+      if(guided){guided=false;setLesson(null);}
+      error.textContent=problem.message;
+    }finally{button.disabled=false;}
   });
+  $('#demo-address').onclick=()=>{
+    if($('#teach-demo').classList.toggle('change-address'))$('#navigate-url').select();
+  };
+  $('#demo-zoom').onclick=()=>{
+    $('#demo-zoom').textContent=$('#teach-demo').classList.toggle('zoomed')?'Fit page':'Zoom in';
+  };
+  $('#demo-stop').onclick=async()=>{
+    if($('#teach-session').ariaBusy==='true'||(lesson?.length&&!confirm('Discard this lesson? Website actions will remain.')))return;
+    await control(false);
+  };
+  $('#teach-demo').oncancel=event=>{event.preventDefault();$('#demo-stop').click();};
   $('#teach-view').onclick=()=>{
     if(paused||!frame?.image||frame.error||frame.dialog||!/^https?:/.test(frame.url))return handleError(Error('Wait for a website preview.'));
     if(views.length>=4)return handleError(Error('Choose up to four views.'));
@@ -309,6 +360,7 @@ export function setupBrowser(stateGetter) {
   $('#teach-clear').onclick=()=>{views=[];$('#teach-clear').hidden=true;};
   $('#teach-start').onclick=()=>{
     $('#teach-goal').value='';
+    $('#teach-options').open=true;
     const url=frame?.url && /^https?:/.test(frame.url) ? new URL(frame.url) : null;
     setLesson(url?[{instruction:'Open '+url.origin+url.pathname.replace(/[{}]/g,encodeURIComponent),action:{action:'navigate',url:url.origin+url.pathname.replace(/[{}]/g,encodeURIComponent)}}]:[]);
   };
@@ -316,7 +368,7 @@ export function setupBrowser(stateGetter) {
     if(!lesson.length || confirm('Discard the recording? Website actions will remain.'))setLesson(null);
   };
   $('#teach-done').onclick=$('#teach-finish').onclick=async event=>{
-    const steps=lesson,samples=views;
+    const steps=lesson,samples=views,fromTool=guided;
     if(!steps?.length)return;
     const smart=event.currentTarget.id==='teach-done',goal=$('#teach-goal').value.trim();
     const origin=/^https?:/.test(frame?.url)?new URL(frame.url).origin:null;
@@ -325,7 +377,7 @@ export function setupBrowser(stateGetter) {
       await api('/api/browser/takeover',{enabled:false});
       setLesson(null);
       $('#teach-goal').value='';
-      document.dispatchEvent(new CustomEvent('odwyn-teach',{detail:{steps,smart,goal,origin,views:samples}}));
+      document.dispatchEvent(new CustomEvent('odwyn-teach',{detail:{steps,smart,goal,origin,views:samples,fromTool}}));
     }catch(error){handleError(error);}
     finally{$('#teach-session').inert=false;}
   };
@@ -366,7 +418,7 @@ export function setupBrowser(stateGetter) {
   };
   new MutationObserver(showMacControl).observe(root,{attributeFilter:['data-odwyn-computer']});
   showMacControl();
-  if (desktop) { $('#browser-tab').hidden = true; $('#mac-control-tab').click(); }
+  if (desktop) { $('[data-view="teach"]').hidden=true; $('#browser-tab').hidden = true; $('#mac-control-tab').click(); }
   $('#browser-navigate').onsubmit = event => { event.preventDefault(); void action({ action:'navigate', url:$('#navigate-url').value }); };
   $('#browser-type').onsubmit = event => { event.preventDefault(); const text = $('#browser-text').value; $('#browser-text').value = ''; void action({ action:'type', text }); };
   $('#browser-back').onclick = () => action({ action:'back' });

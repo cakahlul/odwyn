@@ -4,6 +4,8 @@
 
 Use the workspace picker to create or switch workspaces. Each keeps its agents, conversations, files, browser sessions and settings. Settings → Workspaces lets you rename or delete a workspace after stopping its tasks. The first workspace cannot be deleted.
 
+Choose **Tools → Teach Me** to start a demonstration or revisit **My lessons**. Enter the result you want and a website. You can open this page without starting the browser. [Try a guided example](GETTING_STARTED.md).
+
 Customize agents with their name, focus, appearance, AI provider, skills and knowledge. Tools → Knowledge lets you create or import text/Markdown documents, search the library and browse pages; select them under Customize agent → Knowledge. Updated versions load on future tasks.
 
 Send a goal with its constraints and optional attachments. Search past conversations, resume unfinished work, or minimize agents into floating bubbles. The ? button explains the current screen; automatic tutorials can be hidden or reset in Settings.

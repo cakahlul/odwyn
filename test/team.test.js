@@ -129,8 +129,11 @@ test('Home shows results, collects a suggestion, approves and forgets it, and st
     expect(s.conversations.find(c=>c.id==='fares').messages[0].text).toContain('9:15');
     await page.click('#inbox form button');
     await page.click('[data-start-teaching]');
-    await page.waitForSelector('#teach-session');
-    expect(await page.textContent('#teach-count')).toContain('Recording');
+    await page.waitForSelector('#teach-form');
+    expect(await page.isVisible('#browser-takeover-dialog')).toBe(false);
+    expect(app.runtime.takeover).toBe(false);
+    await page.setViewportSize({width:375,height:780});
+    expect(await page.locator('.teach-page').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     expect(errors).toEqual([]);
   }finally{await browser.close();await app.close();server.stop(true);rmSync(directory,{recursive:true,force:true});}
 },45000);

@@ -64,7 +64,7 @@ export function workspaceView(store,runtime,logins,globalId,{conversationId=null
   workspaces:state.workspaces,workspaceSharing:state.workspaceSharing,
   files:state.files.filter((file,index)=>index<50||view==='files'||fileIds.has(file.id)),
   schedules:state.schedules,
-  workflows:state.workflows.map(row=>({...summaryFields(row,['id','name','command','description','inputs','start','maxSteps']),steps:row.steps.map(step=>summaryFields(step,['id','name','type','agentId']))})),
+  workflows:state.workflows.map(row=>({...summaryFields(row,['id','name','command','description','inputs','start','maxSteps','taught']),steps:row.steps.map(step=>summaryFields(step,['id','name','type','agentId'])),...(row.steps.some(s=>s.monitor)?{taught:true}:{})})),
   workflowRuns:state.workflowRuns.filter((row,index)=>view==='workflows'||index<50||row.roomIds?.includes(conversationId)).map(row=>summaryFields(row,['id','workflow','agentId','status','currentStep','createdAt','endedAt','error','roomIds','conversationId','visits','autoAdvanceBlocked'])).map(row=>({...row,workflow:row.roomIds?.includes(conversationId)?row.workflow:row.workflow?{...summaryFields(row.workflow,['id','name','command']),steps:row.workflow.steps?.map(step=>summaryFields(step,['id','name','type','next']))}:undefined})),
   skills:state.skills.map(row=>summaryFields(row,['id','name','command','description'])),
   knowledge:state.knowledge.map(row=>({...summaryFields(row,['id','name','summary','version']),characters:row.content?.length||0})),

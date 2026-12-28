@@ -2,6 +2,7 @@ import {$,storageKey,api} from './ui.js';
 
 // Tutorials explain live controls; they never submit forms or change permissions.
 const guides = {
+ teach: ['Teach Me', [['#lesson-goal','Describe the result','Try “Compare yesterday’s sales with the day before.”'],['#lesson-site','Open a website','Enter its address. Show your usual task, then review what your agent learned.']]],
  home: ['Home', [['#view h1','Your starting point','Resume a conversation here, or start a new one.'],['#team-briefing','While you were away','See finished routines, time saved and decisions waiting for you. Open a result to check the work.'],['[data-start-teaching]','Teach Me','Show a browser task once. The steps happen live, so start with a harmless search.'],['#team-briefing [data-schedule-open]','Give it a regular job','Choose someone to handle the task and set a time. Use Give feedback on a reply to suggest a preference. Approve it here before it takes effect.'],['#workspace-navigation','Explore Odwyn','Use the navigation to open conversations, tools, agents and settings.']]],
  chat: ['Conversations', [['#view','Your conversation','Messages, results and approval requests appear here.'],['#prompt','Give your agent a task','Describe your goal and include any constraints. Sending a message starts real work.'],['#interaction-mode','Choose how to work','Review the interaction mode before sending. ']]],
  runs: ['Activity', [['#view','Follow your tasks','Review task status and open a run to inspect its result.']]],

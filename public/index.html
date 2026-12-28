@@ -101,7 +101,7 @@
       <header class="browser-heading"><span class="browser-heading-icon" data-icon="globe"></span><strong>Agent computer</strong><button class="icon-button" id="browser-close" title="Hide browser panel" aria-label="Close browser panel"><span data-icon="close"></span></button></header>
       <div class="panel-tabs" role="tablist" aria-label="Agent computer"><button class="selected" id="browser-tab" role="tab" aria-selected="true" aria-controls="browser-content">Browser</button><button id="mac-control-tab" role="tab" aria-selected="false" aria-controls="mac-control-content" tabindex="-1" hidden>This Mac</button><button id="activity-tab" role="tab" aria-selected="false" aria-controls="activity-content" tabindex="-1">Activity<span id="activity-count"></span></button></div>
       <div id="browser-content" role="tabpanel" aria-labelledby="browser-tab">
-        <div class="browser-address"><span data-icon="lock"></span><span id="browser-url">No page open</span><button class="icon-button" id="browser-refresh" aria-label="Refresh browser preview"><span data-icon="refresh"></span></button></div>
+        <div class="browser-address"><span data-icon="lock"></span><span id="browser-url">No page open</span><button id="demo-address" class="text-button" hidden>Change</button><button id="demo-zoom" class="text-button" hidden>Zoom in</button><button class="icon-button" id="browser-refresh" aria-label="Refresh browser preview"><span data-icon="refresh"></span></button></div>
         <div class="browser-viewport" id="browser-viewport"><div class="browser-empty"><div class="empty-browser-art"><span></span><i></i><i></i><i></i><div class="empty-cursor">↖</div></div><h2>No browser open</h2><p>Open a browser to navigate websites<br>or sign in to your accounts.</p><button id="open-browser" class="secondary-button">Open browser<span data-icon="arrow-up-right"></span></button></div></div>
         <div class="browser-control-row"><span class="control-state" id="control-state">Browser closed</span><button id="takeover-button" class="text-button">Take control<span data-icon="cursor"></span></button></div>
         <form id="browser-navigate" class="takeover-form" hidden><input id="navigate-url" aria-label="Website address" placeholder="https://example.com" type="url"><button class="icon-button" aria-label="Navigate"><span data-icon="arrow-up-right"></span></button></form>
@@ -110,6 +110,9 @@
           <button class="text-button" id="teach-start">Teach Me</button>
           <section id="teach-session" hidden aria-label="Teach by doing">
             <strong role="status" id="teach-count"></strong>
+            <div class="teach-tools"><button class="text-button" id="teach-pause">Pause</button>
+              <button class="text-button" id="teach-undo" title="Remove the last recorded step without undoing the website action">Undo step</button></div>
+            <details id="teach-options"><summary>Recording details</summary>
             <p>Review labels and URL paths for private data. Typed values are omitted. Use takeover for secrets.</p>
             <form id="teach-search" class="takeover-form" hidden>
               <input required maxlength="400" aria-label="Public search query" placeholder="Search via SearXNG" autocomplete="off">
@@ -117,8 +120,6 @@
             </form>
             <div id="teach-results" aria-live="polite"></div>
             <div class="teach-tools">
-              <button class="text-button" id="teach-pause">Pause</button>
-              <button class="text-button" id="teach-undo" title="Remove the last recorded step without undoing the website action">Undo step</button>
               <button class="text-button" id="teach-manual">Add handoff</button>
             </div>
             <ol id="teach-list"></ol>
@@ -126,14 +127,15 @@
               <input aria-label="Expected visible text" required maxlength="160" placeholder="Expected visible text">
               <button class="text-button">Check</button>
             </form>
+            <button class="text-button" id="teach-finish">Edit steps manually</button>
             <label>What should I watch for? (optional)<input id="teach-goal" maxlength="300" placeholder="Where do people drop off?"></label>
+            </details>
             <button type="button" class="secondary-button" id="teach-view">Show AI this view</button>
             <button type="button" class="text-button" id="teach-clear" hidden>Clear views</button>
-            <p>Done sends your goal, site names, step labels and any views you select to your AI. Each view includes the full browser preview. Avoid sensitive data.</p>
+            <p>Done shares your goal, site names, step labels and selected full previews with your AI. Leave out private data.</p>
             <button class="primary-button" id="teach-done" type="button">Done · Suggest a routine</button>
-            <button class="text-button" id="teach-finish">Edit steps manually</button>
             <button class="text-button" id="teach-cancel">Discard</button>
-          </section><p>Click the preview to focus a field. Type below, then send. Keyboard controls stay inside the browser.</p><form id="browser-select" class="takeover-form" hidden><select aria-label="Website options"></select><button class="secondary-button">Choose</button></form><form id="browser-type"><input id="browser-text" type="password" aria-label="Text to type into the browser" placeholder="Type into the focused field" autocomplete="off"><button class="secondary-button">Type</button></form><div class="browser-keys"><button data-key="Tab">Tab</button><button data-key="Enter">Enter ↵</button><button data-key="Backspace">⌫</button><button data-key="Escape">Esc</button><button data-scroll="-600">Scroll ↑</button><button data-scroll="600">Scroll ↓</button></div><button id="browser-back" class="text-button">← Back</button><details class="browser-location"><summary>Browser location</summary><form id="browser-location"><div class="browser-location-coordinates"><label for="browser-latitude">Latitude<input id="browser-latitude" type="number" min="-90" max="90" step="any" placeholder="-6.2" required></label><label for="browser-longitude">Longitude<input id="browser-longitude" type="number" min="-180" max="180" step="any" placeholder="106.8" required></label></div><label class="browser-location-remember"><input id="browser-remember-location" type="checkbox"> Remember location</label><p>Remembering shares these coordinates with websites in this workspace, including future sessions. Otherwise, only the current site gets them. Reload the site if it already denied access.</p><div class="browser-location-actions"><button class="secondary-button" type="submit">Apply location</button><button id="browser-clear-location" class="text-button" type="button">Clear location</button></div><p id="browser-location-status" role="status" aria-live="polite"></p></form></details></div>
+          </section><form id="browser-select" class="takeover-form" hidden><select aria-label="Website options"></select><button class="secondary-button">Choose</button></form><details id="demo-keys"><summary>Type, scroll or go back</summary><p>Click the preview to focus a field. Type below, then send. Keyboard controls stay inside the browser.</p><form id="browser-type"><input id="browser-text" type="password" aria-label="Text to type into the browser" placeholder="Type into the focused field" autocomplete="off"><button class="secondary-button">Type</button></form><div class="browser-keys"><button data-key="Tab">Tab</button><button data-key="Enter">Enter ↵</button><button data-key="Backspace">⌫</button><button data-key="Escape">Esc</button><button data-scroll="-600">Scroll ↑</button><button data-scroll="600">Scroll ↓</button></div><button id="browser-back" class="text-button">← Back</button><details class="browser-location"><summary>Browser location</summary><form id="browser-location"><div class="browser-location-coordinates"><label for="browser-latitude">Latitude<input id="browser-latitude" type="number" min="-90" max="90" step="any" placeholder="-6.2" required></label><label for="browser-longitude">Longitude<input id="browser-longitude" type="number" min="-180" max="180" step="any" placeholder="106.8" required></label></div><label class="browser-location-remember"><input id="browser-remember-location" type="checkbox"> Remember location</label><p>Remembering shares these coordinates with websites in this workspace, including future sessions. Otherwise, only the current site gets them. Reload the site if it already denied access.</p><div class="browser-location-actions"><button class="secondary-button" type="submit">Apply location</button><button id="browser-clear-location" class="text-button" type="button">Clear location</button></div><p id="browser-location-status" role="status" aria-live="polite"></p></form></details></details></div>
         <div class="panel-note"><span data-icon="shield"></span><p>Your browser session stays on your server. You can step in for sign-ins and confirmations.</p></div>
       </div>
       <div id="mac-control-content" role="tabpanel" aria-labelledby="mac-control-tab" tabindex="0" hidden>
@@ -148,6 +150,10 @@
       <footer class="panel-footer"><span id="panel-footer-text">Agent actions appear in Activity.</span></footer>
     </aside>
   </div>
+  <dialog id="teach-demo" class="modal" aria-labelledby="demo-title">
+    <header class="modal-top"><div><h2 id="demo-title">Teach Me</h2><p id="demo-goal"></p></div><button class="text-button" id="demo-stop">Exit</button></header>
+    <div id="demo-host"></div>
+  </dialog>
   <dialog id="browser-takeover-dialog" class="modal browser-takeover-dialog" aria-labelledby="browser-takeover-title" aria-describedby="browser-takeover-hint">
     <header class="modal-top"><div><h2 id="browser-takeover-title">Browser takeover</h2><p id="browser-takeover-hint">You’re in control. Hand back when finished. Minimizing keeps the agent paused.</p></div><button type="button" id="browser-takeover-minimize" class="icon-button" aria-label="Minimize browser takeover"><span data-icon="minimize"></span></button></header>
     <div id="browser-takeover-host"></div>
@@ -272,6 +278,7 @@
   <dialog id="tools-dialog" class="modal tools-panel" aria-labelledby="tools-title">
     <form method="dialog" class="modal-top"><div><span class="eyebrow">BEYOND THE CONVERSATION</span><h2 id="tools-title">Tools</h2></div><button class="icon-button" aria-label="Close tools"><span data-icon="close"></span></button></form>
     <nav class="navigation tool-grid" aria-label="Workspace tools">
+      <button data-view="teach" class="tool-card"><span data-icon="cursor"></span><strong>Teach Me</strong><small>Show a task and decide what to repeat.</small><span data-icon="arrow-up-right"></span></button>
       <button data-view="routines" class="tool-card"><span data-icon="clock"></span><strong>Routines</strong><small>Let tasks run on your schedule.</small><span data-icon="arrow-up-right"></span></button>
       <button data-view="workflows" class="tool-card"><span data-icon="workflow"></span><strong>Workflows</strong><small>Give your agents repeatable ways to work.</small><span data-icon="arrow-up-right"></span></button>
       <button data-view="skills" class="tool-card"><span data-icon="sparkles"></span><strong>Skills</strong><small>Save instructions and reuse them with your agents.</small><span data-icon="arrow-up-right"></span></button>
