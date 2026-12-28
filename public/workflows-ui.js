@@ -128,10 +128,10 @@ export function setupWorkflows(getState,getAgent,onRun,refresh,redraw) {
       ${monitor?`<p>Each run starts at ${esc(start)}. Your agent can browse this site, change filters and inspect text and screenshots with your AI.</p>
       <label>What should I find?<textarea name="target" required maxlength="500" rows="3">${esc(plan.target)}</textarea></label>
       <label>Time range (workspace time)<select name="period">${Object.entries(periods).map(([value,label])=>`<option value="${value}">${label}</option>`).join('')}</select></label>
-      <label>What should I check and report?<textarea name="analysis" required maxlength="800" rows="4">${esc(plan.analysis||plan.report||goal)}</textarea></label>`:`
+      <label>What should I check and report?<textarea name="analysis" required maxlength="2000" rows="4">${esc(plan.analysis||plan.report||goal)}</textarea></label>`:`
       <details><summary>Repeat ${fixed.length} recorded steps</summary><ol>${fixed.map(name=>'<li>'+esc(name)+'</li>').join('')}</ol></details>
       ${rows.some(Boolean)?`<ul>${rows.join('')}</ul><small>Dates update each run (YYYY-MM-DD). Saved values are visible in Workflows. Leave out passwords.</small>`:''}
-      ${origin?`<label>What should the report cover? (optional)<textarea maxlength="400" name="report" rows="3">${esc(plan?.report||goal)}</textarea></label>
+      ${origin?`<label>What should the report cover? (optional)<textarea maxlength="2000" name="report" rows="3">${esc(plan?.report||goal)}</textarea></label>
       <small>For a report, your AI reads the final page’s visible text on ${esc(origin)} during replay. The draft stays in Odwyn.</small>`:''}
       `}
       <label>When?<select name="repeat"><option value="manual">When I ask</option><option value="daily">Every day</option><option value="weekly">Every week</option></select></label>
@@ -159,7 +159,7 @@ export function setupWorkflows(getState,getAgent,onRun,refresh,redraw) {
         result.name=fields.title.value.trim();
         result.command=editor.uniqueCommand(result.name,null);
         result.inputs=[];
-        result.description=goal.slice(0,300);
+        result.description=goal;
         if(monitor){
           const prompt=[fields.target.value.trim(),fields.analysis.value.trim()].join('\n');
           if(/[{}]/.test(prompt)||!fields.target.value.trim()||!fields.analysis.value.trim())throw Error('Describe the target and report without braces.');

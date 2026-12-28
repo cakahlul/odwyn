@@ -341,7 +341,7 @@ export function renderTeach(state){
     <div class="collection-heading"><h1>Teach Me</h1><p>Show a task once. Decide what your agent should do next time.</p></div>
     <form id="teach-form">
       <h2>New lesson</h2>
-      <label>What should I do?<textarea id="lesson-goal" rows="3" maxlength="300" placeholder="Check yesterday’s API success rate and explain any drop."></textarea></label>
+      <label>What should I do?<textarea id="lesson-goal" rows="5" maxlength="2000" placeholder="Check yesterday’s API success rate and explain any drop."></textarea></label>
       <label>Where do we start?<input type="text" inputmode="url" autocomplete="off" required id="lesson-site" placeholder="dashboard.example.com"></label>
       <p>Show the task on the real website. Pause before signing in. You’ll review the plan before anything runs again.</p>
       <p role="alert"></p><button class="primary-button">Start demonstration</button>

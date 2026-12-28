@@ -2503,7 +2503,7 @@ input[type=color]::-moz-color-swatch { border:0; border-radius:6px; }
 #teach-demo {width:min(1350px,96vw);max-width:96vw;max-height:96dvh;padding:clamp(12px,2vw,24px);overflow:auto}
 #teach-demo .modal-top {align-items:start;gap:12px}
 #teach-demo h2 {font-size:20px;margin:0}
-#demo-goal {overflow-wrap:anywhere;color:var(--muted);margin:5px 0}
+#demo-goal {max-height:12dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);margin:5px 0}
 #teach-demo #browser-content {display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,26%);gap:14px}
 #teach-demo #browser-content>* {min-width:0;margin:0;padding:0}
 #teach-demo :is(.browser-control-row,.panel-note,.browser-location,#teach-cancel,#browser-preview-status:empty) {display:none}

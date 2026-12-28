@@ -200,7 +200,8 @@ test('Teach Me suggests a weekly funnel report and changes dates only after conf
     await page.goto(server.url.href);
     await page.click('[data-start-teaching]');
     await page.fill('#lesson-site','93.184.216.34/funnel');
-    await page.fill('#lesson-goal','Spot funnel drops');
+    const goal='Spot funnel drops\n'+'Compare signups. '.repeat(120).slice(0,1982);
+    await page.fill('#lesson-goal',goal);
     await page.click('#teach-form button');
     await page.waitForSelector('#teach-demo[open]');
     expect(await page.isVisible('#browser-takeover-dialog')).toBe(false);
@@ -213,10 +214,10 @@ test('Teach Me suggests a weekly funnel report and changes dates only after conf
     await page.fill('#browser-text','2026-03-01');
     await page.press('#browser-text','Enter');
     await page.waitForSelector('#teach-list li:nth-child(3)');
-    expect(await page.inputValue('#teach-goal')).toBe('Spot funnel drops');
+    expect(await page.inputValue('#teach-goal')).toBe(goal);
     await page.click('#teach-done');
     await page.waitForSelector('#lesson-review form');
-    expect(JSON.stringify(source)).toContain('Spot funnel drops');
+    expect(source.messages.at(-1).content).toContain(JSON.stringify(goal));
     expect(JSON.stringify(source)).not.toContain('2026-03-01');
     expect(source.tools).toBeUndefined();
     expect(s.workflows).toHaveLength(0);
@@ -231,6 +232,7 @@ test('Teach Me suggests a weekly funnel report and changes dates only after conf
     expect(await page.inputValue('#schedule-interval')).toBe('10080');
     expect(s.schedules).toHaveLength(0);
     const flow=s.workflows[0];
+    expect(flow.description).toBe(goal);
     expect(flow.steps[2].action.text).toBe('{{dates.yesterday}}');
     expect(flow.steps.at(-1).prompt).toContain('Compare conversion');
     expect(flow.steps.at(-1).tools).toEqual([]);
