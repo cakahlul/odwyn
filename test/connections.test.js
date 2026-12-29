@@ -302,7 +302,7 @@ test('a taught Datadog MCP-only report reaches a saved sheet API and verifies it
     {id:'report',type:'agent',tools:[],prompt:'Report.'}
   ]},s));
   await runtime.refreshAccount();
-  const job=runtime.submit({prompt:'/daily'});await runtime.drain();await runtime.starting;
+  const job=runtime.submit({prompt:'/daily',interactionMode:'allow'});await runtime.drain();await runtime.starting;
   const exposed=provider.calls.find(c=>c.method==='thread/start').params.dynamicTools.map(t=>t.name);
   expect(exposed).toContain('odwyn_connection');expect(exposed).toContain('odwyn_browser');expect(exposed).toContain('odwyn_sheet_browser');
   const call=async(tool,args,approve=false)=>{
@@ -321,9 +321,9 @@ test('a taught Datadog MCP-only report reaches a saved sheet API and verifies it
   expect((await call('odwyn_connection',{action:'call',id:read.id,inputs:{spreadsheetId:'fixture'}})).success).toBe(false);
   expect(reads).toBe(0);
   const [from,to]=job.reportDates;
-  expect((await call('odwyn_connection',{action:'call',id:source.id,operation:'query_rate',arguments:{from,to}},true)).success).toBe(true);
+  expect((await call('odwyn_connection',{action:'call',id:source.id,operation:'query_rate',arguments:{from,to}})).success).toBe(true);
   expect((await call('odwyn_report',{action:'capture',item:1,widget:'Login',percent:98.3,range:job.reportDates.join(' ')})).success).toBe(true);
-  expect((await call('odwyn_connection',{action:'call',purpose:'sheet_read',id:read.id,inputs:{spreadsheetId:'fixture'}},true)).success).toBe(true);
+  expect((await call('odwyn_connection',{action:'call',purpose:'sheet_read',id:read.id,inputs:{spreadsheetId:'fixture'}})).success).toBe(true);
   expect(writes).toBe(0);
   const published=await call('odwyn_report',{action:'publish',tab:'Daily',header:'B1',labelCells:['A2'],writeId:write.id},true);
   if(!published.success)throw Error(JSON.stringify(published));

@@ -1008,7 +1008,8 @@ Cite the source view, filters, period, exact values and units. Compare like peri
           else{
             if(args.action==='call'&&connection.type==='mcp'&&!args.operation)throw Error('Choose an MCP tool operation. Inspect the server first.');
             const input=args.action==='inspect'?{}:{inputs:args.inputs||{},operation:args.operation,arguments:args.arguments||{}};
-            if((args.action==='call'||connection.transport==='stdio')&&(job.interactionMode!=='allow'||monitor)){
+            const needsReview=support||(monitor&&job.sheetConnections.includes(connection.id)&&!sheetRead);
+            if((args.action==='call'||connection.transport==='stdio')&&(job.interactionMode!=='allow'||needsReview)){
               const approval=await this.waitForOwner(job,{type:'mcp',...(monitor?{risk:'connection'}:{}),title:`Call ${connection.name}?`,detail:textInput(args.reason||'Run the configured connection.',1000)+(sheetRead?' Odwyn will repeat this read to check the cells before and after publishing.':''),preview:JSON.stringify(input),target:connection.name});
               if(approval.decision!=='allow'&&(monitor||approval.decision!=='allow-run')){
                 if(monitor){
