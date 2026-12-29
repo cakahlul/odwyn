@@ -276,7 +276,7 @@ function renderDock() {
       const p = {...defaults,...agent.customization}, selected = agent.id === agentId;
       const connected=!!agent.runtime?.account||agent.provider.type==='openai'&&agent.provider.configured;
       const label=agent.status==='waiting'?'Needs you':agent.status==='takeover'?'Waiting for you':agent.status==='running'?'Working':agent.status==='queued'?'Queued':!connected?'Connect provider':closedAgents.has(agent.id)?'Closed':selected?'Available':'Minimized';
-      return `<div class="sidebar-agent-row"><button class="sidebar-agent" data-status="${esc(agent.status || '')}" data-select-agent="${esc(agent.id)}" aria-pressed="${selected}" title="Open ${esc(p.name)}"><span class="roster-avatar" data-agent-portrait="${esc(agent.id)}">${avatarSvg(p)}</span><span><strong>${esc(p.name)}</strong><small>${esc(providers[agent.provider.type][0])} · ${label}</small>${p.specialization?`<span class="agent-role">${esc(plainPreview(p.specialization))}</span>`:''}</span></button><details class="agent-menu" data-manage-agent="${esc(agent.id)}" ${openMenu === agent.id ? 'open' : ''}><summary aria-label="Manage ${esc(p.name)}" title="Manage ${esc(p.name)}">⋯</summary><div class="agent-menu-actions"><button data-agent-action="${selected?'minimize':'restore'}" data-agent-id="${esc(agent.id)}">${selected?'Minimize agent':'Restore agent'}</button><button data-agent-action="customize" data-agent-id="${esc(agent.id)}">Customize agent</button><button data-agent-action="settings" data-agent-id="${esc(agent.id)}">AI provider</button><button class="delete-agent" data-agent-action="delete" data-agent-id="${esc(agent.id)}" ${data.length === 1 ? 'disabled title="Add a replacement before deleting your last agent"' : ''}>Delete agent</button></div></details></div>`;
+      return `<div class="sidebar-agent-row"><button class="sidebar-agent" data-status="${esc(agent.status || '')}" data-select-agent="${esc(agent.id)}" aria-pressed="${selected}" title="Open ${esc(p.name)}"><span class="roster-avatar" data-agent-portrait="${esc(agent.id)}">${avatarSvg(p)}</span><span><strong>${esc(p.name)}</strong><small>${esc(providers[agent.provider.type][0])} · ${label}</small>${p.specialization?`<span class="agent-role">${esc(plainPreview(p.specialization))}</span>`:''}</span></button><details class="agent-menu" data-manage-agent="${esc(agent.id)}" ${openMenu === agent.id ? 'open' : ''}><summary aria-label="Manage ${esc(p.name)}" title="Manage ${esc(p.name)}">⋯</summary><div class="agent-menu-actions"><button data-agent-action="${selected?'minimize':'restore'}" data-agent-id="${esc(agent.id)}">${selected?'Minimize agent':'Restore agent'}</button><button data-agent-action="customize" data-agent-id="${esc(agent.id)}">Customize agent</button><button data-responsibility data-agent-id="${esc(agent.id)}">Assign responsibility</button><button data-agent-action="settings" data-agent-id="${esc(agent.id)}">AI provider</button><button class="delete-agent" data-agent-action="delete" data-agent-id="${esc(agent.id)}" ${data.length === 1 ? 'disabled title="Add a replacement before deleting your last agent"' : ''}>Delete agent</button></div></details></div>`;
     }).join('');
     $('#reply-agent').innerHTML = (room ? '<option value="all">All agents</option>' : '') + data.filter(a => !room || room.memberIds.includes(a.id)).map(a => `<option value="${esc(a.id)}">${esc(a.customization?.name || defaults.name)}</option>`).join('');
     const recipient = roomRecipients.get(room?.id) || 'all';
@@ -730,9 +730,15 @@ const transcriptResize=new ResizeObserver(()=>{
 $('#jump-latest').onclick=()=>{followingLatest=true;$('#view').scrollTop=$('#view').scrollHeight;$('#jump-latest').hidden=true;};
 
 let preparedConversation = '';
+const announcedBriefings=new Set();
+setInterval(()=>{if(workspace?.schedules.some(s=>s.collaboratorIds)){loadedScope='';void refresh();}},60000);
 function render() {
   if (!state) return;
   const unread=workspace.inboxUnread||0;
+  if(workspace.briefingAlert?.id && !announcedBriefings.has(workspace.briefingAlert?.id)){
+    announcedBriefings.add(workspace.briefingAlert?.id);
+    toast(workspace.briefingAlert.urgent?'An urgent briefing is waiting in Inbox → Needs you.':'A new briefing is waiting in Inbox.');
+  }
   $('#inbox-unread').textContent=unread+' unread';
   $('#inbox-badge').hidden=!unread;
   $('#inbox-badge').textContent=unread>99?'99+':String(unread);
@@ -943,13 +949,42 @@ function refresh() {
 
 async function perform(fn) { try { await fn(); await refresh(); } catch (error) { handleError(error); } }
 document.addEventListener('schedule-workflow',event=>openSchedule(null,event.detail));
+const googleApps=['https://mail.google.com/mail/','https://mail.google.com/chat/','https://chat.google.com/'];
+const replyApps=()=>$('#responsibility-apps').value.split('\n').map(line=>line.trim()).filter(Boolean);
+$('#responsibility-google').onclick=()=>{$('#responsibility-apps').value=[...new Set([...replyApps(),...googleApps])].join('\n');};
 function openSchedule(id = null, preset) {
   const schedule=workspace.schedules.find(s=>s.id===id);
   $('#schedule-goal').value=schedule?.goal||'';
   $('#schedule-minutes').value=schedule?.savedMinutes||'';
   $('#schedule-form').dataset.scheduleId=schedule?.id || '';
-  $('#schedule-heading').textContent=schedule ? 'Edit routine' : 'New routine';
-  $('#schedule-form button[type=submit]').innerHTML=(schedule ? 'Save' : 'Set routine')+icon('arrow-up-right');
+  const team=schedule?.collaboratorIds ?? preset?.collaboratorIds;
+  const review=!!team;
+  $('#responsibility-fields').hidden=!review;
+  $('#routine-fields').hidden=review;
+  const reads=workspace.connections.filter(c=>c.enabled && c.type==='rest' && c.method==='GET' && !c.inputs.length && /^https:\/\/|^http:\/\/127\.0\.0\.1:/.test(c.url));
+  $('#responsibility-reads').innerHTML=reads.map(c=>`<label><input type="checkbox" value="${esc(c.id)}" ${schedule?.readIds?.includes(c.id)?'checked':''}> ${esc(c.name)} · ${esc(c.url)}</label>`).join('')||'<p class="field-hint">Add a fixed HTTPS GET in Connections to enable unattended reads.</p>';
+  $('#responsibility-sources').value=(schedule?.requiredSources||[]).join('\n');
+  $('#responsibility-apps').value=(schedule?.replyApps??(schedule&&review?googleApps:[])).join('\n');
+  $('#responsibility-selective').checked=!!schedule?.selective;
+  $('#responsibility-mode').value=schedule?.autonomy||'approve';
+  $('#quiet-start').value=schedule?.quietStart||'';
+  $('#quiet-end').value=schedule?.quietEnd||'';
+  $('#follow-days').disabled=!review;
+  $('#follow-days').value=schedule?.followDays||3;
+  const delivery=$('#responsibility-delivery');
+  delivery.innerHTML='<option value="">Web browser</option>'+workspace.connections.filter(c=>c.enabled&&c.type==='rest'&&c.method==='POST'&&c.inputs.includes('request')).map(c=>`<option value="${esc(c.id)}">${esc(c.name)} · ${esc(c.url)}</option>`).join('');
+  if(schedule?.deliveryId&&!Array.from(delivery.options).some(o=>o.value===schedule.deliveryId))delivery.add(new Option('Unavailable — choose delivery',schedule.deliveryId));
+  delivery.value=schedule?.deliveryId||'';
+  $('#responsibility-notify').value=schedule?.notify??'urgent';
+  $('#responsibility-task').required=review;
+  $('#responsibility-task').value=review ? schedule?.prompt ?? preset?.prompt : '';
+  $('#schedule-approval').disabled=review;
+  $('#schedule-approval-hint').hidden=review;
+  $('#schedule-interval option[value="0"]').disabled=review;
+  $('label[for="schedule-agent"]').textContent=review?'Owner':'Delegate to';
+  $('label[for="schedule-title"]').textContent=review?'Responsibility title (optional)':'Routine title (optional)';
+  $('#schedule-heading').textContent=(schedule?'Edit ':'New ')+(review?'responsibility':'routine');
+  $('#schedule-form button[type=submit]').innerHTML=(schedule ? 'Save' : review?'Assign responsibility':'Set routine')+icon('arrow-up-right');
   $('#schedule-title').value=schedule?.title || preset?.title?.slice(0,70) || '';
   $('#schedule-approval').value=schedule?.interactionMode || 'confirm';
   const room=currentRoom(), members=workspace.agents;
@@ -958,13 +993,18 @@ function openSchedule(id = null, preset) {
   const delegate=$('#schedule-agent'),transfer=$('#schedule-transfer');
   if(schedule)delegate.value=schedule.agentId;
   else if(members.some(a=>a.id===preset?.agentId))delegate.value=preset.agentId;
+  $('#responsibility-team').innerHTML=review?members.map(a=>`<label><input type="checkbox" value="${esc(a.id)}" ${team.includes(a.id)?'checked':''}> ${esc(a.customization?.name||defaults.name)}</label>`).join(''):'';
   delegate.onchange=()=>{
+    for(const box of $('#responsibility-team').querySelectorAll('input')){
+      box.parentElement.hidden=box.value===delegate.value;
+      if(box.parentElement.hidden)box.checked=false;
+    }
     transfer.checked=false;
     transfer.parentElement.hidden=!schedule||schedule.agentId===delegate.value;
   };
   delegate.onchange();
   $('#schedule-actions').replaceChildren();
-  for (const prompt of schedule?.actions || [schedule?.prompt ?? preset?.prompt ?? $('#prompt').value]) addScheduleAction(prompt);
+  if(!review) for (const prompt of schedule?.actions || [schedule?.prompt ?? preset?.prompt ?? $('#prompt').value]) addScheduleAction(prompt);
   const interval=schedule?.intervalMinutes ?? preset?.intervalMinutes ?? 1440;
   $('#schedule-interval').value=[0,60,1440,10080].includes(interval) ? String(interval) : 'custom';
   $('#schedule-repeat-unit').value='1'; $('#schedule-repeat-count').value=interval || 15;
@@ -1205,6 +1245,7 @@ function providerSource() {
 }
 $('#provider-source').onchange = providerSource;
 $('#customize-dialog').addEventListener('customization-open', event => {
+  $('#agent-profile-panel [data-responsibility]').hidden=event.detail.adding;
   providerOddy=false; providerSelection++; providerGlobal = false; providerAdding = event.detail.adding; providerAgentId = state.agentId;
   $('#agent-provider-editor').append($('#provider-editor'));
   $('#provider-editor').hidden = false;
@@ -1592,9 +1633,10 @@ async function showInbox(offset=0,keepSelection=false){
     list.innerHTML=items.map(item=>{
       const name=workspace.agents.find(a=>a.id===item.agentId)?.customization?.name||defaults.name;
       return `<article class="team-row"><input type="checkbox" data-inbox-select="${esc(item.id)}" aria-label="Select ${esc(item.title)}" ${inboxSelection.has(item.id)?'checked':''}><button class="team-link" data-inbox-chat="${esc(item.conversationId)}" data-item="${esc(item.id)}">
-        <small>${item.read?'':'Unread · '}${kinds[item.kind]} · ${esc(date(item.at))}</small>
+        <small>${item.read?'':'Unread · '}${item.urgent?'Urgent':kinds[item.kind]} · ${esc(date(item.at))}</small>
         <strong>${esc(name)}${item.kind==='messages'?'':' · '+esc(item.title)}</strong><span>${esc(['messages','improvements'].includes(item.kind)?item.preview:plainPreview(item.preview))}</span></button>
         ${item.kind==='improvements'?`<div class="team-actions"><button class="secondary-button" data-decision="approve" data-lesson="${esc(item.id)}" data-status="pending">Approve</button><button class="text-button" data-decision="remove" data-lesson="${esc(item.id)}" data-status="pending">Dismiss</button></div>`:''}
+        ${item.kind==='reports'||item.urgent?`<button class="text-button" data-snooze="${esc(item.id)}">Snooze 1h</button>`:''}
         <button class="text-button" data-inbox-read="${esc(item.id)}" data-read="${!item.read}">Mark ${item.read?'unread':'read'}</button></article>`;
     }).join('')||'<p>No updates here yet.</p>';
     updateInboxSelection();
@@ -1614,7 +1656,8 @@ $('#schedule-form').onsubmit = async event => {
   const form=event.currentTarget, button=form.querySelector('button[type=submit]'), status=$('#schedule-status');
   if (button.disabled) return;
   const selectedAgent=$('#schedule-agent').value || agentId;
-  const actions=[...$('#schedule-actions').children].map(row=>{
+  const review=!$('#responsibility-fields').hidden;
+  const actions=review?[$('#responsibility-task').value.trim()]:[...$('#schedule-actions').children].map(row=>{
     const command=row.querySelector('select').value;
     const argumentsText=workspace.workflows.some(workflow=>workflow.command===command)
       ? JSON.stringify(Object.fromEntries([...row.querySelectorAll('.schedule-inputs input')].map(input=>[input.name,input.value])))
@@ -1623,13 +1666,16 @@ $('#schedule-form').onsubmit = async event => {
   });
   const intervalMinutes=$('#schedule-interval').value === 'custom' ? Number($('#schedule-repeat-count').value)*Number($('#schedule-repeat-unit').value) : Number($('#schedule-interval').value);
   const editingId=form.dataset.scheduleId;
+  if(review && $('#responsibility-reads input:checked') && !confirm('Allow these scheduled GET requests without asking each time? Verify the endpoints are read-only and the selected agents may see their results.'))return;
   button.disabled=true; status.textContent='Saving…';
   try {
     await api(editingId ? `/api/schedules/${editingId}` : '/api/schedules',{
       agentId:selectedAgent, transfer:$('#schedule-transfer').checked, title:$('#schedule-title').value.trim(), goal:$('#schedule-goal').value.trim(),savedMinutes:Number($('#schedule-minutes').value), interactionMode:$('#schedule-approval').value,
+      ...(review?{readIds:[...$('#responsibility-reads').querySelectorAll('input:checked')].map(box=>box.value),requiredSources:$('#responsibility-sources').value.split('\n').map(line=>line.trim()).filter(Boolean),replyApps:replyApps(),autonomy:$('#responsibility-mode').value,deliveryId:$('#responsibility-delivery').value,
+        quietStart:$('#quiet-start').value,quietEnd:$('#quiet-end').value,followDays:Number($('#follow-days').value),selective:$('#responsibility-selective').checked,notify:$('#responsibility-notify').value,collaboratorIds:[...$('#responsibility-team').querySelectorAll('input:checked')].map(box=>box.value)}:{}),
       actions, at:new Date($('#schedule-at').value).toISOString(), intervalMinutes
     },editingId ? 'PATCH' : 'POST');
-    $('#schedule-dialog').close(); await refresh(); const completed=await switchAgent(selectedAgent); if(completed!==false)navigate('routines'); toast(editingId ? 'Routine updated.' : 'Routine scheduled.');
+    $('#schedule-dialog').close(); await refresh(); const completed=await switchAgent(selectedAgent); if(completed!==false)navigate('routines'); toast(review?'Responsibility saved.':editingId ? 'Routine updated.' : 'Routine scheduled.');
   } catch(error) {
     if ($('#schedule-dialog').open) status.textContent=error.message;
     else handleError(error);
@@ -1776,6 +1822,13 @@ document.addEventListener('click', event => {
     $('#inbox-agent').innerHTML='<option value="">All agents</option>'+workspace.agents.map(a=>`<option value="${esc(a.id)}">${esc(a.customization?.name||defaults.name)}</option>`).join('');
     $('#inbox').showModal();void showInbox();return;
   }
+  if(target.hasAttribute('data-propose-review'))openSchedule(null,{...workspace.briefing.suggestion,collaboratorIds:[],title:'Recurring review'});
+  if(target.hasAttribute('data-skip-review'))void perform(()=>api('/api/team',{action:'skipReview',id:workspace.briefing.suggestion.id}));
+  if(target.dataset.revokeReply)void perform(()=>api('/api/team',{action:'revokeReply',id:target.dataset.revokeReply}));
+  if(target.dataset.snooze){
+    void perform(async()=>{await api('/api/team',{action:'snooze',id:target.dataset.snooze});await showInbox(inboxPage);});
+    return;
+  }
   if(target.dataset.inboxRead){
     void changeInbox([target.dataset.inboxRead],target.dataset.read==='true');
     return;
@@ -1796,6 +1849,10 @@ document.addEventListener('click', event => {
     $('#feedback-scope').hidden=!$('#routine-only').checked;
     $('#feedback-dialog').showModal();
   }
+  if(target.dataset.finishCommitment){
+    void perform(()=>api('/api/team',{action:'finishCommitment',id:target.dataset.finishCommitment}));
+    return;
+  }
   if(target.dataset.decision&&!target.dataset.job){
     const {decision:action,lesson:id,status}=target.dataset;
     void perform(async()=>{
@@ -1804,6 +1861,7 @@ document.addEventListener('click', event => {
     });
     return;
   }
+  if (target.hasAttribute('data-responsibility')) openSchedule(null,{agentId:target.dataset.agentId||agentId,collaboratorIds:[],title:'Communications briefing',prompt:(target.hasAttribute('data-chat-task')&&$('#prompt').value.trim())||'Review new messages across the specified apps since the last complete briefing. Connect related requests and suggest what to check before replying. Flag urgent requests, unanswered questions and commitments. Draft replies in my tone. On the first run, review the past day.'});
   if (target.hasAttribute('data-schedule-open')) openSchedule();
   if (target.hasAttribute('data-upload')) $('#file-input').click();
   if (target.dataset.filter) { filter = target.dataset.filter; signature = ''; render(); }
@@ -1823,7 +1881,7 @@ document.addEventListener('click', event => {
   if (target.dataset.decision) void perform(() => api(`/api/jobs/${target.dataset.job}/answer`,{ requestId:target.dataset.request, decision:target.dataset.decision }));
   if (target.dataset.scheduleEdit) openSchedule(target.dataset.scheduleEdit);
   if (target.dataset.scheduleToggle) { const s = state.schedules.find(s => s.id === target.dataset.scheduleToggle); void perform(() => api(`/api/schedules/${s.id}`,{ enabled:!s.enabled },'PATCH')); }
-  if (target.dataset.scheduleDelete && confirm('Delete this routine? Its previous results stay saved.')) void perform(() => api(`/api/schedules/${target.dataset.scheduleDelete}`,{},'DELETE'));
+  if (target.dataset.scheduleDelete && confirm(workspace.schedules.find(s=>s.id===target.dataset.scheduleDelete)?.commitments?.some(c=>!c.done)?'Delete this responsibility and its open commitments? Past results stay saved.':'Delete this routine? Its previous results stay saved.')) void perform(() => api(`/api/schedules/${target.dataset.scheduleDelete}`,{},'DELETE'));
   if (target.dataset.copy) { const message = state.conversations.flatMap(c => c.messages).find(m => m.id === target.dataset.copy); void navigator.clipboard.writeText(message.text).then(() => toast('Copied.')).catch(handleError); }
   if (target.dataset.removeAttachment) { attachments = attachments.filter(f => f.id !== target.dataset.removeAttachment); target.closest('.attachment-chip').remove(); updateComposerSend(); }
 });

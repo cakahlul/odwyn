@@ -56,6 +56,8 @@ function renderBriefing(state,latest){
     <div class="team-actions">${l.stale?'Workflow changed':l.status==='pending'?`<button class="secondary-button" data-decision="approve" data-lesson="${esc(l.id)}" data-status="pending">Approve</button>`:''}
     <button class="text-button" data-decision="${l.repair&&!l.stale&&l.status==='approved'?'undo':'remove'}" data-lesson="${esc(l.id)}" data-status="${l.status}">${l.stale||l.status==='pending'?'Dismiss':l.repair?'Undo':'Forget'}</button></div></article>`;
   const pending=b.lessons.filter(l=>l.status==='pending');
+  const commitments=state.schedules.flatMap(s=>s.commitments||[]).filter(c=>!c.done)
+    .sort((a,b)=>(Date.parse(a.dueAt)||Infinity)-(Date.parse(b.dueAt)||Infinity));
   return `<section id="team-briefing" aria-label="While you were away">
     <div class="home-section-heading"><h2>${greeting}</h2>${b.through?'<button class="text-button" data-decision="read">Mark as read</button>':''}</div>
     ${latest.length?`<div class="home-latest"><h3>Where you left off</h3>${latest.map(c=>{
@@ -64,16 +66,25 @@ function renderBriefing(state,latest){
       return `<button class="team-link" data-brief-chat="${esc(c.id)}"><strong>${who} · ${esc(plainPreview(c.title))}</strong><span>${esc(plainPreview(text))}</span></button>`;
     }).join('')}</div>`:''}
     <p>${b.results.length?`While you were away, your team completed ${b.completed} scheduled ${b.completed===1?'run':'runs'}.${b.failed?' '+b.failed+' need another look.':''}`:'No new scheduled results.'} ${b.waiting?`${b.waiting} waiting for you.`:''}</p>
+    ${state.schedules.filter(s=>s.replyRule).map(s=>`<article class="team-row"><div><strong>Automatic reply · ${esc(s.replyRule.recipient)}</strong><p>${esc(s.replyRule.threadUrl)}</p><p>“${esc(s.replyRule.latestMessage)}” → “${esc(s.replyRule.draft)}”</p></div><button class="text-button" data-revoke-reply="${esc(s.id)}">Revoke approval</button></article>`).join('')}
+    ${b.suggestion?`<article class="team-row"><div><strong>Make this a responsibility for ${name(b.suggestion.agentId)}?</strong><p>${esc(b.suggestion.prompt)}</p></div><button class="secondary-button" data-propose-review>Review schedule</button><button class="text-button" data-skip-review>Dismiss</button></article>`:''}
+    ${commitments.length?`<h3>Open commitments</h3>${commitments.map(c=>`<article class="team-row">
+      <button class="team-link" data-brief-chat="${esc(c.conversationId)}"><strong>${esc(c.text)}</strong>
+      ${c.pendingResolution?`<span>Needs confirmation · ${esc(c.pendingResolution.evidence)} · ${esc(c.pendingResolution.source)}</span>`:''}
+      <small>${name(c.agentId)} · ${c.dueAt?(Date.parse(c.dueAt)<Date.now()?'Overdue · ':'Due ')+esc(date(c.dueAt)):'No deadline'}</small></button>
+      <button class="text-button" data-finish-commitment="${esc(c.id)}">Mark done</button></article>`).join('')}`:''}
     ${b.minutes?`<p class="team-savings">About ${saved} saved in the last 7 days <small>Based on your estimates</small></p>`:''}
     ${b.remaining?`<p>Showing the oldest ${b.results.length} results. Mark these as read to see ${b.remaining} newer results.</p>`:''}
     ${b.results.map(r=>`<article class="team-row"><button class="team-link" data-brief-chat="${esc(r.conversationId)}"><strong>${name(r.agentId)} · ${esc(r.title)}</strong><small>${esc(date(r.endedAt))} · ${r.status==='completed'?'View result':'Needs review'}</small><span>${esc(plainPreview(r.preview||''))}</span></button>
       ${r.status==='completed'?`<button class="text-button" data-feedback="${esc(r.id)}">Feedback</button>`:''}</article>`).join('')}
     <div class="team-actions">${/^OdwynDesktop\//.test(navigator.userAgent)?'':'<button class="secondary-button" data-start-teaching data-view="teach">Teach Me</button>'}
+      <button class="primary-button" data-responsibility>Assign responsibility</button>
       <button class="secondary-button" data-schedule-open>Assign a routine</button></div>
     ${pending.length?`<h3>Suggested changes</h3><p>Approve only what you want your agents to remember.</p>${pending.map(lesson).join('')}`:''}
     <details data-room-disclosure="team-growth"><summary>Responsibilities &amp; experience</summary>
       ${b.agents.map(a=>`<div class="team-member"><strong>${name(a.id)}</strong><small>${a.completed} tasks finished · ${a.useful} marked helpful</small>
         ${state.schedules.filter(s=>s.agentId===a.id).map(s=>`<button class="team-link" data-schedule-edit="${esc(s.id)}"><b>${esc(s.title||s.prompt.slice(0,60))}</b>
+          ${s.collaboratorIds?.length?`<span>With ${s.collaboratorIds.map(name).join(", ")}</span>`:""}
           ${s.goal?`<span>${esc(s.goal)}</span>`:''}<small>${b.schedules.find(t=>t.id===s.id)?.completed||0} completed · ${s.error?esc(s.error):s.enabled?'Next '+esc(date(s.nextAt)):s.lastAt&&!s.intervalMinutes?'Finished':'Paused'} · Edit</small></button>`).join('')}
         ${b.lessons.filter(l=>l.agentId===a.id&&['approved','observed'].includes(l.status)).map(lesson).join('')}</div>`).join('')}
     </details></section>`;
@@ -239,7 +250,7 @@ export function insertMessages(state, conversationId) {
     const profile = {...defaults,...(state.agents.find(a => a.id === author)?.customization || message.agentProfile || state.customization)};
     const ownerName = state.owner?.ownerName ?? profile.ownerName;
     const sourceJob=state.jobs.find(j=>j.id===message.jobId),step=sourceJob?.workflowStep;
-    const response=message.role==='assistant' && step?.responsePrompt && conversation.messages.findLast(m=>m.jobId===message.jobId && m.role==='assistant')===message ? {jobId:sourceJob.id,messageId:message.id,items:step.responseItems,label:step.responseLabel,title:step.name,sent:!!message.responseJobId,selected:message.responseSelected,notes:message.responseNotes,disabled:sourceJob.status!=='completed' || state.workflowRuns?.find(run=>run.id===sourceJob.workflowRunId)?.status!=='completed' || state.jobs.some(j=>j.conversationId===conversationId && activeStatuses.includes(j.status))} : null;
+    const response=message.role==='assistant' && step?.responsePrompt && conversation.messages.findLast(m=>m.jobId===message.jobId && m.role==='assistant')===message ? {jobId:sourceJob.id,messageId:message.id,briefing:step.briefing,autonomy:step.autonomy,delivery:step.delivery,replyApps:step.replyApps,actions:message.briefingActions,items:step.responseItems,label:step.responseLabel,title:step.name,sent:!!message.responseJobId,selected:message.responseSelected,notes:message.responseNotes,disabled:sourceJob.status!=='completed' || state.workflowRuns?.find(run=>run.id===sourceJob.workflowRunId)?.status!=='completed' || state.jobs.some(j=>j.conversationId===conversationId && activeStatuses.includes(j.status))} : null;
     const previous = existing.get(message.id) || requests.get(message.requestId);
     const rowSignature = JSON.stringify([message,profile,ownerName,files,response,sourceJob?.status,sourceJob?.pendingSend,state.files?.filter(file=>files.includes(file.id)),state.skills,state.workflows?.map(workflow=>workflow.command),members.map(agent=>[agent.id,agent.customization])]);
     if (previous?.chatSignature === rowSignature) {

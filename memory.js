@@ -70,5 +70,7 @@ export function openMemory(store,embedder){
   }finally{working=false;}
  }
  const timer=setInterval(()=>{void tick().catch(()=>{error='Local indexing paused after a database error.';});},250);timer.unref();
- return {recall,tick,status(){const rows=db.query('SELECT status,count(*) AS count FROM embedding_jobs GROUP BY status').all();return {state:!available?'degraded':!embedder?'disabled':embedder.ready?'ready':embedder.error?'degraded':'warming',mode:available&&embedder?.ready?'hybrid':'keyword',model:embeddingModel.id,dimensions:384,ready:rows.find(row=>row.status==='ready')?.count||0,pending:rows.filter(row=>row.status!=='ready').reduce((n,row)=>n+row.count,0),error:error||embedder?.error||null};},close(){closed=true;clearInterval(timer);}};
+ return {recall,tick,
+  get embedReview(){return embedder?.ready ? async text=>(await embedder.embed(store.credentials.redact(text),{query:true}))[0]?.embedding : null;},
+  status(){const rows=db.query('SELECT status,count(*) AS count FROM embedding_jobs GROUP BY status').all();return {state:!available?'degraded':!embedder?'disabled':embedder.ready?'ready':embedder.error?'degraded':'warming',mode:available&&embedder?.ready?'hybrid':'keyword',model:embeddingModel.id,dimensions:384,ready:rows.find(row=>row.status==='ready')?.count||0,pending:rows.filter(row=>row.status!=='ready').reduce((n,row)=>n+row.count,0),error:error||embedder?.error||null};},close(){closed=true;clearInterval(timer);}};
 }

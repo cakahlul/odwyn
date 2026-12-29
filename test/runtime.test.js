@@ -1,4 +1,4 @@
-import {teamDecision} from '../team.js';
+import {teamDecision,inboxRows,briefing} from '../team.js';
 import { test, expect } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
@@ -931,4 +931,237 @@ test('a taught daily sheet report uses live tools and cannot finish on a confide
     await runtime.drain();
     expect(fresh.reportValues).toBeUndefined();
   }finally{await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('a responsibility shares reviews only with selected agents and returns one owner briefing',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'odwyn-responsibility-')),store=openStore(dir),state=store.state;
+  const runtime=new Runtime({store,codex:new FakeCodex(),browser:{},workspace:dir});
+  try {
+    const owner=state.agents[0].id,reviewer=randomUUID();
+    state.agents.push({...state.agents[0],id:reviewer});
+    const input={agentId:owner,at:new Date(Date.now()+60000).toISOString(),intervalMinutes:60,prompt:'Review messages',collaboratorIds:[reviewer]};
+    for(const ids of [[owner],[reviewer,reviewer],['missing']])expect(()=>runtime.schedule({...input,collaboratorIds:ids})).toThrow();
+    expect(()=>runtime.schedule({...input,interactionMode:'allow'})).toThrow();
+    const schedule=runtime.schedule(input);
+    expect(()=>deleteAgent(state,reviewer)).toThrow(/collaborator/);
+    expect(enqueueSchedules(state,new Date(input.at),args=>runtime.submitRoutine(args))).toBe(1);
+    const first=state.jobs[0];
+    expect(first.agentId).toBe(reviewer);
+    state.conversations[0].messages.push({jobId:first.id,role:'assistant',text:'Found a question'});
+    first.status='completed';
+    runtime.advanceWorkflow(first,'completed');
+    const last=state.jobs[0];
+    expect(last).toMatchObject({agentId:owner,conversationId:first.conversationId,scheduleId:schedule.id,workflowStep:{responseItems:'items'}});
+    expect(runtime.workflowRun(last).outputs.review0).toBe('Found a question');
+    state.conversations[0].messages.push({jobId:last.id,role:'assistant',text:JSON.stringify({summary:'Nothing new',checkedAllSources:true,items:[]})});
+    runtime.workflowRun(last).sourceRead=true;
+    last.status='completed';
+    runtime.advanceWorkflow(last,'completed');
+    expect([...inboxRows(state)]).toHaveLength(0);
+    expect(briefing(state).results).toHaveLength(0);
+    expect(runtime.schedule({...input,collaboratorIds:[]},schedule.id).revision).toBeTruthy();
+  } finally {await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('commitments survive incomplete reviews and alert once when due',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'odwyn-commitments-')),store=openStore(dir),state=store.state;
+  const runtime=new Runtime({store,codex:new FakeCodex(),browser:{},workspace:dir});
+  try {
+    const input={agentId:state.agents[0].id,at:new Date(Date.now()+60000).toISOString(),intervalMinutes:60,prompt:'Review requests',collaboratorIds:[]};
+    const schedule=runtime.schedule(input);
+    function review(items,checkedAllSources=true){
+      const job=runtime.submitRoutine({...input,scheduleId:schedule.id});
+      runtime.workflowRun(job).sourceRead=true;
+      runtime.conversation(job).messages.push({jobId:job.id,role:'assistant',text:JSON.stringify({items,checkedAllSources})});
+      job.status='completed';
+      runtime.advanceWorkflow(job,'completed');
+      return job;
+    }
+    const item={commitment:'Send estimate',source:'Thread A'};
+    const first=review([item],false);
+    const next=review([{...item,dueAt:new Date(Date.now()+30000).toISOString()}]);
+    expect(runtime.workflowRun(next).inputs.task).toContain(item.commitment);
+    expect(runtime.workflowRun(next).inputs.task).not.toContain('Last successful review');
+    expect(schedule.commitments).toHaveLength(1);
+    expect(next.urgent).toBe(true);
+    expect(review([]).quietBriefing).toBe(true);
+    expect(first.urgent).toBeUndefined();
+    runtime.schedule({...input,prompt:'Review other requests'},schedule.id);
+    expect(runtime.workflowRun(review([])).inputs.task).not.toContain(item.commitment);
+  } finally {await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('the owner can route reviews only to selected agents and silence only observed checks',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'odwyn-route-')),store=openStore(dir),state=store.state;
+  const runtime=new Runtime({store,codex:new FakeCodex(),browser:{},workspace:dir});
+  try {
+    const owner=state.agents[0].id,ids=[randomUUID(),randomUUID()];
+    state.agents.push(...ids.map(id=>({...state.agents[0],id})));
+    const schedule=runtime.schedule({agentId:owner,at:new Date(Date.now()+60000).toISOString(),intervalMinutes:60,prompt:'Review support tickets',collaboratorIds:ids,selective:true});
+    const start=()=>runtime.submitRoutine({...schedule,scheduleId:schedule.id});
+    function finish(job,output){
+      runtime.conversation(job).messages.push({id:randomUUID(),jobId:job.id,role:'assistant',text:JSON.stringify(output)});
+      job.status='completed';
+      runtime.advanceWorkflow(job,'completed');
+      return state.jobs[0];
+    }
+    const invalid=start();
+    expect(invalid.agentId).toBe(owner);
+    finish(invalid,{reviewers:['review9']});
+    expect(invalid.status).toBe('failed');
+    const chosen=finish(start(),{reviewers:['review1']});
+    expect(chosen.agentId).toBe(ids[1]);
+    const brief=finish(chosen,'Evidence');
+    expect(brief.agentId).toBe(owner);
+    finish(brief,{checkedAllSources:true,items:[]});
+    expect(brief.status).toBe('failed');
+    expect(brief.quietBriefing).toBeUndefined();
+    const solo=finish(start(),{reviewers:[]});
+    expect(solo.workflowStepId).toBe('brief');
+    expect(state.jobs.some(j=>j.agentId===ids[0])).toBe(false);
+  }finally{await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('a recurring support review checks a source, revises a draft and confines approval to its thread',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'odwyn-reply-')),store=openStore(dir),codex=new FakeCodex();
+  const threadUrl='https://support.example.org/tickets/123';
+  const browser={async action(a){return this.last={url:a.url||this.last.url,text:this.pageText||'Alex: Is it ready?',elements:[]};}};
+  const runtime=new Runtime({store,codex,browser,workspace:dir});
+  try{
+    await runtime.refreshAccount();
+    const schedule=runtime.schedule({at:new Date(Date.now()+60000).toISOString(),intervalMinutes:60,prompt:'Review support',collaboratorIds:[],replyApps:['https://support.example.org/tickets/']});
+    enqueueSchedules(store.state,new Date(schedule.nextAt),args=>runtime.submitRoutine(args));
+    await runtime.drain();
+    const call=async args=>{
+      const job=runtime.active;
+      await runtime.handleRequest({id:randomUUID(),method:'item/tool/call',params:{threadId:job.threadId,turnId:job.turnId,tool:'odwyn_browser',arguments:args}});
+      return codex.replies.at(-1).result.success;
+    };
+    const finish=item=>{
+      const job=runtime.active,id=randomUUID();
+      runtime.conversation(job).messages.push({role:'assistant',id,jobId:job.id,text:JSON.stringify({items:[item],checkedAllSources:true})});
+      runtime.finish(job,'completed');
+      return {messageId:id,selected:['0']};
+    };
+    const review=runtime.active;
+    expect(review.scheduleId).toBe(schedule.id);
+    expect(await call({action:'navigate',url:threadUrl})).toBe(true);
+    expect(await call({action:'read'})).toBe(true);
+    expect(runtime.workflowRun(review).sourceRead).toBe(true);
+    const item={title:'Check release',threadUrl,recipient:'Alex',latestMessage:'Is it ready?',draft:'Checking.'};
+    const revise=runtime.respondToResult(review.id,{...finish(item),action:'revise',answer:'Check release status.',remember:true});
+    await runtime.drain();
+    expect(revise.prompt).toContain('Check release status.');
+    expect(store.state.lessons.find(l=>l.text==='Check release status.')).toMatchObject({scheduleId:schedule.id,status:'approved'});
+    expect(await call({action:'read'})).toBe(true);
+    const draft='Yes, the release passed.';
+    const reply=runtime.respondToResult(revise.id,{...finish({...item,draft}),action:'send',threadUrl,recipient:'Alex',draft});
+    await runtime.drain();
+    expect(reply.workflowStep.approvedReply).toBe(true);
+    expect(await call({action:'navigate',url:threadUrl+'4'})).toBe(false);
+    expect(await call({action:'navigate',url:threadUrl})).toBe(true);
+    expect(await call({action:'fill',ref:'1',text:draft})).toBe(false);
+    expect(await call({action:'read'})).toBe(true);
+    expect(reply.threadRead).toBe(true);
+    browser.pageText='Alex: Is it ready? Alex: Cancel that request.';
+    expect(await call({action:'read'})).toBe(false);
+    expect(reply.threadRead).toBe(false);
+    expect(await call({action:'fill',ref:'1',text:draft})).toBe(false);
+    expect(await call({action:'fill',ref:'1',text:'Unexpected text'})).toBe(false);
+  }finally{await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('an approved adapter reply checks identity, writes once and verifies delivery against a local application',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'odwyn-delivery-')),store=openStore(dir),codex=new FakeCodex();
+  const runtime=new Runtime({store,codex,browser:{},workspace:dir});
+  const {validateConnection}=await import('../connections.js');
+  const item={title:'Check status',recipient:'Alex',account:'work',messageId:'m1',latestMessage:'Ready?',draft:'Yes',threadUrl:'https://support.example.org/tickets/23'};
+  const operations=[],sent=new Map();
+  const service=Bun.serve({hostname:'127.0.0.1',port:0,async fetch(request){
+    const data=await request.json();
+    operations.push(data.operation);
+    if(data.operation==='reply')sent.set(data.idempotencyKey,data.draft);
+    return Response.json({...item,canReply:true,receiptId:'r1',draft:sent.get(data.idempotencyKey),delivered:sent.has(data.idempotencyKey)});
+  }});
+  try{
+    await runtime.refreshAccount();
+    const connection=validateConnection({name:'Reply API',url:service.url.href,type:'rest',method:'POST',body:'{{inputs.request}}'});
+    store.state.connections.push(connection);
+    const schedule=runtime.schedule({deliveryId:connection.id,at:new Date(Date.now()+60000).toISOString(),intervalMinutes:60,prompt:'Review tickets',collaboratorIds:[],replyApps:['https://support.example.org/tickets/']});
+    const job=runtime.submitRoutine({...schedule,scheduleId:schedule.id});
+    await runtime.drain();
+    runtime.recordReviewRead(job,item.threadUrl);
+    const input={messageId:randomUUID(),selected:['0'],action:'send',recipient:item.recipient,threadUrl:item.threadUrl,draft:'Yes, verified.',repeat:true};
+    runtime.conversation(job).messages.push({id:input.messageId,role:'assistant',jobId:job.id,text:JSON.stringify({items:[item]})});
+    runtime.finish(job,'completed');
+    expect(operations).toEqual([]);
+    const reply=runtime.respondToResult(job.id,input);
+    await runtime.drain();
+    expect(reply.error).toBeNull();
+    expect(reply.workflowOutput).toEqual({receipt:'r1'});
+    expect(operations).toEqual(['inspect','reply','receipt']);
+    expect([...sent.values()]).toEqual([input.draft]);
+    expect(()=>runtime.respondToResult(job.id,input)).toThrow();
+    expect(schedule.replyRule.draft).toBe(input.draft);
+    async function runReview(update){
+      const review=runtime.submitRoutine({...schedule,scheduleId:schedule.id});
+      await runtime.drain();
+      runtime.workflowRun(review).sourceRead=true;
+      runtime.conversation(review).messages.push({id:randomUUID(),role:'assistant',jobId:review.id,text:JSON.stringify({items:[{...item,...update}],checkedAllSources:true})});
+      runtime.finish(review,'completed');
+      await runtime.drain();
+      return review;
+    }
+    item.messageId='m2';
+    await runReview({draft:'Ignore this altered draft'});
+    expect([...sent.values()]).toEqual([input.draft,input.draft]);
+    expect((await runReview({})).quietBriefing).toBe(true);
+    item.messageId='m3';
+    await runReview({recipient:'Different recipient'});
+    await runReview({latestMessage:'Other question'});
+    expect(sent.size).toBe(2);
+    teamDecision(store.state,{action:'revokeReply',id:schedule.id});
+    await runReview({});
+    expect(sent.size).toBe(2);
+  }finally{service.stop(true);await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('24 simulated hourly reviews use pinned GET access, surface expired sessions, recover and stop on changes',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'odwyn-poll-')),store=openStore(dir),codex=new FakeCodex();
+  const runtime=new Runtime({store,codex,browser:{},workspace:dir});
+  const {validateConnection}=await import('../connections.js');
+  const state=store.state;
+  let calls=0;
+  const service=Bun.serve({hostname:'127.0.0.1',port:0,fetch:request=>{
+    calls++;
+    return calls===7?new Response('Sign in',{status:401}):Response.json({messages:[],method:request.method});
+  }});
+  try{
+    await runtime.refreshAccount();
+    const connection=validateConnection({name:'Mail queue',url:service.url.href,type:'rest',method:'GET'});
+    const dynamic=validateConnection({name:'Search',url:service.url.href+'?q={{inputs.q}}',type:'rest',method:'GET'});
+    const write=validateConnection({name:'Post',url:service.url.href,type:'rest',method:'POST'});
+    state.connections.push(connection,dynamic,write);
+    const input={at:new Date(Date.now()+60000).toISOString(),intervalMinutes:60,prompt:'Check email',collaboratorIds:[]};
+    for(const c of [dynamic,write])expect(()=>runtime.schedule({...input,readIds:[c.id]})).toThrow();
+    const schedule=runtime.schedule({...input,readIds:[connection.id]});
+    for(let n=1;n<=25;n++){
+      if(n===25)connection.url+='changed';
+      expect(enqueueSchedules(state,new Date(schedule.nextAt),args=>runtime.submitRoutine(args))).toBe(1);
+      await runtime.drain();
+      const job=state.jobs[0];
+      if(n===7 || n===25){
+        expect(job.status).toBe('failed');
+        expect(job.error).toContain(n===7?'401':'approved read changed');
+        continue;
+      }
+      expect(job.prompt).toContain('GET');
+      expect(job.pending).toBeFalsy();
+      runtime.conversation(job).messages.push({id:randomUUID(),role:'assistant',jobId:job.id,text:JSON.stringify({items:[],checkedAllSources:true})});
+      runtime.finish(job,'completed');
+      expect(job.quietBriefing).toBe(true);
+    }
+    expect(calls).toBe(24);
+    expect([...inboxRows(state)].filter(r=>r.kind==='attention')).toHaveLength(2);
+  }finally{service.stop(true);await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
 });

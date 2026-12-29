@@ -23,6 +23,8 @@ export function responsibility(state,job){
   const assigned=workflow?.steps?.some(step=>step.id===job.workflowStepId&&step.agentId===job.agentId);
   const routine=job.scheduleId&&state.schedules.find(s=>s.id===job.scheduleId);
   if(job.scheduleId&&(!routine||routine.agentId!==(run?.agentId||job.agentId)||routine.revision!==job.routineRevision))return;
+  if(routine?.collaboratorIds && workflow?.id===routine.id)
+    return {scheduleId:routine.id,...(routine.agentId!==job.agentId?{delegateId:routine.agentId}:{})};
   if(workflow&&!state.workflows.some(w=>w.id===workflow.id&&w.updatedAt===workflow.updatedAt))return;
   if(!routine&&!workflow?.taught&&!assigned)return;
   if(run&&run.agentId!==job.agentId&&!assigned)return;
@@ -101,12 +103,46 @@ export function* inboxRows(state){
       seen.add(key);
     }
     const status=runs.get(job.workflowRunId)||job.status;
+    if(status==='completed' && (job.quietBriefing || job.snoozeUntil>Date.now()))continue;
     if(job.inboxDeleted || !['completed','failed','interrupted'].includes(status))continue;
-    yield {job,item:job,kind:status!=='completed'?'attention':job.scheduleId?'reports':'messages'};
+    yield {job,item:job,kind:job.urgent||status!=='completed'?'attention':job.scheduleId?'reports':'messages'};
   }
 }
 
 export function teamDecision(state,input){
+  if(input.action==='revokeReply'){
+    const schedule=state.schedules.find(s=>s.id===input.id && s.replyRule);
+    if(!schedule)throw Error('Reply rule is no longer active.');
+    delete schedule.replyRule;
+    return;
+  }
+  if(input.action==='skipReview'){
+    const job=state.jobs.find(j=>j.id===input.id);
+    if(!job)throw Error('Suggestion expired.');
+    job.skipReview=true;
+    return;
+  }
+  if(input.action==='snooze'){
+    const job=state.jobs.find(j=>j.id===input.id && j.scheduleId && j.status==='completed');
+    if(!job)throw Error('Choose a completed briefing.');
+    job.snoozeUntil=Date.now()+3600000;
+    job.inboxRead=false;
+    const schedule=state.schedules.find(s=>s.id===job.scheduleId && s.collaboratorIds && s.revision===job.routineRevision);
+    if(schedule && !job.snoozed){
+      job.snoozed=true;
+      schedule.snoozes=(schedule.snoozes||0)+1;
+      if(schedule.snoozes>=3)learn(state,job,'Group low-priority updates into a short digest. Interrupt only for urgent decisions.');
+    }
+    return;
+  }
+  if(input.action==='finishCommitment'){
+    const record=state.schedules.flatMap(s=>s.commitments||[]).find(c=>c.id===input.id);
+    if(!record)throw Error('Commitment no longer available.');
+    record.done=true;
+    record.completedAt=new Date().toISOString();
+    delete record.pendingResolution;
+    return;
+  }
   if(input.action==='recentLimit'){
     if(![5,10,15,20].includes(input.limit))throw Error('Choose 5, 10, 15 or 20 conversations.');
     state.recentLimit=input.limit;
@@ -127,7 +163,14 @@ export function teamDecision(state,input){
     for(const {item} of inboxRows(state))if(selected.has(item.id))items.push(item);
     if(items.length!==selected.size)throw Error('Inbox changed. Refresh and select again.');
     for(const item of items){
-      if(input.operation==='delete')item.inboxDeleted=true;
+      if(input.operation==='delete'){
+        item.inboxDeleted=true;
+        const schedule=item.workflowStep?.briefing && state.schedules.find(s=>s.collaboratorIds && s.id===item.scheduleId && s.revision===item.routineRevision);
+        if(schedule && item.status==='completed' && !item.urgent){
+          schedule.dismissals=(schedule.dismissals||0)+1;
+          if(schedule.dismissals>=3)learn(state,item,'Omit informational updates unless a named decision, deadline or blocker needs attention.');
+        }
+      }
       else item.inboxRead=input.read;
     }
     return;
@@ -193,7 +236,8 @@ export function briefing(state,now=Date.now()){
   const lessons=(state.lessons||[]).filter(l=>l.status!=='dismissed'&&agents.has(l.agentId)&&current(state,l))
     .map(({sources,repair,...lesson})=>({...lesson,count:sources.length,repair:!!repair,
       stale:!!repair && !state.workflows.some(w=>w.id===repair.workflowId && w.updatedAt===repair.version)}));
-  const runs=new Map(),results=[];
+  const runs=new Map(),results=[],repeats=new Map();
+  let suggestion;
   let minutes=0,completed=0,waiting=0,failed=0;
   for(const job of state.jobs){
     const agent=agents.get(job.agentId);
@@ -202,6 +246,13 @@ export function briefing(state,now=Date.now()){
     if(job.status==='completed'){
       agent.completed++;
       if(job.useful)agent.useful++;
+    }
+    if(!suggestion && !job.scheduleId && !job.workflowRunId && job.status==='completed' && typeof job.prompt==='string' && job.prompt.length>=15 && job.prompt.length<=300 && !job.attachments?.length && /^(check|review|monitor|summarize|report|inspect)\b/i.test(job.prompt)){
+      const k=job.agentId+':'+key(job.prompt);
+      const group=repeats.get(k)||[];
+      group.push(job);repeats.set(k,group);
+      if(group.length===3 && !group.some(j=>j.skipReview) && !state.schedules.some(s=>s.agentId===job.agentId&&s.prompt&&key(s.prompt)===key(job.prompt)))
+        suggestion={id:group[0].id,agentId:job.agentId,prompt:group[0].prompt};
     }
     if(!job.scheduleId)continue;
     const id=job.workflowRunId || job.conversationId;
@@ -220,15 +271,16 @@ export function briefing(state,now=Date.now()){
       if(schedule)schedule.completed++;
       if(Date.parse(endedAt)>=now-7*86400000)minutes+=group.at(-1).savedMinutes||0;
     }
+    if(status==='completed' && job.quietBriefing)continue;
     if(!(Date.parse(endedAt)>since))continue;
     if(status==='completed')completed++;else failed++;
-    results.push({id:job.id,scheduleId:job.scheduleId,useful:job.useful,conversationId:job.conversationId,agentId:job.agentId,status,endedAt,title:job.scheduleTitle||state.schedules.find(s=>s.id===job.scheduleId)?.title||'Scheduled task'});
+    results.push({id:job.id,preview:job.inboxMessage,scheduleId:job.scheduleId,useful:job.useful,conversationId:job.conversationId,agentId:job.agentId,status,endedAt,title:job.scheduleTitle||state.schedules.find(s=>s.id===job.scheduleId)?.title||'Scheduled task'});
   }
   results.sort((a,b)=>b.endedAt.localeCompare(a.endedAt));
   // Review oldest batches first. Keep identical timestamps on the same page.
   let start=Math.max(0,results.length-10);
   while(start && results[start-1].endedAt===results[start].endedAt)start--;
-  return {recentLimit:state.recentLimit||5,since:new Date(since).toISOString(),through:results[start]?.endedAt,remaining:start,completed,failed,waiting,minutes,results:results.slice(start),agents:[...agents.values()],schedules:[...schedules.values()],lessons};
+  return {suggestion,recentLimit:state.recentLimit||5,since:new Date(since).toISOString(),through:results[start]?.endedAt,remaining:start,completed,failed,waiting,minutes,results:results.slice(start),agents:[...agents.values()],schedules:[...schedules.values()],lessons};
 }
 
 // A correction only changes the label on the same site and kind of control.

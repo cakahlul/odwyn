@@ -174,6 +174,7 @@ export function findAgent(state, id = state.agents[0].id) {
 
 export function deleteAgent(state, id) {
   const agent = findAgent(state,id);
+  if (state.schedules.some(s=>s.collaboratorIds?.includes(id))) throw Error('Remove this collaborator from responsibilities before deleting the agent.');
   if (state.agents.length === 1) throw new Error('Keep at least one agent. Add a replacement first.');
   if (state.conversations.some(c=>c.kind==='room' && c.governance && c.memberIds.includes(id))) throw new Error('Update this agent’s room roles and membership before deleting it.');
   if (state.workflows?.some(w=>w.steps.some(s=>s.agentId===id||s.room?.memberIds.includes(id))) || state.workflowRuns?.some(r=>['running','waiting','takeover'].includes(r.status) && (r.agentId===id || r.workflow.steps.some(s=>s.agentId===id||s.room?.memberIds.includes(id))))) throw new Error('Update or finish workflows using this agent before deleting it.');
@@ -338,11 +339,14 @@ export function enqueueSchedules(state, now = new Date(), submit = input=>{
 }) {
   let count = 0;
   for (const schedule of state.schedules) {
-    if (!schedule.enabled || new Date(schedule.nextAt) > now) continue;
+    const early=new Date(schedule.nextAt)>now;
+    if (!schedule.enabled || (early && !schedule.triggered)) continue;
     if (state.jobs.some(j => j.scheduleId === schedule.id && ['queued','running','waiting','takeover','stopping','interrupted'].includes(j.status))) continue;
     try { submit({ prompt:schedule.prompt, actions:schedule.actions, agentId:schedule.agentId, interactionMode:schedule.interactionMode, scheduleId:schedule.id, scheduleTitle:schedule.title, desktopClient:schedule.desktopClient }); delete schedule.error; }
     catch(error) { schedule.enabled=false; schedule.error=error.message; count++; continue; }
     schedule.lastAt = now.toISOString();
+    delete schedule.triggered;
+    if(early){count++;continue;}
     if (schedule.intervalMinutes) schedule.nextAt = new Date(now.valueOf() + schedule.intervalMinutes * 60_000).toISOString();
     else schedule.enabled = false;
     count++;

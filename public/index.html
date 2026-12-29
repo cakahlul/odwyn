@@ -59,6 +59,7 @@
             <summary id="composer-options"><span data-icon="settings"></span><span>Message options</span><small>This turn</small></summary>
             <div id="composer-tools">
               <label class="permission-picker"><span data-icon="shield"></span><select id="interaction-mode" aria-label="Browser and terminal permission" title="Applies to browser and terminal actions. Safe actions still asks for shell commands; Always approve runs them automatically. Detected browser payments and credentials still ask."><option value="confirm">Ask me</option><option value="safe">Approve for me · safe actions</option><option value="allow">Always approve · except payments</option></select></label>
+              <button type="button" data-responsibility data-chat-task><span data-icon="clock"></span><span>Assign responsibility</span></button>
               <button type="button" id="schedule-open" aria-label="Schedule for later"><span data-icon="clock"></span><span>For later</span></button>
             </div>
           </details>
@@ -246,10 +247,34 @@
           <div><label for="schedule-repeat-unit">Unit</label><select id="schedule-repeat-unit"><option value="1">Minutes</option><option value="60">Hours</option><option value="1440">Days</option><option value="10080">Weeks</option></select></div>
         </div>
         <p class="field-hint">Uses your local timezone. Recurring runs can repeat every 15 minutes to 1 year.</p>
+        <div id="responsibility-fields" hidden>
+          <fieldset id="read-grants"><legend>Read automatically</legend>
+            <p class="field-hint">Allow the owner to fetch these fixed GET requests on each run. Select only read-only endpoints. Results go to the agent’s AI provider and may be shared with collaborators.</p>
+            <div id="responsibility-reads"></div>
+          </fieldset>
+          <label>Required sources (one HTTPS prefix per line)<textarea id="responsibility-sources" rows="2" maxlength="8000" placeholder="https://support.example.com/"></textarea></label>
+          <p class="field-hint">List the sites or API paths that must be read before an empty review can stay quiet.</p>
+          <label>App links for replies (one per line)<textarea id="responsibility-apps" rows="2" maxlength="8000" placeholder="https://support.example.com/tickets/"></textarea></label>
+          <p class="field-hint">Enter the shared start of trusted thread URLs, ending in /. Leave blank for reports and drafts only.</p>
+          <button type="button" class="text-button" id="responsibility-google">Add Gmail and Google Chat</button>
+          <label>Autonomy<select id="responsibility-mode"><option value="review">Report only</option><option value="draft">Suggest replies</option><option value="investigate">Investigate and draft</option><option value="approve" selected>Investigate and offer replies for approval</option></select></label>
+          <label>Approved reply delivery<select id="responsibility-delivery"></select></label>
+          <p class="field-hint" id="delivery-guide">For verified API delivery, configure a REST POST connection with JSON body "{{inputs.request}}" and the Odwyn reply protocol.</p>
+          <label>Notify me in Odwyn<select id="responsibility-notify"><option value="urgent">Urgent briefings</option><option value="all">Every actionable briefing</option><option value="off">Inbox only</option></select></label>
+          <div class="form-columns"><label>Quiet from<input id="quiet-start" type="time"></label><label>Until<input id="quiet-end" type="time"></label></div>
+          <p class="field-hint">Optional, in workspace time. Inbox keeps receiving results.</p>
+          <label>Follow up after unanswered days<input type="number" id="follow-days" min="1" max="365" value="3"></label>
+          <label>Instructions<textarea id="responsibility-task" rows="5" maxlength="20000"></textarea></label>
+          <fieldset><legend>Collaborators (optional)</legend><div id="responsibility-team"></div></fieldset>
+          <label><input id="responsibility-selective" type="checkbox"> Let the owner choose which selected collaborators to involve on each run</label>
+          <p class="field-hint">Otherwise all selected collaborators review in order. Participants share findings. The owner prepares one briefing. Tool calls may need approval.</p>
+        </div>
+        <div id="routine-fields">
         <h3>Actions</h3>
         <p class="field-hint">Tasks and skills run in the order shown. Schedule a workflow on its own.</p>
         <div id="schedule-actions"></div>
         <button type="button" id="schedule-add-action" class="secondary-button">Add action</button>
+        </div>
         <template id="schedule-action-template">
           <fieldset class="schedule-action">
             <legend></legend>
@@ -306,7 +331,7 @@
         </aside>
         <div class="profile-controls profile-content">
           <section id="agent-profile-panel" data-profile-step="1" aria-labelledby="agent-title">
-            <h3 id="agent-title">Profile</h3><p class="profile-hint">Name your agent and tell it what to focus on.</p>
+            <h3 id="agent-title">Profile</h3><button type="button" class="text-button" data-responsibility>Assign responsibility</button><p class="profile-hint">Name your agent and tell it what to focus on.</p>
             <label for="agent-name-input">Name</label><input id="agent-name-input" name="name" maxlength="40" required placeholder="e.g. Scout" autocomplete="off">
             <label for="agent-specialization">Focus <span class="optional-label">Optional</span></label><textarea id="agent-specialization" name="specialization" rows="3" maxlength="100000" placeholder="e.g. Compare travel options and plan itineraries."></textarea>
             <div id="specialty-presets" class="specialty-presets" aria-label="Suggested focus"></div>

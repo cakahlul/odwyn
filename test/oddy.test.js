@@ -200,3 +200,9 @@ test('Oddy operates across workspaces independently and binds deletion to an exp
     expect((await (await request('/api/workspaces')).json()).workspaces).toHaveLength(1);
   }finally{connectionServer.stop(true);await app.close();rmSync(directory,{recursive:true,force:true});}
 });
+
+test('Oddy can propose responsibility settings without granting tool approvals',()=>{
+  const parameters={agentId:'owner',prompt:'Check tickets',intervalMinutes:60,at:'2030-01-01T00:00:00Z',selective:true,collaboratorIds:['peer'],replyApps:['https://support.example.org/tickets/'],notify:'urgent'};
+  expect(oddyAction({action:'create_schedule',parameters}).body).toEqual(parameters);
+  expect(()=>oddyAction({action:'create_schedule',parameters:{...parameters,interactionMode:'allow'}})).toThrow();
+});

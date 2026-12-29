@@ -1,3 +1,4 @@
+import {inQuietHours} from './responsibilities.js';
 import {reportPlan} from './reports.js';
 import {briefing,inboxRows} from './team.js';
 import {publicConnection} from './connections.js';
@@ -53,23 +54,29 @@ export function workspaceView(store,runtime,logins,globalId,{conversationId=null
  });
  const fileIds=new Set([...conversations.flatMap(row=>row.messages.flatMap(message=>message.attachments||[])),...jobs.flatMap(job=>job.files||[])]);
  const digest=view==='home'?briefing(state):undefined;
+ const unread=[...inboxRows(state)].filter(({item})=>!item.inboxRead);
+ const alert=unread.find(({job,kind})=>{
+   const s=state.schedules.find(s=>s.id===job.scheduleId);
+   if(!s?.collaboratorIds||s.notify==='off'||inQuietHours(s,state.timeZone))return false;
+   return job.urgent && kind==='attention'||(s.notify==='all'||job.snoozeUntil)&&kind==='reports';
+ });
  if(digest?.results.length){
    const last=store.db.query("SELECT substr(text,1,180) AS preview FROM messages WHERE jobId=? AND role='assistant' ORDER BY position DESC LIMIT 1");
-   for(const result of digest.results)result.preview=last.get(result.id)?.preview;
+   for(const result of digest.results)result.preview ||= last.get(result.id)?.preview;
  }
  return {
-  briefing:digest,inboxUnread:[...inboxRows(state)].filter(({item})=>!item.inboxRead).length,
+  briefing:digest,inboxUnread:unread.length,briefingAlert:alert&&{id:alert.item.id+':'+(alert.job.snoozeUntil||0),urgent:!!alert.job.urgent},
   revision:runtime.revision,scope:`${view}:${conversationId||''}`,conversations,conversationCursor:start+limit<sorted.length?sorted[start+limit-1]?.id:null,jobs,
   agents:state.agents.map(agent=>({...agent,provider:publicProvider(agent.provider),runtime:{...runtime.accounts.get(agent.id),login:logins.get(agent.id)||null}})),
   owner:state.owner,customization:state.customization,appearance:state.appearance,timeZone:state.timeZone,currency:state.currency,preferences:'',
   workspaces:state.workspaces,workspaceSharing:state.workspaceSharing,
   files:state.files.filter((file,index)=>index<50||view==='files'||fileIds.has(file.id)),
-  schedules:state.schedules,
+  schedules:state.schedules.map(({deliveryVersion,readVersions,sentKeys,seenItems,events,...settings})=>settings),
   workflows:state.workflows.map(row=>({checklist:reportPlan(row)?.items,monitor:row.steps.some(s=>s.monitor),...summaryFields(row,['id','name','command','description','inputs','start','maxSteps','taught','delegateId','route']),steps:row.steps.map(step=>summaryFields(step,['id','name','type','agentId'])),...(row.steps.some(s=>s.monitor)?{taught:true}:{})})),
   workflowRuns:state.workflowRuns.filter((row,index)=>view==='workflows'||index<50||row.roomIds?.includes(conversationId)).map(row=>summaryFields(row,['id','workflow','agentId','status','currentStep','createdAt','endedAt','error','roomIds','conversationId','visits','autoAdvanceBlocked'])).map(row=>({...row,workflow:row.roomIds?.includes(conversationId)?row.workflow:row.workflow?{...summaryFields(row.workflow,['id','name','command']),steps:row.workflow.steps?.map(step=>summaryFields(step,['id','name','type','next']))}:undefined})),
   skills:state.skills.map(row=>summaryFields(row,['id','name','command','description'])),
   knowledge:state.knowledge.map(row=>({...summaryFields(row,['id','name','summary','version']),characters:row.content?.length||0})),
-  connections:state.connections.map(row=>summaryFields(publicConnection(row),['id','name','type','enabled','transport','oauth','authenticated','auth','hasCredentials','inputs','url'])),
+  connections:state.connections.map(row=>summaryFields(publicConnection(row),['id','name','type','method','enabled','transport','oauth','authenticated','auth','hasCredentials','inputs','url'])),
   globalProvider:publicProvider(state.globalProvider),globalRuntime:{...runtime.accounts.get(globalId),login:logins.get(globalId)||null},provider:publicProvider(state.provider),
   runtime:{browserEngine:runtime.browser.engine,browserEngines:runtime.browser.engines,webSearch:!!process.env.ODWYN_SEARXNG_URL,account:runtime.account,connectionError:runtime.connectionError,model:state.provider.model,activeJobId:runtime.browser.owner||runtime.activeJobs()[0]?.id||null,activeJobIds:runtime.activeJobs().map(job=>job.id),takeover:runtime.takeover,browserOpen:!!runtime.browser.context,rateLimits:runtime.rateLimits||null,login:logins.get(state.agents[0].id)||null},
   memory:store.memory?.status()||{mode:'keyword',ready:0,pending:0},
@@ -93,9 +100,9 @@ export function inbox(store,filter,agentId,offset){
       continue;
     }
     entries.push({id:item.id,agentId:job.agentId,conversationId:chat.id,title:job.scheduleTitle||chat.title,kind,read,
-      at:job.endedAt||job.createdAt,preview:job.pending?.detail?.slice(0,240)||job.pending?.title||job.error?.slice(0,240)||job.inboxMessage,pending:!!job.pending});
+      urgent:!!job.urgent,at:job.endedAt||job.createdAt,preview:job.pending?.detail?.slice(0,240)||job.pending?.title||job.error?.slice(0,240)||job.inboxMessage,pending:!!job.pending});
   }
-  entries.sort((a,b)=>Number(b.pending)-Number(a.pending)||b.at.localeCompare(a.at));
+  entries.sort((a,b)=>Number(b.pending)-Number(a.pending)||Number(!!b.urgent&&!b.read)-Number(!!a.urgent&&!a.read)||b.at.localeCompare(a.at));
   const items=entries.slice(offset,offset+20);
   for(const item of items)item.preview ||= last.get(item.id)?.preview || 'Open the conversation for details.';
   return {items,total:entries.length};

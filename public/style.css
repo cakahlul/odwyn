@@ -1173,7 +1173,7 @@ button.attachment-preview:hover { background:var(--paper); }
 :is(#preferences-form,#schedule-form,#room-form,#workflow-run-form,#knowledge-form) { display:flex; flex-direction:column; min-height:0; flex:1; }
 .modal-fields { overflow-y:auto; min-height:0; padding:0 3px 16px; }
 #schedule-dialog>.modal-top { justify-content:flex-end; }
-.schedule-action { min-width:0; margin:0 0 12px; padding:0 12px 8px; border:1px solid var(--line); border-radius:12px; }
+.schedule-action, #responsibility-fields fieldset { min-width:0; margin:0 0 12px; padding:0 12px 8px; border:1px solid var(--line); border-radius:12px; }
 .schedule-action legend { padding:0 5px; font-size:13px; font-weight:600; }
 .schedule-action-buttons { display:flex; justify-content:flex-end; gap:16px; }
 .schedule-action-buttons button { min-height:44px; }

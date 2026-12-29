@@ -1,3 +1,4 @@
+import {replyChannel} from './replies.js';
 import {renderDiagram} from './diagrams.js';
 import { Marked, Renderer } from '/vendor/marked.js';
 
@@ -230,6 +231,26 @@ markdown.use({ renderer: {
   },
 } });
 
+function briefingItem(item,index,response){
+  if(response.autonomy==='review')return reviewItem(item,index);
+  const channel=(!response.delivery||item?.account&&item?.messageId)&&replyChannel(item,response.replyApps),done=response.actions?.[index];
+  const details=channel && !done ? {...item,draft:null} : item;
+  const summary=reviewItem(details,index);
+  if(done)return summary+`<p>${done.action==='send'?'Reply requested. Check the agent’s delivery report.':'Revision requested.'}</p>`;
+  return `${summary}<form class="result-response" data-result-job="${esc(response.jobId)}" data-result-message="${esc(response.messageId)}" data-briefing>
+    <fieldset ${response.disabled?'disabled':''}><legend>Item ${index+1}</legend>
+    <input type="hidden" name="selected" value="${index}">
+    ${channel?`<input type="hidden" name="threadUrl" value="${esc(item.threadUrl)}"><input type="hidden" name="recipient" value="${esc(item.recipient)}">
+    <label class="result-response-notes">${esc(channel)} reply to ${esc(item.recipient)}<textarea rows="4" maxlength="8000" name="draft">${esc(item.draft)}</textarea></label>`:''}
+    <label class="result-response-notes">Revision notes (optional)<textarea name="answer" rows="2" maxlength="8000" placeholder="What should I check or change?"></textarea></label>
+    ${response.delivery&&channel?`<p>Via ${esc(response.delivery)} · Account ${esc(item.account)}</p><label><input type="checkbox" name="repeat"> After verified delivery, automatically send this exact response to future identical messages from the same recipient in this thread. Replaces the previous rule for this responsibility.</label><input type="hidden" name="incoming" value="${esc(item.latestMessage)}"><input type="hidden" name="account" value="${esc(item.account)}">`:''}
+    <label><input type="checkbox" name="remember"> Remember these notes for future reviews of this responsibility</label>
+    ${channel?'<label><input type="checkbox" name="contactOnly"> Limit remembered notes to this recipient</label>':''}
+    <div class="result-response-footer"><button class="secondary-button" value="revise">Investigate and revise</button>
+    ${channel?'<button class="primary-button" value="send">Approve and send</button>':''}</div></fieldset>
+    <p class="result-response-status" role="status"></p></form>`;
+}
+
 export function richText(text, { cards = true, response = null } = {}) {
   const container = document.createElement('div'); container.className = 'message-text';
   let structured = false;
@@ -240,7 +261,11 @@ export function richText(text, { cards = true, response = null } = {}) {
         const items=data[response.items];
         if(Array.isArray(items) && items.length<=100) {
           structured=answerBlock({type:'review',title:data.title || response.title,summary:data.summary,prUrl:data.prUrl,url:data.url,commit:data.commit,items});
-          if(structured) {
+          if(structured && response.briefing){
+            const template=document.createElement('template');template.innerHTML=structured;
+            if(items.length)template.content.querySelector('.review-items').innerHTML=items.map((item,index)=>briefingItem(item,index,response)).join('');
+            structured=template.innerHTML;
+          }else if(structured) {
             const form=`<form class="result-response" data-result-job="${esc(response.jobId)}" data-result-message="${esc(response.messageId)}"><fieldset ${response.disabled || response.sent ? 'disabled' : ''}><legend>Select items to send</legend><div class="review-items">${items.map((item,index)=>reviewItem(item,index,String(index),response.selected?.includes(String(index)))).join('')}</div><label class="result-response-notes">Instructions or edits (optional)<textarea name="answer" rows="2" maxlength="8000" placeholder="Add context for the agent…">${esc(response.notes || '')}</textarea></label><div class="result-response-footer"><small>${response.sent ? 'Selection sent to the agent.' : response.disabled ? 'Available after the current work finishes.' : 'Sends your selection to the agent as a new message.'}</small><button type="submit" class="primary-button" ${!items.length ? 'disabled' : ''}>${esc(response.sent ? 'Sent to agent' : response.label)}${icon('arrow-up')}</button></div></fieldset><p class="result-response-status" role="status"></p></form>`;
             const template=document.createElement('template');template.innerHTML=structured;
             template.content.querySelector('.review-items').outerHTML=form;structured=template.innerHTML;
@@ -283,10 +308,17 @@ export function richText(text, { cards = true, response = null } = {}) {
   container.querySelectorAll('.result-response').forEach(form=>form.addEventListener('submit',async event=>{
     event.preventDefault();const fields=new FormData(form),selected=fields.getAll('selected'),status=form.querySelector('[role=status]'),fieldset=form.querySelector('fieldset');
     if(!selected.length){status.textContent='Select at least one item.';return;}
+    const action=event.submitter?.value;
+    const extra=form.hasAttribute('data-briefing')?{action,repeat:fields.has('repeat'),remember:fields.has('remember'),contactOnly:fields.has('contactOnly'),recipient:fields.get('recipient'),threadUrl:fields.get('threadUrl'),draft:fields.get('draft')}:{};
+    if(action==='send'){
+      if(fields.get('answer').trim()){status.textContent='Use Investigate and revise first, or clear the notes.';return;}
+      if(extra.repeat && !confirm(`Allow future automatic replies from ${fields.get('account')} to ${extra.recipient} in ${extra.threadUrl} only?\nIncoming: ${fields.get('incoming')}\nAlways reply: ${extra.draft}`))return;
+      if(!confirm(`Send this exact reply to ${extra.recipient}?\n${extra.threadUrl}\n\n${extra.draft}`))return;
+    }
     fieldset.disabled=true;status.textContent='Sending selection…';
     try {
-      const job=await api(`/api/jobs/${form.dataset.resultJob}/respond`,{messageId:form.dataset.resultMessage,selected,answer:fields.get('answer')});
-      status.textContent='Selection sent to the agent.';form.querySelector('button').textContent='Sent to agent';
+      const job=await api(`/api/jobs/${form.dataset.resultJob}/respond`,{messageId:form.dataset.resultMessage,selected,answer:fields.get('answer').trim(),...extra});
+      status.textContent='Selection sent to the agent.';if(!action)form.querySelector('button').textContent='Sent to agent';
       form.dispatchEvent(new CustomEvent('result-response-sent',{bubbles:true,detail:job}));
     } catch(error){fieldset.disabled=false;status.textContent=error.message || 'Could not send selection.';}
   }));
