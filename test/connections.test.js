@@ -304,7 +304,7 @@ test('a taught Datadog MCP-only report reaches a saved sheet API and verifies it
   await runtime.refreshAccount();
   const job=runtime.submit({prompt:'/daily'});await runtime.drain();await runtime.starting;
   const exposed=provider.calls.find(c=>c.method==='thread/start').params.dynamicTools.map(t=>t.name);
-  expect(exposed).toContain('odwyn_connection');expect(exposed).not.toContain('odwyn_browser');
+  expect(exposed).toContain('odwyn_connection');expect(exposed).toContain('odwyn_browser');expect(exposed).toContain('odwyn_sheet_browser');
   const call=async(tool,args,approve=false)=>{
     const task=runtime.handleRequest({id:crypto.randomUUID(),method:'item/tool/call',params:{threadId:job.threadId,tool,arguments:args}});
     if(approve){
@@ -341,3 +341,45 @@ test('a taught Datadog MCP-only report reaches a saved sheet API and verifies it
   expect(provider.calls.filter(c=>c.method==='thread/start').at(-1).params.dynamicTools.map(t=>t.name)).not.toContain('odwyn_connection');
  }finally{await runtime.close();store.close();server.stop(true);for(const m of sessions)await m.close();rmSync(directory,{recursive:true,force:true});}
 },15000);
+
+test('connection lessons can switch to an approved site and back and remember a clarification',async()=>{
+ const server=Bun.serve({port:0,fetch:()=>Response.json({count:7})});
+ const directory=mkdtempSync(join(tmpdir(),'odwyn-mixed-')),store=openStore(directory),provider=new Provider();
+ const browser={async action(a){return this.last={url:a.url||this.last.url,text:'Summary',elements:[]};}};
+ const runtime=new Runtime({store,codex:provider,browser,workspace:directory});
+ try{
+  const s=store.state,source=validateConnection({name:'Metrics',type:'rest',url:server.url.href});
+  const other=validateConnection({name:'Other',type:'rest',url:server.url.href});
+  s.connections.push(source,other);
+  s.workflows.push(validateWorkflow({name:'Summary',command:'summary',taught:true,steps:[
+   {id:'check',type:'agent',prompt:'Check metrics',monitor:{connectionId:source.id,period:'today'}}
+  ]},s));
+  await runtime.refreshAccount();
+  const job=runtime.submit({prompt:'/summary'});await runtime.drain();await runtime.starting;
+  const call=async(tool,args,approve=false)=>{
+    const task=runtime.handleRequest({id:crypto.randomUUID(),method:'item/tool/call',params:{threadId:job.threadId,tool,arguments:args}});
+    if(approve){
+      for(let i=0;!job.pending&&i<100;i++)await Bun.sleep(5);
+      expect(job.pending).toBeTruthy();
+      runtime.answer(job.id,{requestId:job.pending.id,...(approve===true?{decision:'allow'}:approve)});
+    }
+    await task;
+    return provider.replies.at(-1).result;
+  };
+  const support={id:other.id,purpose:'support'};
+  expect((await call('odwyn_connection',{action:'inspect',...support})).success).toBe(true);
+  expect((await call('odwyn_connection',{action:'call',...support},{decision:'deny'})).success).toBe(false);
+  expect((await call('odwyn_connection',{action:'inspect',id:source.id})).success).toBe(true);
+  const query={action:'call',id:source.id};
+  expect((await call('odwyn_connection',query,true)).success).toBe(true);
+  expect((await call('odwyn_browser',{action:'navigate',url:'https://example.org/',reason:'Check summary'},true)).success).toBe(true);
+  expect((await call('odwyn_browser',{action:'read'})).success).toBe(true);
+  expect((await call('odwyn_connection',query,true)).success).toBe(true);
+  const answer='Use the browser for the spreadsheet';
+  expect((await call('odwyn_ask',{question:'Which tool for the sheet?'},{answer,remember:true})).success).toBe(true);
+  runtime.conversation(job).messages.push({role:'assistant',jobId:job.id,text:'Verified.'});
+  runtime.finish(job,'completed');
+  runtime.submit({prompt:'/summary'});await runtime.drain();await runtime.starting;
+  expect(provider.calls.filter(c=>c.method==='thread/start').at(-1).params.developerInstructions).toContain(answer);
+ }finally{await runtime.close();store.close();server.stop(true);rmSync(directory,{recursive:true,force:true});}
+});

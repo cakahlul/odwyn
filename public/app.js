@@ -1842,7 +1842,7 @@ document.addEventListener('submit', async event => {
   $('#view').scrollTo({top:$('#view').scrollHeight,behavior:'instant'});
   let failed = false;
   try {
-    await api(`/api/jobs/${job.id}/answer`,{requestId:form.dataset.request,answer,selected});
+    await api(`/api/jobs/${job.id}/answer`,{requestId:form.dataset.request,answer,selected,remember:data.has('remember')});
     void refresh();
   } catch (error) { failed = true; pendingSend = null; selectState(); handleError(error); }
   finally {

@@ -438,7 +438,7 @@ export function setupBrowser(stateGetter) {
   };
   document.addEventListener('submit',async event=>{
     const form=event.target;
-    if(form.id!=='teach-form')return;
+    if(form.id!=='teach-form'||form.querySelector('#lesson-source').value)return;
     event.preventDefault();
     const error=form.querySelector('[role=alert]'),button=form.querySelector('button');
     if(button.disabled)return;

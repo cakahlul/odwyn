@@ -57,8 +57,8 @@ test('spreadsheet approval, conflict checks and readback after reload in a local
     }};
     const publish={action:'publish',tab:'Reports',header:'C1',labelCells:['A2','A3']};
     await expect(sheetAction(runtime,job,publish)).rejects.toThrow('Capture all');
-    job.reportValues={1:{percent:99,widget:'Login rate'},2:{percent:98.65,widget:'SMS rate'}};
     await sheetAction(runtime,job,{action:'inspect'});
+    job.reportValues={1:{percent:99,widget:'Login rate'},2:{percent:98.65,widget:'SMS rate'}};
     await page.evaluate(()=>localStorage.C2='=1');
     await expect(sheetAction(runtime,job,publish)).rejects.toThrow('formula');
     await page.evaluate(()=>delete localStorage.C2);

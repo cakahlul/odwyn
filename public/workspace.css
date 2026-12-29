@@ -2497,7 +2497,7 @@ input[type=color]::-moz-color-swatch { border:0; border-radius:6px; }
 .teach-page :is(h2,p) {margin:0}
 .teach-page h2 {font-size:20px}
 #teach-form label {display:grid;gap:8px;font-weight:600;font-size:14px}
-#teach-form :is(input,textarea) {width:100%;min-width:0;box-sizing:border-box;padding:14px;border-radius:12px;border:1px solid var(--line);font:inherit;font-weight:400;color:var(--ink);background:var(--surface)}
+#teach-form :is(input,textarea,select) {width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:14px;border-radius:12px;border:1px solid var(--line);font:inherit;font-weight:400;color:var(--ink);background:var(--surface)}
 #teach-form button {justify-self:start}
 #teach-form [role=alert]:empty {display:none}
 #teach-demo {width:min(1350px,96vw);max-width:96vw;max-height:96dvh;padding:clamp(12px,2vw,24px);overflow:auto}

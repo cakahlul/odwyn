@@ -20,6 +20,10 @@ Return to **My lessons** to try or schedule a saved lesson. **Zoom in** makes sm
 
 For a dashboard check or daily percentage report, choose **How should I get the data?** when reviewing your demonstration. For an existing lesson, open **Workflows → Run**. You can change the choice for that run without recording again.
 
+Open **Teach Me** and choose a saved connection or show the task in the browser. With **Try connections first**, your agent can switch tools at each step. For example, it can query Datadog, inspect a spreadsheet in the browser and return to Datadog for missing details.
+
+If the agent asks which tool to use, give a specific answer like “Use the browser for the spreadsheet.” Select **Remember my answer** to reuse it on future runs of this task. This saves a preference. New sites and spreadsheet updates still need approval.
+
 - **Try connections first** lets the agent look for a matching saved connection. If it cannot do the work, the agent can use the browser where permitted.
 - **Connections only** keeps the browser closed during execution. Use this when both the source and destination have compatible connections.
 - **Browser only** disables saved connections for that run. Agent restrictions still apply.

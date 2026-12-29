@@ -314,6 +314,7 @@ test('Teach Me inspects a moving API card and requires fresh evidence',async()=>
     s.provider.configured=s.globalProvider.configured=true;
     await app.runtime.refreshAccount();
     await app.browser.start();
+    s.connections.push({id:'metrics',name:'Service metrics',enabled:true,type:'rest',method:'GET',url:'https://api.example.com'});
     const dashboard=()=>app.browser.context.route('**/*',route=>route.fulfill({contentType:'text/html',body:pass?'<p>Dev 100%</p><aside>Prod checkout success 96%</aside>':'<p>24h</p><div>Prod checkout success 99%</div><p>Dev 100%</p>'}));
     await dashboard();
     const page=await newPageWithoutTutorials(browser,{httpCredentials});
@@ -321,6 +322,17 @@ test('Teach Me inspects a moving API card and requires fresh evidence',async()=>
     await page.goto(server.url.href);
     await chatAction(page,'#tools-open');
     await page.click('#tools-dialog [data-view=teach]');
+    await page.selectOption('#lesson-source','metrics');
+    await page.fill('#lesson-goal','Check yesterday’s service errors.');
+    await page.click('#teach-form button');
+    await page.waitForSelector('#lesson-review [name=target]');
+    expect(app.runtime.takeover).toBeFalsy();
+    await page.click('#lesson-review [type=submit]');
+    await page.waitForSelector('#workflow-run-dialog[open]');
+    expect(s.workflows[0].steps[0].monitor).toMatchObject({connectionId:'metrics'});
+    expect(s.workflows[0].steps[0].monitor.start).toBeUndefined();
+    expect(await page.locator('#workflow-run-inputs [data-lesson-route] option').count()).toBe(3);
+    await page.click('#workflow-run-dialog [data-run-close]');
     await page.fill('#lesson-site',start);
     await page.fill('#lesson-goal','Check yesterday’s checkout API success rate.');
     if(process.env.ODWYN_GUIDE_SHOTS){
