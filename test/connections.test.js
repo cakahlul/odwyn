@@ -284,6 +284,7 @@ test('a taught Datadog MCP-only report reaches a saved sheet API and verifies it
   }
   const transport=new WebStandardStreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
   const mcp=new McpServer({name:'metrics',version:'1'});
+  for(let i=0;i<50;i++)mcp.registerTool('other_'+i,{description:'x'.repeat(3800)},async()=>({content:[]}));
   mcp.registerTool('query_rate',{inputSchema:{from:z.string(),to:z.string()}},async()=>({content:[{type:'text',text:'Login 98.3%'}]}));
   await mcp.connect(transport);sessions.push(mcp);return transport.handleRequest(request);
  }});
@@ -317,6 +318,15 @@ test('a taught Datadog MCP-only report reaches a saved sheet API and verifies it
   };
   expect((await call('odwyn_browser',{action:'navigate',url:job.workflowStep.monitor.start})).success).toBe(false);
   for(const c of [source,read,write])expect((await call('odwyn_connection',{action:'inspect',id:c.id})).success).toBe(true);
+  const inspect=async options=>JSON.parse((await call('odwyn_connection',{action:'inspect',id:source.id,...options})).contentItems[0].text);
+  const directoryPage=await inspect({});
+  expect(directoryPage.total).toBe(51);
+  expect(JSON.stringify(directoryPage).length).toBeLessThan(10000);
+  expect((await inspect({offset:directoryPage.nextOffset})).tools[0].name).toBe('query_rate');
+  expect((await inspect({operation:'query_rate'})).inputSchema.properties.from.type).toBe('string');
+  const before=sessions.length;
+  expect((await call('odwyn_connection',{action:'call',id:source.id,operation:'made_up'})).success).toBe(false);
+  expect(sessions.length).toBe(before);
   expect(job.observed).toBeFalsy();
   expect((await call('odwyn_connection',{action:'call',id:read.id,inputs:{spreadsheetId:'fixture'}})).success).toBe(false);
   expect(reads).toBe(0);
