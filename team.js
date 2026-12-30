@@ -55,15 +55,21 @@ export function learn(state,job,text,method){
   return method?'observed':'pending';
 }
 
-export function rememberAnswer(state,job,text){
+function pastQuestion(state,lesson){
+  if(lesson.question||lesson.origin!=='Clarification')return lesson.question;
+  const source=state.jobs?.find(j=>j.id===lesson.sources?.[0]&&j.agentId===lesson.agentId);
+  return source?.ownerAnswers?.find(a=>a.answer===lesson.text)?.question?.slice(0,1000);
+}
+
+export function rememberAnswer(state,job,text,question){
   const scope=responsibility(state,job);
   if(!scope)throw Error('The assignment changed. Refresh before saving a preference.');
   const lessons=state.lessons ||= [];
-  const existing=lessons.find(l=>!l.repair&&!l.method&&current(state,l)&&l.agentId===job.agentId&&l.workflowId===scope.workflowId&&l.scheduleId===scope.scheduleId&&key(l.text)===key(text));
+  const existing=lessons.find(l=>!l.repair&&!l.method&&current(state,l)&&l.agentId===job.agentId&&l.workflowId===scope.workflowId&&l.scheduleId===scope.scheduleId&&key(l.text)===key(text)&&pastQuestion(state,l)===question);
   if(existing?.status==='approved')return;
   if(lessons.filter(l=>l.agentId===job.agentId&&l.status==='approved'&&current(state,l)).length>=20)throw Error('Forget an old preference on Home before saving another.');
   if(existing)existing.status='approved';
-  else lessons.unshift({id:randomUUID(),agentId:job.agentId,...scope,text,status:'approved',origin:'Clarification',sources:[job.id],createdAt:new Date().toISOString()});
+  else lessons.unshift({id:randomUUID(),agentId:job.agentId,...scope,text,question,status:'approved',origin:'Clarification',sources:[job.id],createdAt:new Date().toISOString()});
 }
 
 export function learnFromRun(state,job){
@@ -226,7 +232,10 @@ export function guidance(state,job){
   const routine=scope?.scheduleId&&state.schedules.find(s=>s.id===scope.scheduleId&&s.agentId===job.agentId);
   const relevant=(state.lessons||[]).filter(l=>!l.archived&&!l.repair&&l.agentId===job.agentId&&
     (!l.scheduleId||l.scheduleId===scope?.scheduleId)&&(!l.workflowId||l.workflowId===scope?.workflowId&&l.version===scope.version));
-  const notes=relevant.filter(l=>l.status==='approved').map(l=>l.text);
+  const notes=relevant.filter(l=>l.status==='approved').map(l=>{
+    const question=pastQuestion(state,l);
+    return question?{pastQuestion:question,ownerAnswer:l.text}:l.text;
+  });
   const experience=[...new Set(relevant.filter(l=>l.status==='observed'&&methods[l.method]).map(l=>methods[l.method]))];
   return notes.length||experience.length||routine?.goal?JSON.stringify({goal:routine?.goal,preferences:notes,experience}):'';
 }

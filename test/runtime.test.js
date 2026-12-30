@@ -897,7 +897,7 @@ test('a taught daily sheet report uses live tools and cannot finish on a confide
       {id:'report',type:'agent',tools:[],prompt:'Report the success rates.'}
     ]},s);
     s.workflows.push(w);
-    const job=runtime.submit({prompt:'/health'});
+    const job=runtime.submit({prompt:'/health',interactionMode:'allow'});
     await runtime.drain();
     expect(job.workflowStepId).toBe('verify_report');
     expect(codex.calls.find(c=>c.method==='thread/start').params.dynamicTools.map(t=>t.name)).toContain('odwyn_report');
@@ -917,6 +917,7 @@ test('a taught daily sheet report uses live tools and cannot finish on a confide
     expect(job.error).toContain('Incomplete — missing verified readings for Email');
     const retry=runtime.retry(job.id);
     await runtime.drain();
+    expect(retry.interactionMode).toBe('allow');
     expect(retry.reportValues).toEqual(job.reportValues);
     expect(retry.reportValues).not.toBe(job.reportValues);
     delete retry.reportValues; // Simulate a retry made before the fix.

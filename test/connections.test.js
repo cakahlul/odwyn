@@ -371,6 +371,7 @@ test('connection lessons can switch to an approved site and back and remember a 
     if(approve){
       for(let i=0;!job.pending&&i<100;i++)await Bun.sleep(5);
       expect(job.pending).toBeTruthy();
+      if(approve.remember)runtime.requests.get(job.pending.id).waitingSince-=3600000;
       runtime.answer(job.id,{requestId:job.pending.id,...(approve===true?{decision:'allow'}:approve)});
     }
     await task;
@@ -387,9 +388,13 @@ test('connection lessons can switch to an approved site and back and remember a 
   expect((await call('odwyn_connection',query,true)).success).toBe(true);
   const answer='Use the browser for the spreadsheet';
   expect((await call('odwyn_ask',{question:'Which tool for the sheet?'},{answer,remember:true})).success).toBe(true);
+  expect(job.ownerWaitMs).toBeGreaterThanOrEqual(3600000);
+  expect(s.lessons[0].question).toBe('Which tool for the sheet?');
+  delete s.lessons[0].question; // Older saved answers only reference the source job.
   runtime.conversation(job).messages.push({role:'assistant',jobId:job.id,text:'Verified.'});
   runtime.finish(job,'completed');
   runtime.submit({prompt:'/summary'});await runtime.drain();await runtime.starting;
   expect(provider.calls.filter(c=>c.method==='thread/start').at(-1).params.developerInstructions).toContain(answer);
+  expect(provider.calls.filter(c=>c.method==='thread/start').at(-1).params.developerInstructions).toContain('Which tool for the sheet?');
  }finally{await runtime.close();store.close();server.stop(true);rmSync(directory,{recursive:true,force:true});}
 });
