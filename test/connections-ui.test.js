@@ -74,11 +74,13 @@ test('Connections creates, edits and tests requests through the browser at deskt
   expect(requestCount).toBe(beforeImport+1);await page.locator('[data-connection-test-close]').click();
   await page.locator('#connection-new').click();await form.locator('[name=type]').selectOption('mcp');
   await form.locator('[name=name]').fill('Gmail');await form.locator('[name=url]').fill('https://gmailmcp.googleapis.com/mcp/v1self');await form.locator('[name=auth]').selectOption('oauth');
+  await form.locator("[name=oauthCallback]").selectOption("host");
   await form.getByText('Google Workspace OAuth credentials').click();
   await form.locator('[name=oauthClientId]').fill('odwyn-test.apps.googleusercontent.com');await form.locator('[name=oauthClientSecret]').fill('ui-google-private');await form.locator('[name=oauthScopes]').fill('https://www.googleapis.com/auth/gmail.readonly');
   await form.locator('.primary-button').click();await page.locator('#connection-editor').waitFor({state:'hidden'});
   const gmail=app.runtime.state.connections.find(row=>row.name==='Gmail');
   await page.locator(`[data-connection-edit="${gmail.id}"]`).click();await form.getByText('Google Workspace OAuth credentials').click();
+  expect(await form.locator("[name=oauthCallback]").inputValue()).toBe("host");
   expect(await form.locator('[name=oauthRedirectUrl]').isVisible()).toBe(true);
   expect(await form.locator('[name=oauthRedirectUrl]').inputValue()).toBe(server.url.origin+'/api/connections/oauth/callback');
   expect(await form.locator('[name=oauthClientSecret]').inputValue()).toBe('');

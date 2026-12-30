@@ -112,8 +112,14 @@ export function createApp(options = {}) {
   }
   const reports=createConversationReports({state:store.state,readMessages:id=>store.records.allMessages(id),redact:text=>store.credentials.redact(text),createProvider:(agent,reportWorkspace)=>new AIProvider({config:{...agent.provider},home,workspace:reportWorkspace,isolated:!!options.workspaceId&&!options.oddyHome,...options.providerOptions})});
   const connectionLogins=new Map();
-  const connectionRedirect=mcpOAuthOrigin.origin+'/api/connections/oauth/callback'+(options.workspaceId?'?workspace='+encodeURIComponent(options.workspaceId):'');
-  runtime.connectionOptions=connection=>connection.oauth?{authProvider:mcpOAuthProvider(connection,connectionRedirect,()=>runtime.changed(),{state:randomUUID()})}:{};
+  function connectionRedirect(connection){
+    const host=new URL(connection.url||origin).hostname;
+    const loopback=connection.oauthCallback==='loopback'||connection.oauthCallback!=='host'&&(host==='mcp.atlassian.com'||/^mcp\.datadoghq\.(com|eu)$/.test(host)||/^mcp\.(us3|us5|ap1|ap2)\.datadoghq\.com$/.test(host));
+    const callback=connection.oauthCallback==='host'||!loopback&&host.endsWith('.googleapis.com')?new URL(origin):mcpOAuthOrigin;
+    const base=loopback&&!['localhost','127.0.0.1','[::1]'].includes(callback.hostname)?'http://127.0.0.1:4317':callback.origin;
+    return base+'/api/connections/oauth/callback'+(options.workspaceId?'?workspace='+encodeURIComponent(options.workspaceId):'');
+  }
+  runtime.connectionOptions=connection=>connection.oauth?{authProvider:mcpOAuthProvider(connection,connectionRedirect(connection),()=>runtime.changed(),{state:randomUUID()})}:{};
   async function finishConnectionLogin(url){
     const state=url.searchParams.get('state'),pending=connectionLogins.get(state);
     connectionLogins.delete(state);
@@ -121,15 +127,17 @@ export function createApp(options = {}) {
     const connection=store.state.connections.find(row=>row.id===pending.id);
     if(!connection||!connection.enabled||connection.apiKey!==pending.credentials)throw Error('Connection changed. Start sign-in again.');
     if(url.searchParams.get('error')||!url.searchParams.get('code'))throw Error('MCP sign-in was not completed.');
-    const provider=mcpOAuthProvider(connection,connectionRedirect,()=>runtime.changed(),pending);
+    const provider=mcpOAuthProvider(connection,connectionRedirect(connection),()=>runtime.changed(),pending);
     const Transport=connection.transport==='sse'?SSEClientTransport:StreamableHTTPClientTransport;
     const transport=new Transport(new URL(connection.url),{authProvider:provider,fetch:(url,init={})=>fetch(url,{...init,signal:AbortSignal.timeout(connection.timeoutMs)})});
     try{await transport.finishAuth(url.searchParams.get('code'));}finally{await transport.close().catch(()=>{});}
   }
-  browser.httpsCallback=mcpOAuthOrigin.protocol==='https:';
+  browser.httpsCallback=new URL(origin).protocol==='https:'||mcpOAuthOrigin.protocol==='https:';
   browser.onOAuthCallback=async url=>{
-    const expected=new URL(connectionRedirect);
-    if(url.origin!==expected.origin||url.pathname!==expected.pathname||url.searchParams.get('workspace')!==expected.searchParams.get('workspace')||!connectionLogins.has(url.searchParams.get('state')))return null;
+    const pending=connectionLogins.get(url.searchParams.get('state'));
+    if(!pending)return null;
+    const expected=new URL(pending.redirectUrl);
+    if(url.origin!==expected.origin||url.pathname!==expected.pathname||url.searchParams.get('workspace')!==expected.searchParams.get('workspace'))return null;
     try{
       await finishConnectionLogin(url);
       return new Response('<h1>MCP connected</h1><p>Sign-in completed. You can return to Connections or continue your task.</p>',{headers:{...headers,'content-type':'text/html; charset=utf-8'}});
@@ -502,13 +510,13 @@ export function createApp(options = {}) {
             if(req.headers.get('sec-fetch-site')==='cross-site'||req.headers.has('origin')&&!allowedOrigin(req.headers.get('origin'),origin))return response({error:'Request origin rejected.'},403);
             return response(connectionSecrets(existing).headers||{});
           }
-          if(req.method==='GET'&&!action)return response(id?{...publicConnection(existing),oauthRedirectUrl:connectionRedirect}:store.state.connections.map(publicConnection));
+          if(req.method==='GET'&&!action)return response(id?{...publicConnection(existing),oauthRedirectUrl:connectionRedirect(existing)}:store.state.connections.map(publicConnection));
           if(req.method==='POST'&&id&&action==='authorize'){
             if(existing.type!=='mcp'||!existing.oauth||!existing.enabled)throw Error('Enable OAuth on a remote MCP connection first.');
             if(runtime.activeJobs().length)throw Error('Stop the active task before opening MCP sign-in.');
             for(const [state,pending] of connectionLogins)if(pending.expires<Date.now()||pending.id===id)connectionLogins.delete(state);
-            const pending={id,state:randomUUID(),expires:Date.now()+10*60_000};
-            const authProvider=mcpOAuthProvider(existing,connectionRedirect,()=>runtime.changed(),pending);
+            const pending={id,redirectUrl:connectionRedirect(existing),state:randomUUID(),expires:Date.now()+10*60_000};
+            const authProvider=mcpOAuthProvider(existing,pending.redirectUrl,()=>runtime.changed(),pending);
             try{
               await executeConnection(existing,{}, {authProvider});
               // Some servers accept anonymous connections; only report success when tokens were really saved.
@@ -517,7 +525,7 @@ export function createApp(options = {}) {
             }catch(error){if(!pending.url)throw error;}
             if(!pending.url)throw Error('This MCP server did not offer a sign-in page.');
             pending.credentials=existing.apiKey;connectionLogins.set(pending.state,pending);
-            if(client){runtime.changed();return response({authorizationUrl:pending.url,external:true});}
+            if(client&&new URL(pending.redirectUrl).origin===new URL(origin).origin){runtime.changed();return response({authorizationUrl:pending.url,external:true});}
             if(new URL(pending.url).origin==='https://accounts.google.com'){runtime.changed();return response({authorizationUrl:pending.url,redirect:true});}
             await browser.action({action:'navigate',url:pending.url},()=>!runtime.activeJobs().length);
             runtime.changed();

@@ -65,6 +65,10 @@ export function validateConnection(input,previous){
  }else{
   if(!['http','sse','stdio'].includes(transport))throw Error('Choose HTTP, SSE or stdio transport.');
   result.transport=transport;result.oauth=input.oauth===true;
+  if(result.oauth){
+   result.oauthCallback=input.oauthCallback??'auto';
+   if(!['auto','host','loopback'].includes(result.oauthCallback))throw Error('Choose a valid OAuth callback.');
+  }
   if(transport==='stdio'){
    try{result.command=textInput(input.command,1000);}
    catch{throw Error('Enter an executable for the local MCP server, up to 1000 characters.');}

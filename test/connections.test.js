@@ -84,6 +84,7 @@ import {createApp} from '../server.js';
 import {Runtime} from '../runtime.js';
 import {validateWorkflow} from '../workflows.js';
 class Provider extends EventEmitter{
+ configure(){}
  child={};calls=[];replies=[];
  async request(method,params){this.calls.push({method,params});return method==='account/read'?{account:{type:'chatgpt'}}:method.startsWith('thread/')?{thread:{id:'thread'}}:{turn:{id:'turn'}};}
  respond(id,result){this.replies.push({id,result});}reject(){}stop(){}
@@ -156,6 +157,12 @@ for(const [callbackOrigin,workspaceId,managed] of [[undefined,undefined],['http:
  try{
   const connection=await(await request('/api/connections','POST',{name:'OAuth MCP',type:'mcp',url:`http://localhost:${oauth.port}/mcp`,oauth:true})).json();
   const connectionsView='/api/state?view=connections';
+  if(!workspaceId){
+   for(const [host,base] of [["mcp.atlassian.com","http://127.0.0.1:4317"],["mcp.datadoghq.com","http://127.0.0.1:4317"],["drivemcp.googleapis.com",origin]]){
+    const row=await(await request("/api/connections","POST",{name:host,type:"mcp",url:"https://"+host+"/mcp/v1",oauth:true})).json();
+    expect((await(await request("/api/connections/"+row.id)).json()).oauthRedirectUrl).toBe(base+"/api/connections/oauth/callback");
+   }
+  }
   expect((await(await request(connectionsView)).json()).connections).toContainEqual(expect.objectContaining({id:connection.id,authenticated:false}));
   app.runtime.active={id:'busy',agentId:app.runtime.state.agents[0].id};expect((await request('/api/connections/'+connection.id+'/authorize','POST',{})).status).toBe(400);expect(navigations).toHaveLength(0);app.runtime.active=null;
   const start=await request('/api/connections/'+connection.id+'/authorize','POST',{}),result=await start.json();expect(start.status).toBe(200);expect(result.authorizationUrl).toBeString();expect(result.browser).toBe(true);if(!managed)expect(navigations).toEqual([{action:'navigate',url:result.authorizationUrl}]);
@@ -182,6 +189,13 @@ for(const [callbackOrigin,workspaceId,managed] of [[undefined,undefined],['http:
   const snapshot=await(await request(connectionsView)).text();
   expect(snapshot).not.toContain('oauth-access-private');
   expect(JSON.parse(snapshot).connections).toContainEqual(expect.objectContaining({id:connection.id,authenticated:true}));
+  if(!workspaceId){
+   const config={type:"openai",model:"global-model",baseUrl:"http://localhost:1234/v1",apiKey:"global-secret"};
+   expect((await request("/api/preferences","PUT",{text:"",provider:config})).status).toBe(200);
+   const agent=app.runtime.state.agents[0];
+   expect((await request("/api/provider?agentId="+agent.id,"PUT",{...config,model:"agent-model"})).status).toBe(200);
+   expect((await request("/api/connections/"+connection.id+"/test","POST",{})).status).toBe(200);
+  }
   await app.close();app=createApp(options);
   expect((await(await request('/api/connections/'+connection.id)).json()).authenticated).toBe(true);
   expect((await request('/api/connections/'+connection.id+'/test','POST',{})).status).toBe(200);
