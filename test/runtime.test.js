@@ -934,6 +934,27 @@ test('a taught daily sheet report uses live tools and cannot finish on a confide
   }finally{await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
 });
 
+test('existing responsibilities and cancelled reviews resume with Always approve',()=>{
+  const dir=mkdtempSync(join(tmpdir(),'odwyn-retry-'));
+  let store=openStore(dir),runtime;
+  try {
+    const agentId=store.state.agents[0].id;
+    store.state.schedules.push({id:randomUUID(),agentId,actions:['Check tickets'],prompt:'Check tickets',collaboratorIds:[],intervalMinutes:60,interactionMode:'confirm'});
+    store.save();
+    store.close();
+    store=openStore(dir);
+    const [schedule]=store.state.schedules;
+    expect(schedule.interactionMode).toBe('allow');
+    runtime=new Runtime({store,codex:new FakeCodex(),browser:{},workspace:dir});
+    const job=runtime.submitRoutine({...schedule,scheduleId:schedule.id});
+    job.status='cancelled';
+    job.interactionMode='confirm';
+    Object.assign(runtime.workflowRun(job),{status:'cancelled',interactionMode:'confirm'});
+    expect(runtime.retry(job.id).interactionMode).toBe('allow');
+    expect(job.interactionMode).toBe('confirm');
+  }finally{runtime?.close();store.close();rmSync(dir,{recursive:true,force:true});}
+});
+
 test('a responsibility shares reviews only with selected agents and returns one owner briefing',async()=>{
   const dir=mkdtempSync(join(tmpdir(),'odwyn-responsibility-')),store=openStore(dir),state=store.state;
   const runtime=new Runtime({store,codex:new FakeCodex(),browser:{},workspace:dir});
@@ -942,17 +963,18 @@ test('a responsibility shares reviews only with selected agents and returns one 
     state.agents.push({...state.agents[0],id:reviewer});
     const input={agentId:owner,at:new Date(Date.now()+60000).toISOString(),intervalMinutes:60,prompt:'Review messages',collaboratorIds:[reviewer]};
     for(const ids of [[owner],[reviewer,reviewer],['missing']])expect(()=>runtime.schedule({...input,collaboratorIds:ids})).toThrow();
-    expect(()=>runtime.schedule({...input,interactionMode:'allow'})).toThrow();
-    const schedule=runtime.schedule(input);
+    const schedule=runtime.schedule({...input,interactionMode:'confirm'});
+    expect(schedule.interactionMode).toBe('allow');
     expect(()=>deleteAgent(state,reviewer)).toThrow(/collaborator/);
     expect(enqueueSchedules(state,new Date(input.at),args=>runtime.submitRoutine(args))).toBe(1);
     const first=state.jobs[0];
+    expect(first.interactionMode).toBe('allow');
     expect(first.agentId).toBe(reviewer);
     state.conversations[0].messages.push({jobId:first.id,role:'assistant',text:'Found a question'});
     first.status='completed';
     runtime.advanceWorkflow(first,'completed');
     const last=state.jobs[0];
-    expect(last).toMatchObject({agentId:owner,conversationId:first.conversationId,scheduleId:schedule.id,workflowStep:{responseItems:'items'}});
+    expect(last).toMatchObject({interactionMode:'allow',agentId:owner,conversationId:first.conversationId,scheduleId:schedule.id,workflowStep:{responseItems:'items'}});
     expect(runtime.workflowRun(last).outputs.review0).toBe('Found a question');
     state.conversations[0].messages.push({jobId:last.id,role:'assistant',text:JSON.stringify({summary:'Nothing new',checkedAllSources:true,items:[]})});
     runtime.workflowRun(last).sourceRead=true;
@@ -1202,6 +1224,7 @@ test('responsibility may run only its selected workflow and resume the same brie
     expect(JSON.parse((await call({action:'list'})).contentItems[0].text).map(c=>c.id)).toEqual(['inventory']);
     expect((await call({action:'inspect',id:'private'})).success).toBe(false);
     await finish('{"workflowInputs":{"sku":"42"}}');
+    expect(runtime.active.interactionMode).toBe('allow');
     expect(runtime.active.prompt).toContain('Check 42');
     await finish('Only two available');
     expect(runtime.active.workflowRunId).toBe(plan.workflowRunId);

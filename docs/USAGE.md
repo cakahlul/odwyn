@@ -34,7 +34,7 @@ Optional roles select a facilitator, designated reviewers and observers. Contrib
 
 Configure required outputs with an author and title. Deliverables are collapsed by default; expand a document to read its formatted content, versions and reviews. Authors save drafts; reviewers approve exact versions. Optional owner approval gates completion and publication. Published files appear in the room. Pass to next room packages selected approved deliverables, the shared result, next plan and open questions. Later rooms retain their own participants and review gates.
 
-Agents run sequentially within a workspace. Room workflows support configured stages and optional automatic advancement; see [the workflow guide](WORKFLOWS.md).
+Different agents can work in separate conversations at the same time. Each agent handles one task at a time, and participants take turns in a room. [Room workflows](WORKFLOWS.md#room-stages) can advance automatically once the required reviews pass.
 
 ## Shared settings
 

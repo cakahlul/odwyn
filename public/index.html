@@ -234,7 +234,7 @@
         <p id="schedule-approval-hint" class="field-hint">Always approve allows terminal commands and connection calls. Sensitive browser actions and Mac approvals still require confirmation.</p>
         <div id="assignment-instructions" hidden>
           <label>What should your agent do?<textarea id="responsibility-task" rows="4" maxlength="20000" placeholder="Check stock against next week’s orders. Flag shortages and suggest what to reorder."></textarea></label>
-          <p class="field-hint">Describe the outcome and when to alert you. The agent chooses how to work. Add a workflow or guide its choices below. Tool calls may need approval.</p>
+          <p class="field-hint">Describe the outcome and when to alert you. The agent chooses how to work. Assignments and linked workflows use <strong>Always approve</strong>. Limit connections below. Sensitive actions and human reviews still require confirmation.</p>
         </div>
         <div id="routine-fields">
         <h3>Actions</h3>
@@ -278,7 +278,7 @@
           <details id="assignment-team"><summary>Bring in other agents</summary>
           <fieldset><legend>Collaborators (optional)</legend><div id="responsibility-team"></div></fieldset>
           <label><input id="responsibility-selective" type="checkbox"> Let the owner choose which selected collaborators to involve on each run</label>
-          <p class="field-hint">Otherwise all selected collaborators review in order. Participants share findings. The owner prepares one briefing. Tool calls may need approval.</p>
+          <p class="field-hint">Otherwise all selected collaborators review in order. Participants share findings. The owner prepares one briefing.</p>
           </details>
           <details id="assignment-notifications"><summary>Notifications and follow-ups</summary>
           <label>Notify me in Odwyn<select id="responsibility-notify"><option value="urgent">Urgent briefings</option><option value="all">Every actionable briefing</option><option value="off">Inbox only</option></select></label>
@@ -309,7 +309,7 @@
           </fieldset>
         </template>
       </div>
-      <div class="form-footer"><small id="schedule-status" role="status"></small><button type="submit" class="primary-button">Set routine<span data-icon="arrow-up-right"></span></button></div>
+      <div class="form-footer"><button type="button" id="assignment-delete" class="secondary-button danger-button" hidden>Delete</button><small id="schedule-status" role="status"></small><button type="submit" class="primary-button">Set routine<span data-icon="arrow-up-right"></span></button></div>
     </form>
   </dialog>
   <dialog id="search-dialog" class="modal conversation-library" aria-labelledby="library-title">

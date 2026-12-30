@@ -6,7 +6,7 @@
 
 ### Connected reports
 
-Teach Me dashboard checks and daily percentage reports can use enabled REST, GraphQL, unary gRPC and MCP connections. The agent inspects the saved request or tool schema and asks for approval before calling it. A successful source query can supply fresh evidence without a browser. Inspection alone cannot satisfy the check. The agent needs both calendar boundaries, a matching metric and a percentage from 0 to 100 to capture a connected rate.
+Teach Me dashboard checks and daily percentage reports can use enabled REST, GraphQL, unary gRPC and MCP connections. The agent inspects the saved request or tool schema before calling it. **Always approve** can run source queries automatically. Spreadsheet edits still need your approval. A successful source query can supply fresh evidence without a browser. Inspection alone cannot satisfy the check. The agent needs both calendar boundaries, a matching metric and a percentage from 0 to 100 to capture a connected rate.
 
 For Google Sheets, the saved reader must accept the recorded spreadsheet ID and return formatted row values as a rectangular range such as `Daily!A1:Z100` with a `values` array. Include the row labels and destination cells. Use a GET request for a REST reader. The writer must accept a batch of `data` entries containing `range` and `values`. For saved requests, use `{{inputs.spreadsheetId}}` and `{{inputs.data}}`. The MCP writer receives `spreadsheetId`, `valueInputOption` set to `USER_ENTERED`, and `data`.
 
@@ -41,7 +41,7 @@ Typed values, URL queries and fragments are omitted from the draft. Recognized s
 
 ## Build a workflow
 
-Open **Workflows & skills** and choose **New workflow**, edit the research template, or import a JSON definition.
+Open **Tools → Workflows** and choose **New workflow**, edit a saved workflow, or import a JSON definition.
 
 Add steps with **+**, drag nodes to arrange them, and connect output ports to input ports. Click a node to configure its agent, instructions, skills, tools, or action. Conditions have True/False ports. Select a connection to delete it; Fit, zoom, and Arrange help navigate the canvas.
 
@@ -49,11 +49,11 @@ Workflow settings hold launch inputs and the execution limit. Connecting back to
 
 | Block | Behavior |
 | --- | --- |
-| Agent | Runs custom instructions with selected tools and text or JSON output. |
+| AI agent | Runs custom instructions with selected tools and text or JSON output. |
 | Browser | Uses the workspace browser and selected interaction mode. |
 | Terminal | Runs a host command in the workspace folder. |
 | Condition | Compares values without executing expressions. |
-| Approval | Pauses for owner instructions and optional item selection. |
+| Human review | Pauses for owner instructions and optional item selection. |
 | Output | Displays mapped text or JSON in chat. |
 | Room stage | Runs a configured room goal with participants, deliverables, reviewers, and optional owner approval. |
 
@@ -90,17 +90,17 @@ A reference occupying the entire value retains its JSON type; embedded reference
 
 Skills are reusable named instructions. Select them on agent steps, assign them as agent defaults, or invoke their `/command` or `$command` in chat. The chat shows the submitted command; the agent receives expanded instructions.
 
-Import skill accepts a `SKILL.md` under 30 KB with YAML frontmatter: `name`, optional `description`, and optional `command`. Review the draft and resolve command conflicts before saving. Importing never overwrites an existing skill. Bundled scripts and resources are not imported.
+Choose **Import skill** for a single `SKILL.md` up to 30,000 bytes. Its YAML frontmatter needs a `name` and can include a `description` and `command`. Choose **Import folder** to include up to 100 resource files totaling 5 MiB alongside a root `SKILL.md`. Check the folder for secrets before uploading. Review the draft and resolve command conflicts before saving. Importing never overwrites an existing skill.
 
-Names can be up to 80 characters, descriptions 500, and instructions 20,000. Workflow and skill commands must be unique. When moving definitions between workspaces, update agent and skill IDs.
+Skill names can be up to 80 characters. Descriptions and instructions can each be up to 20,000 characters. Workflow and skill commands must be unique. When moving definitions between workspaces, update agent and skill IDs.
 
 ## Interactive results
 
-On an Agent or Output node, open **Interactive response**. Set the returned array field, button text, and follow-up instructions. Leaving instructions empty keeps the result read-only.
+On an AI agent or Output node, open **Interactive response**. Set the returned array field, button text, and follow-up instructions. Leaving instructions empty keeps the result read-only.
 
 The result shows selectable records. Submitting sends selected records, owner notes, and original result context to the producing agent as a new task in the same chat after the workflow finishes. It does not resume the workflow or authorize unrelated actions. Selections and notes survive reload; a result can be submitted once.
 
-Use an Approval block when selections should instead feed connected workflow steps. Map its `answer` or `selected` output into the next step.
+Use a **Human review** block when selections should feed connected workflow steps. Map its `answer` or `selected` output into the next step.
 
 ## Schedule and recover
 

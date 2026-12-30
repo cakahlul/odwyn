@@ -29,6 +29,7 @@ test('assign responsibility from home',async()=>{
   browser=await chromium.launch();const context=await browser.newContext({httpCredentials:{username:'owner',password}}),page=await newPageWithoutTutorials(context),errors=[];page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(7000);
   await page.goto(server.url.href+'#home');
   await page.click('#team-briefing [data-responsibility]');
+  expect(await page.isVisible('#assignment-delete')).toBe(false);
   expect(await page.inputValue('#responsibility-mode')).toBe('task');
   expect(await page.inputValue('#responsibility-task')).toBe('');
   expect(await page.isVisible('#responsibility-apps')).toBe(false);
@@ -106,6 +107,18 @@ test('assign responsibility from home',async()=>{
   const revised=runtime.respondToResult(owner.id,{...request,action:'revise',selected:['1'],answer:'Check first'});
   expect(revised.workflowStep.briefing).toBe(true);
   expect(runtime.workflowRun(revised).inputs.task.notes).toBe('Check first');
+  await page.setViewportSize({width:402,height:760});
+  await page.goto(server.url.href+'?review=3#home');
+  await page.click('[data-room-disclosure="team-growth"] > summary');
+  await page.click('[data-schedule-edit="'+schedule.id+'"]');
+  page.once('dialog',dialog=>dialog.dismiss());
+  await page.click('#assignment-delete');
+  expect(state.schedules).toContain(schedule);
+  page.once('dialog',dialog=>dialog.accept());
+  await page.click('#assignment-delete');
+  await page.locator('#schedule-dialog').waitFor({state:'hidden'});
+  expect(state.schedules).toHaveLength(0);
+  expect(state.jobs).toContain(owner);
   expect(errors).toEqual([]);
  }finally{await browser?.close();server.stop(true);await app?.close();rmSync(directory,{recursive:true,force:true});}
 },30000);

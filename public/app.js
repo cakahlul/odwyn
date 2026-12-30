@@ -1009,7 +1009,10 @@ function openSchedule(id = null, preset) {
   $('#schedule-heading').textContent=review?(schedule?'Edit responsibility':'Assign responsibility'):(schedule?'Edit routine':'New routine');
   $('#schedule-form button[type=submit]').innerHTML=(schedule ? 'Save' : review?'Assign responsibility':'Set routine')+icon('arrow-up-right');
   $('#schedule-title').value=schedule?.title || preset?.title?.slice(0,70) || '';
-  $('#schedule-approval').value=schedule?.interactionMode || 'confirm';
+  $('#schedule-approval').value=review?'allow':schedule?.interactionMode || 'confirm';
+  const remove=$('#assignment-delete');
+  remove.hidden=!review||!schedule;
+  remove.dataset.scheduleDelete=remove.hidden?'':schedule.id;
   const room=currentRoom(), members=workspace.agents;
   $('#schedule-agent').innerHTML=members.map(a=>`<option value="${esc(a.id)}">${esc(a.customization?.name || defaults.name)}</option>`).join('');
   $('#schedule-agent').value=room && room.memberIds.includes($('#reply-agent').value) ? $('#reply-agent').value : members.find(a=>a.id===agentId)?.id || members[0]?.id;
@@ -1907,7 +1910,15 @@ document.addEventListener('click', event => {
   if (target.dataset.decision) void perform(() => api(`/api/jobs/${target.dataset.job}/answer`,{ requestId:target.dataset.request, decision:target.dataset.decision }));
   if (target.dataset.scheduleEdit) openSchedule(target.dataset.scheduleEdit);
   if (target.dataset.scheduleToggle) { const s = state.schedules.find(s => s.id === target.dataset.scheduleToggle); void perform(() => api(`/api/schedules/${s.id}`,{ enabled:!s.enabled },'PATCH')); }
-  if (target.dataset.scheduleDelete && confirm(workspace.schedules.find(s=>s.id===target.dataset.scheduleDelete)?.commitments?.some(c=>!c.done)?'Delete this responsibility and its open commitments? Past results stay saved.':'Delete this routine? Its previous results stay saved.')) void perform(() => api(`/api/schedules/${target.dataset.scheduleDelete}`,{},'DELETE'));
+  if (target.dataset.scheduleDelete) {
+    const id=target.dataset.scheduleDelete;
+    const schedule=workspace.schedules.find(s=>s.id===id);
+    const what=schedule?.collaboratorIds?'responsibility'+(schedule.commitments?.some(c=>!c.done)?' and its open commitments':''):'routine';
+    if (confirm(`Delete this ${what}? Past results stay saved.`)) void perform(async()=>{
+      await api(`/api/schedules/${id}`,{},'DELETE');
+      if ($('#schedule-form').dataset.scheduleId===id) $('#schedule-dialog').close();
+    });
+  }
   if (target.dataset.copy) { const message = state.conversations.flatMap(c => c.messages).find(m => m.id === target.dataset.copy); void navigator.clipboard.writeText(message.text).then(() => toast('Copied.')).catch(handleError); }
   if (target.dataset.removeAttachment) { attachments = attachments.filter(f => f.id !== target.dataset.removeAttachment); target.closest('.attachment-chip').remove(); updateComposerSend(); }
 });

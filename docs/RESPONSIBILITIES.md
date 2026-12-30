@@ -6,12 +6,16 @@
 
 Choose **Assign responsibility** on Home, in an agent’s menu or saved profile, or from chat with a draft instruction. Oddy can also propose a schedule in conversation. Review the assignment before saving.
 
+**Responsibilities use Always approve**, including existing assignments and linked workflows. Ordinary browser actions and permitted connection calls run unattended. A linked workflow with terminal access can run host commands. Sensitive browser actions, human review steps and reply approvals still apply.
+
+To stop future runs, open **Home → Responsibilities & experience**, select the assignment, choose **Delete** and confirm. This removes open commitments and keeps past results.
+
 > Every morning check incoming orders. If stock looks low, run the inventory check for that product. Report shortages and suggest what to reorder.
 
 1. Choose the agent, describe the outcome and set the first run and repeat interval. The default is **Complete the task and report the result**. Leave optional sections closed for a simple assignment. Odwyn must be running with an available AI provider.
 2. Under **Websites, connections and workflows**, add starting addresses or let the agent find relevant pages. These addresses guide browsing. They do not restrict which sites it can visit. Use browser takeover for sign-in.
-3. Select connections to restrict direct calls. An empty selection allows the agent to request any enabled workspace connection subject to approvals. Set up new ones in **Tools → Connections**. Automatic reads have separate permissions.
-4. Optionally select one individual workflow. Describe when it should run. Each time, the owner agent checks whether it is needed and can supply inputs or skip it. The workflow uses its own agents and tools with confirmation mode. Its final output goes back to the owner for the same report. Review and save the responsibility again after changing the workflow. Only select workflows you trust to run with agent-supplied inputs.
+3. Select connections to restrict direct calls. An empty selection allows the agent to call any enabled workspace connection. Set up new ones in **Tools → Connections**. Automatic reads have separate permissions.
+4. Optionally select one individual workflow. Describe when it should run. Each time, the owner agent checks whether it is needed and can supply inputs or skip it. The workflow uses its own agents and tools with Always approve. Its final output goes back to the owner for the same report. Review and save the responsibility again after changing the workflow. Only select workflows you trust to run with agent-supplied inputs.
 5. **Bring in other agents** lets you choose eligible collaborators. Enable selective delegation for the owner to choose among them on each run. Otherwise they review in order and share findings. **Notifications and follow-ups** controls alerts, quiet hours and deadlines.
 
 Edit on Home or pause in Routines. Recurring intervals start at 15 minutes.

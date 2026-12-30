@@ -30,6 +30,7 @@ export function openStore(directory) {
     if (profile?.name === 'Sidekick') profile.name = 'Odwyn';
   }
   for (const item of [...state.conversations, ...state.jobs, ...state.schedules]) item.agentId ||= state.agents[0].id;
+  for (const schedule of state.schedules) if (schedule.collaboratorIds) schedule.interactionMode = 'allow';
   for (const conversation of legacy?state.conversations:[]) for (const message of conversation.messages) message.agentId ||= state.jobs.find(j => j.id === message.jobId)?.agentId || conversation.agentId;
 
   const removedTables=['approval_keys','owner_reauth','approval_requests','security_pauses','agent_security_settings','security_presets','task_exports','workflow_output_sources','room_proposal_sources','task_tokens','data_exports','space_memory','classified_files','data_sources','classified_messages','classified_conversations','task_security_contexts','grants','memberships','security_events','resources','spaces','security_meta','security_migration','isolated_workspaces','git_merge_reviews','git_merge_requests','git_work_branches','connectors'];
