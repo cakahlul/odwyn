@@ -124,7 +124,7 @@ Open **Computer** in a chat to watch the workspace browser. Choose **Take contro
 | --- | --- |
 | **Ask me** | Read pages and navigate. Ask before interactions such as clicking or typing, terminal commands and ordinary connection calls. |
 | **Safe actions** | Also perform low-risk browser actions such as filtering results. Terminal commands still need approval. |
-| **Always approve** | Run host commands and ordinary connection calls automatically. Detected payment and credential interactions still prompt. |
+| **Always approve** | Run host commands, connection calls and spreadsheet edits automatically. Google Chat connections keep their own approval setting. Detected payment and credential interactions still prompt. |
 
 Choose the mode under **Message options** before sending. Detection can miss the effect of a button. Keep **Ask me** for unfamiliar tasks. Commands start in the workspace folder and can access whatever the server user can access.
 

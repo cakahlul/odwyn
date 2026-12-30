@@ -1142,7 +1142,7 @@ function updateAccount() {
   const account = connection.account;
   const type = selectedProvider().type;
   $('#account-title').textContent = providers[type][0];
-  $('#account-description').textContent = connection.connectionError || (type === 'claude' ? (account ? `Signed in${account.email ? ` as ${account.email}` : ''}.` : 'Connect your Claude account to start working.') : type === 'antigravity' ? 'Uses your signed-in Antigravity subscription on this server. Run agy to sign in, set AI Credit Overages to Never, then Refresh.' : type === 'openai' ? 'Requests use your configured API URL and model. Provider API billing applies.' : account?.email || 'Connect your ChatGPT account to start working.');
+  $('#account-description').textContent = connection.connectionError || (type === 'claude' ? (account ? `Signed in${account.email ? ` as ${account.email}` : ''}${account.plan ? ` · ${account.plan[0].toUpperCase()}${account.plan.slice(1)} plan` : ''}${account.organization ? ` · ${account.organization}` : ''}.` : 'Connect your Claude account to start working.') : type === 'antigravity' ? 'Uses your signed-in Antigravity subscription on this server. Run agy to sign in, set AI Credit Overages to Never, then Refresh.' : type === 'openai' ? 'Requests use your configured API URL and model. Provider API billing applies.' : account?.email || 'Connect your ChatGPT account to start working.');
   if($('#connect-account').getAttribute('aria-busy')!=='true')$('#connect-account').textContent = account || ['openai','antigravity'].includes(type) ? 'Refresh' : 'Connect';
   const usage=connection.usage, usagePanel=$('#provider-usage');
   usagePanel.hidden=type === 'openai';

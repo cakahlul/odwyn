@@ -361,7 +361,7 @@ test('a taught Datadog MCP-only report reaches a saved sheet API and verifies it
   expect((await call('odwyn_report',{action:'capture',item:1,widget:'Login',percent:98.3,range:job.reportDates.join(' ')})).success).toBe(true);
   expect((await call('odwyn_connection',{action:'call',purpose:'sheet_read',id:read.id,inputs:{spreadsheetId:'fixture'}})).success).toBe(true);
   expect(writes).toBe(0);
-  const published=await call('odwyn_report',{action:'publish',tab:'Daily',header:'B1',labelCells:['A2'],writeId:write.id},true);
+  const published=await call('odwyn_report',{action:'publish',tab:'Daily',header:'B1',labelCells:['A2'],writeId:write.id});
   if(!published.success)throw Error(JSON.stringify(published));
   expect(job.sheetVerified.cells).toEqual(['B1','B2']);expect(values[1][1]).toBe('98.3%');
   expect(reads).toBe(3);expect(writes).toBe(1);expect(job.browserUsed).toBeFalsy();
@@ -391,7 +391,7 @@ test('connection lessons can switch to an approved site and back and remember a 
    {id:'check',type:'agent',prompt:'Check metrics',monitor:{connectionId:source.id,period:'today'}}
   ]},s));
   await runtime.refreshAccount();
-  const job=runtime.submit({prompt:'/summary'});await runtime.drain();await runtime.starting;
+  let job=runtime.submit({prompt:'/summary'});await runtime.drain();await runtime.starting;
   const call=async(tool,args,approve=false)=>{
     const task=runtime.handleRequest({id:crypto.randomUUID(),method:'item/tool/call',params:{threadId:job.threadId,tool,arguments:args}});
     if(approve){
@@ -419,9 +419,17 @@ test('connection lessons can switch to an approved site and back and remember a 
   delete s.lessons[0].question; // Older saved answers only reference the source job.
   runtime.conversation(job).messages.push({role:'assistant',jobId:job.id,text:'Verified.'});
   runtime.finish(job,'completed');
-  runtime.submit({prompt:'/summary'});await runtime.drain();await runtime.starting;
+  job=runtime.submit({prompt:'/summary',interactionMode:'allow'});await runtime.drain();await runtime.starting;
   expect(provider.calls.filter(c=>c.method==='thread/start').at(-1).params.developerInstructions).toContain(answer);
   expect(provider.calls.filter(c=>c.method==='thread/start').at(-1).params.developerInstructions).toContain('Which tool for the sheet?');
+  // Always approve covers supporting connections and extra sites without a prompt.
+  expect((await call('odwyn_connection',{action:'inspect',...support})).success).toBe(true);
+  expect((await call('odwyn_connection',{action:'call',...support})).success).toBe(true);
+  expect((await call('odwyn_browser',{action:'navigate',url:'https://example.org/',reason:'Check summary'})).success).toBe(true);
+  runtime.finish(job,'failed','test');
+  const chat=runtime.submit({prompt:'Plain task',interactionMode:'allow'});await runtime.drain();await runtime.starting;
+  runtime.finish(chat,'failed','test');
+  expect(runtime.retry(chat.id).interactionMode).toBe('allow');
  }finally{await runtime.close();store.close();server.stop(true);rmSync(directory,{recursive:true,force:true});}
 });
 

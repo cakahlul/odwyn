@@ -284,3 +284,63 @@ test('provider preparation starts transport or loads SDK without inference or to
   }
   expect(starts).toBe(1);expect(turns).toBe(0);
 });
+
+test('Claude can page and search results that exceed its tool output limit',async()=>{
+  const huge=JSON.stringify({rows:'x'.repeat(120_000)+'Needle 99.87'+'y'.repeat(60_000)});let expired;
+  const provider=new AIProvider({config:validateProvider({type:'claude'}),workspace:tmpdir(),codex:fakeCodex(),query:({options})=>(async function*(){
+    expect(options.allowedTools).toEqual(['mcp__odwyn__big','mcp__odwyn__odwyn_result']);
+    expect(Number(options.env.MCP_TOOL_TIMEOUT)).toBeGreaterThan(24*60*60_000);
+    const client=new Client({name:'large-test',version:'1.0.0'}),[a,b]=InMemoryTransport.createLinkedPair();
+    await options.mcpServers.odwyn.instance.connect(b);await client.connect(a);
+    try{
+      const read=async(name,args)=>(await client.callTool({name,arguments:args}));
+      if(expired){expect((await read('odwyn_result',{resultId:expired})).isError).toBe(true);yield {type:'result',subtype:'success',result:'ok'};return;}
+      const preview=(await read('big',{})).content[0].text;
+      expect(preview.length).toBeLessThan(50_000);
+      const resultId=preview.match(/resultId: ([a-f0-9-]{36})/)[1];
+      expect((await read('odwyn_result',{resultId,query:'needle'})).content[0].text).toContain('Needle 99.87');
+      expect((await read('odwyn_result',{resultId,query:'absent'})).content[0].text).toContain('No matches');
+      let text='',offset=0;
+      while(offset!==undefined){
+        const page=(await read('odwyn_result',{resultId,offset})).content[0].text,split=page.indexOf('\n');
+        expect(page.length).toBeLessThan(50_000);text+=page.slice(split+1);
+        const next=page.slice(0,split).match(/offset (\d+)/);offset=next?Number(next[1]):undefined;
+      }
+      expect(text).toBe(huge);expired=resultId;
+      yield {type:'result',subtype:'success',result:'ok'};
+    }finally{await client.close();}
+  })()});
+  provider.on('request',({id})=>provider.respond(id,{success:true,contentItems:[{type:'inputText',text:huge}]}));
+  const run=async()=>{
+    const {thread}=await provider.request('thread/start',{developerInstructions:'',dynamicTools:[{name:'big',description:'Big',inputSchema:{type:'object',properties:{}}}]});
+    const done=new Promise(resolve=>provider.on('notification',event=>{if(event.method==='turn/completed'&&event.params.threadId===thread.id)resolve(event.params.turn);}));
+    await provider.request('turn/start',{threadId:thread.id,input:[{type:'text',text:'Go'}]});
+    expect(await done).toMatchObject({status:'completed'});
+  };
+  try{await run();await run();}finally{provider.stop();}
+});
+
+test('Claude usage reads limits, reuses recent data, and keeps percentages from task events',async()=>{
+  let reads=0,closed=0;
+  const provider=new AIProvider({config:validateProvider({type:'claude'}),workspace:tmpdir(),codex:fakeCodex(),query:()=>({close(){closed++;},request:async input=>{
+    expect(input.subtype).toBe('get_usage');reads++;
+    return {response:{rate_limits_available:true,rate_limits:{five_hour:{utilization:40,resets_at:'2030-03-17T17:46:40Z'},model_scoped:[{display_name:'Fable',utilization:7,resets_at:null}]}}};
+  }})});
+  try{
+    const usage=await provider.readUsage();
+    expect(usage.limits).toEqual([{id:'five_hour',name:'5-hour limit',usedPercent:40,resetsAt:1900000000},{id:'seven_day_fable',name:'Weekly Fable limit',usedPercent:7,resetsAt:null}]);
+    await provider.readUsage();expect(reads).toBe(1);
+    await provider.readUsage({force:true});expect(reads).toBe(2);expect(closed).toBe(2);
+    provider.query=()=>(async function*(){
+      yield {type:'rate_limit_event',rate_limit_info:{status:'allowed',rateLimitType:'five_hour',resetsAt:1900000000}};
+      yield {type:'result',subtype:'success',result:'ok'};
+    })();
+    const {thread}=await provider.request('thread/start',{developerInstructions:'',dynamicTools:[]});
+    const done=new Promise(resolve=>provider.on('notification',event=>{if(event.method==='turn/completed')resolve(event.params.turn);}));
+    await provider.request('turn/start',{threadId:thread.id,input:[{type:'text',text:'Go'}]});
+    expect((await done).status).toBe('completed');
+    expect(provider.usage.limits.find(limit=>limit.id==='five_hour')).toMatchObject({status:'allowed',usedPercent:40});
+    provider.query=()=>({close(){},request:async()=>({response:{rate_limits_available:true,rate_limits:null}})});
+    await expect(provider.readUsage()).rejects.toThrow('unavailable');
+  }finally{provider.stop();}
+});

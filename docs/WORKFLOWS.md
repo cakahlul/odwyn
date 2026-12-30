@@ -6,7 +6,7 @@
 
 ### Connected reports
 
-Teach Me dashboard checks and daily percentage reports can use enabled REST, GraphQL, unary gRPC and MCP connections. The agent inspects the saved request or tool schema before calling it. **Always approve** can run source queries automatically. Spreadsheet edits still need your approval. A successful source query can supply fresh evidence without a browser. Inspection alone cannot satisfy the check. The agent needs both calendar boundaries, a matching metric and a percentage from 0 to 100 to capture a connected rate.
+Teach Me dashboard checks and daily percentage reports can use enabled REST, GraphQL, unary gRPC and MCP connections. The agent inspects the saved request or tool schema before calling it. Source queries, spreadsheet edits and extra websites follow the chat permission: **Always approve** runs them automatically; other modes ask first. Edits never overwrite a cell that holds a different value. A successful source query can supply fresh evidence without a browser. Inspection alone cannot satisfy the check. The agent needs both calendar boundaries, a matching metric and a percentage from 0 to 100 to capture a connected rate.
 
 For Google Sheets, the saved reader must accept the recorded spreadsheet ID and return formatted row values as a rectangular range such as `Daily!A1:Z100` with a `values` array. Include the row labels and destination cells. Use a GET request for a REST reader. The writer must accept a batch of `data` entries containing `range` and `values`. For saved requests, use `{{inputs.spreadsheetId}}` and `{{inputs.data}}`. The MCP writer receives `spreadsheetId`, `valueInputOption` set to `USER_ENTERED`, and `data`.
 

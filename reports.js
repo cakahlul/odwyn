@@ -62,7 +62,7 @@ const reportTool={type:'function',name:'odwyn_report',description:'Capture one r
   inputSchema:{type:'object',additionalProperties:false,required:['action'],properties:{writeId:str,operation:str,action:{type:'string',enum:['capture','inspect','publish']},item:{type:'integer'},widget:str,percent:{type:'number'},range:str,tab:str,cell:str,header:str,labelCells:{type:'array',items:str}}}};
 
 export const sheetBrowserTool={...reportTool,name:'odwyn_sheet_browser',
-  description:'Use the browser for the recorded Google Sheet only. Inspect anytime with optional tab and A1 cell. After all captures publish with tab, header and ordered labelCells. Requires approval and verifies after reload.',
+  description:'Use the browser for the recorded Google Sheet only. Inspect anytime with optional tab and A1 cell. After all captures publish with tab, header and ordered labelCells. Follows the task permission mode and verifies after reload.',
   inputSchema:{...reportTool.inputSchema,properties:{action:{type:'string',enum:['inspect','publish']},tab:str,cell:str,header:str,labelCells:{type:'array',items:str}}}};
 
 export function reportToolFor(enabled){
@@ -187,6 +187,9 @@ export async function sheetAction(runtime,job,args){
       check();
       await page.keyboard.type(p.value);
       check();
+      // Percent-formatted cells add their own % while typing.
+      if((await bar.innerText({timeout:3000})).trim().endsWith('%%'))await page.keyboard.press('Backspace');
+      check();
       await page.keyboard.press('Enter');
       if(!matches(await read(p.address),p.value))throw Error('Write could not be verified at '+p.address);
     }
@@ -230,9 +233,11 @@ async function prepareSheet(runtime,job,args,read,inspect,destination){
   });
   if(plan.some(p=>!p.existing)){
     const detail=plan.map((p,i)=>[i?items[i-1]+' ('+job.reportValues[i].widget+') → '+p.name:job.reportDates[2],p.address,p.value,p.existing?'(already present)':''].join(' ')).join('\n');
-    const answer=await runtime.waitForOwner(job,{type:'interaction',title:'Confirm spreadsheet rows and values',url:sheet,target:destination,detail,risk:'sheet'});
+    let answer={decision:'allow'};
+    if(job.interactionMode==='allow')runtime.event(job,'Updating spreadsheet',detail);
+    else answer=await runtime.waitForOwner(job,{type:'interaction',title:'Confirm spreadsheet rows and values',url:sheet,target:destination,detail,risk:'sheet'});
     job.sheetAttempted=true;
-    if(answer.decision!=='allow')throw Error('Sheet edit declined.');
+    if(!['allow','allow-run'].includes(answer.decision))throw Error('Sheet edit declined.');
   }
   return plan;
 }

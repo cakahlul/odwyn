@@ -833,7 +833,7 @@ export function createApp(options = {}) {
           void Promise.all(changedAgents.map(agent => runtime.refreshAccount(agent.id)));
           return response(publicProvider(config));
         }
-        if (pathname === '/api/account/refresh' && req.method === 'POST') { const agent = url.searchParams.get('scope') === 'global' ? globalConnection(true) : findAgent(store.state, url.searchParams.get('agentId') ?? undefined); await runtime.refreshAccount(agent.id); return response({ ok: true }); }
+        if (pathname === '/api/account/refresh' && req.method === 'POST') { const agent = url.searchParams.get('scope') === 'global' ? globalConnection(true) : findAgent(store.state, url.searchParams.get('agentId') ?? undefined); await runtime.refreshAccount(agent.id,{force:true}); return response({ ok: true }); }
         if (pathname === '/api/account/login' && req.method === 'POST') {
           const agent = url.searchParams.get('scope') === 'global' ? globalConnection(true) : findAgent(store.state, url.searchParams.get('agentId') ?? undefined);
           const provider = runtime.providers.get(agent.id); let login = logins.get(agent.id);

@@ -147,7 +147,7 @@ export class Runtime {
     return this.stageAdvance;
   }
 
-  async refreshAccount(agentId = this.state.agents[0].id) {
+  async refreshAccount(agentId = this.state.agents[0].id, options) {
     const provider = this.providers.get(agentId); if (!provider) return;
     const token = provider.token;
     let account = null, connectionError = null;
@@ -159,7 +159,7 @@ export class Runtime {
     } catch (error) { if (token !== provider.token || this.closed || this.providers.get(agentId) !== provider) return; connectionError = error.message; }
     let usage=null, usageError=null;
     if (account && provider.readUsage) {
-      try { usage=await provider.readUsage(); }
+      try { usage=await provider.readUsage(options); }
       catch { usage=this.accounts.get(agentId)?.usage || null; usageError='Usage refresh failed. Showing last reported data when available.'; }
     }
     if (token !== provider.token || this.closed || this.providers.get(agentId) !== provider) return;
@@ -1085,7 +1085,7 @@ Cite the source view, filters, period, exact values and units. Compare like peri
       }
     }
     else if (!['allow','allow-run','deny'].includes(input.decision)) throw new Error('Choose allow or deny.');
-    if (input.decision === 'allow-run' && ['payment','credential','sheet','connection','site'].includes(pending.job.pending.risk)) throw new Error('Approve this sensitive action individually.');
+    if (input.decision === 'allow-run' && ['payment','credential'].includes(pending.job.pending.risk)) throw new Error('Approve this sensitive action individually.');
     this.requests.delete(input.requestId);
     pending.job.ownerWaitMs=(pending.job.ownerWaitMs||0)+Math.max(0,Date.now()-pending.waitingSince);
     if (input.decision === 'allow-run') pending.job.interactionMode = 'allow';
@@ -1297,10 +1297,9 @@ Cite the source view, filters, period, exact values and units. Compare like peri
           else{
             if(args.action==='call'&&connection.type==='mcp'&&!args.operation)throw Error('Choose an MCP tool operation. Inspect the server first.');
             const input=args.action==='inspect'?{inspectOperation:args.operation,offset:args.offset}:{inputs:args.inputs||{},operation:args.operation,arguments:args.arguments||{}};
-            const needsReview=support||(monitor&&job.sheetConnections.includes(connection.id)&&!sheetRead);
-            if((args.action==='call'||connection.transport==='stdio')&&((job.interactionMode!=='allow'&&connection.chatApproval!=='always')||needsReview)){
+            if((args.action==='call'||connection.transport==='stdio')&&job.interactionMode!=='allow'&&connection.chatApproval!=='always'){
               const approval=await this.waitForOwner(job,{type:'mcp',...(monitor?{risk:'connection'}:{}),title:`Call ${connection.name}?`,detail:textInput(args.reason||'Run the configured connection.',1000)+(sheetRead?' Odwyn will repeat this read to check the cells before and after publishing.':''),preview:JSON.stringify(input),target:connection.name});
-              if(approval.decision!=='allow'&&(monitor||approval.decision!=='allow-run')){
+              if(!['allow','allow-run'].includes(approval.decision)){
                 if(monitor){
                   (job.declinedConnections ||= []).push(connection.id);
                   if(sheetRead)job.sheetDeclined=true;
@@ -1374,8 +1373,8 @@ Cite the source view, filters, period, exact values and units. Compare like peri
           if(monitor.report?.sheet&&site===new URL(monitor.report.sheet).origin)throw Error('Use odwyn_sheet_browser for the recorded spreadsheet.');
           if(site!==origin&&!job.extraSites?.includes(site)){
             if(!navigate||origin&&!args.requestSite||!this.workflowRun(job)?.workflow.taught)throw Error('Use the approved starting page. Request a new site explicitly.');
-            const answer=await this.waitForOwner(job,{type:'interaction',risk:'site',title:'Open another website for this lesson?',url:dest.href,target:site,detail:textInput(args.reason,500)});
-            if(answer.decision!=='allow')throw Error('Owner declined this site. Do not retry.');
+            const answer=job.interactionMode==='allow'?{decision:'allow'}:await this.waitForOwner(job,{type:'interaction',risk:'site',title:'Open another website for this lesson?',url:dest.href,target:site,detail:textInput(args.reason,500)});
+            if(!['allow','allow-run'].includes(answer.decision))throw Error('Owner declined this site. Do not retry.');
             (job.extraSites ||= []).push(site);
           }
         }
@@ -1851,14 +1850,14 @@ Cite the source view, filters, period, exact values and units. Compare like peri
       }
       discussion.resumeJobOffset=this.state.jobs.filter(j=>j.roomRoundId===discussion.id).length;
       for(const source of selected){
-        const job=createJob(this.state,{agentId:source.agentId,conversationId:room.id,prompt:discussion.direction??discussion.goal,attachments:source.attachments,interactionMode:'confirm',desktopClient:client},false);
+        const job=createJob(this.state,{agentId:source.agentId,conversationId:room.id,prompt:discussion.direction??discussion.goal,attachments:source.attachments,interactionMode:room.interactionMode||source.interactionMode,desktopClient:client},false);
         Object.assign(job,{roomRoundId:discussion.id,roomCycle:discussion.round,roomReply:true,recovering:true,recoveryOf:source.id});
         source.status='resumed';jobs.push(job);
       }
       discussion.status='active';discussion.resumedAt=new Date().toISOString();
       this.changed();void this.drain();return jobs[0];
     }
-    const job = createJob(this.state, { agentId:previous.agentId, conversationId: previous.conversationId, prompt: previous.prompt, attachments:previous.attachments, interactionMode: 'confirm', scheduleId: previous.scheduleId, scheduleTitle:previous.scheduleTitle, desktopClient:client },false);
+    const job = createJob(this.state, { agentId:previous.agentId, conversationId: previous.conversationId, prompt: previous.prompt, attachments:previous.attachments, interactionMode: room.interactionMode || previous.interactionMode, scheduleId: previous.scheduleId, scheduleTitle:previous.scheduleTitle, desktopClient:client },false);
     job.routineRevision=previous.routineRevision;
     if(previous.replyTo){job.replyTo=structuredClone(previous.replyTo);}
     if (previous.skill) job.skill = {...previous.skill};

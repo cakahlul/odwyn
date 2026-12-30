@@ -47,6 +47,7 @@ test('spreadsheet approval, conflict checks and readback after reload in a local
       const box=document.querySelector('#t-name-box'),bar=document.querySelector('#t-formula-bar-input');
       Object.assign(localStorage,{A2:'Login',A3:'SMS',B1:'03-07-2026'});
       box.onkeydown=e=>{if(e.key==='Enter'){grid.value='';grid.focus();bar.innerText=localStorage[box.value]||''}};
+      grid.oninput=()=>{if(box.value==='C2'&&/^\\d$/.test(grid.value)){grid.value+='%';grid.setSelectionRange(1,1);}bar.innerText=grid.value};
       grid.onkeydown=e=>{if(e.key==='Enter')localStorage[box.value]=grid.value};
       </script>`}));
     const {job}=fixture();
@@ -64,8 +65,9 @@ test('spreadsheet approval, conflict checks and readback after reload in a local
     await page.evaluate(()=>delete localStorage.C2);
     await expect(sheetAction({...runtime,waitForOwner:async()=>({decision:'deny'})},job,publish)).rejects.toThrow('declined');
     expect(await page.evaluate(()=>localStorage.C1)).toBeUndefined();
-    const retry={...job,sheetAttempted:false};
-    await sheetAction({...runtime,active:retry},retry,publish);
+    const retry={...job,sheetAttempted:false,interactionMode:'allow'},events=[];
+    await sheetAction({...runtime,active:retry,event:(...args)=>events.push(args),waitForOwner:async()=>{throw Error('Always approve must not ask.');}},retry,publish);
+    expect(events[0][2]).toContain('C2 99%');
     expect(incomplete(retry)).toBeUndefined();
     expect(await page.evaluate(()=>[localStorage.C1,localStorage.C2,localStorage.C3])).toEqual(['03-08-2026','99%','98.65%']);
   }finally{clearInterval(tick);await instance.close();}
