@@ -25,6 +25,21 @@ function decodeUrlInputs(url){
   catch{return encoded;}
  });
 }
+const mask='••••••••';
+export function connectionFields(connection){
+ const {headers={},env={},oauth}=connectionSecrets(connection);
+ const masked=values=>Object.fromEntries(Object.keys(values).map(key=>[key,mask]));
+ const fields={headers:masked(headers),env:masked(env)};
+ if(oauth?.configuredClient)Object.assign(fields,{oauthClientId:oauth.configuredClient.client_id,oauthScopes:oauth.scope});
+ if(!connection.oauth){
+  if(/^Bearer /i.test(headers.Authorization))fields.auth='bearer';
+  if(/^Basic /i.test(headers.Authorization)){
+   const decoded=Buffer.from(headers.Authorization.slice(6),'base64').toString();
+   if(decoded.includes(':'))Object.assign(fields,{auth:'basic',username:decoded.split(':')[0]});
+  }
+ }
+ return fields;
+}
 export function publicConnection(connection){
  const {apiKey,...result}=connection,secret=connectionSecrets(connection);
  const inputs=[...new Set([...JSON.stringify([decodeUrlInputs(connection.url),connection.body,connection.variables,secret.headers]).matchAll(/\{\{\s*inputs\.([\w-]+)/g)].map(match=>match[1]))];
@@ -46,8 +61,24 @@ export function validateConnection(input,previous){
  }
  const same=previous?.type===type&&previous?.url===url&&previous?.transport===transport&&(transport!=='stdio'||previous.command===input.command&&JSON.stringify(previous.args)===JSON.stringify(input.args||[]));
  const secret=same?connectionSecrets(previous):{};
- if(input.headers!==undefined)secret.headers=stringMap(input.headers);
- if(input.env!==undefined)secret.env=stringMap(input.env);
+ for(const field of ['headers','env']){
+  if(input[field]===undefined)continue;
+  const values=stringMap(input[field]);
+  for(const key of Object.keys(values)){
+   if(values[key]!==mask)continue;
+   if(!Object.hasOwn(secret[field]||{},key))throw Error('Enter a new value for '+key+'.');
+   values[key]=secret[field][key];
+  }
+  secret[field]=values;
+ }
+ if(input.basicUsername!==undefined){
+  const authorization=secret.headers?.Authorization;
+  if(!/^Basic /i.test(authorization))throw Error('Enter the password for this destination.');
+  const decoded=Buffer.from(authorization.slice(6),'base64').toString();
+  const username=textInput(input.basicUsername,1000);
+  if(username.includes(':')||!decoded.includes(':'))throw Error('Invalid Basic username or credentials.');
+  secret.headers.Authorization='Basic '+Buffer.from(username+decoded.slice(decoded.indexOf(':'))).toString('base64');
+ }
  if(input.token!==undefined){if(input.token)secret.headers={...secret.headers,Authorization:'Bearer '+textInput(input.token,10000)};else if(secret.headers)delete secret.headers.Authorization;}
  const result={id:previous?.id||randomUUID(),name,type,url,enabled:input.enabled!==false,timeoutMs,apiKey:JSON.stringify(secret)};
  if(type==='rest'){
@@ -79,7 +110,7 @@ export function validateConnection(input,previous){
   if(input.oauthClient!==undefined){
    if(!result.oauth||!googleWorkspace(url)||!record(input.oauthClient))throw Error('Google OAuth credentials require a Google Workspace MCP endpoint and MCP OAuth sign-in.');
    const {id,secret:clientSecret,scope}=input.oauthClient;
-   const configuredClient={client_id:textInput(id,1000),client_secret:textInput(clientSecret,2000)};
+   const configuredClient={client_id:textInput(id,1000),client_secret:textInput(clientSecret??secret.oauth?.configuredClient?.client_secret,2000)};
    const scopes=textInput(scope,4000);
    if(JSON.stringify(configuredClient)!==JSON.stringify(secret.oauth?.configuredClient)||scopes!==secret.oauth?.scope){
     secret.oauth={configuredClient,scope:scopes};

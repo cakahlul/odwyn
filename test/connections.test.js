@@ -2,7 +2,7 @@ import {test,expect} from 'bun:test';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {validateConnection,publicConnection,executeConnection,mcpOAuthProvider} from '../connections.js';
+import {connectionFields,validateConnection,publicConnection,executeConnection,mcpOAuthProvider} from '../connections.js';
 import {openStore} from '../store.js';
 import {Browser} from '../browser.js';
 import {auth as mcpAuth} from '@modelcontextprotocol/sdk/client/auth.js';
@@ -89,6 +89,18 @@ class Provider extends EventEmitter{
  async request(method,params){this.calls.push({method,params});return method==='account/read'?{account:{type:'chatgpt'}}:method.startsWith('thread/')?{thread:{id:'thread'}}:{turn:{id:'turn'}};}
  respond(id,result){this.replies.push({id,result});}reject(){}stop(){}
 }
+test('editing masked credentials preserves sibling values and rejects moving secrets',()=>{
+ const local={name:'Local',type:'mcp',transport:'stdio',command:'node',env:{KEY:'private',OTHER:'old'}};
+ const saved=validateConnection(local),fields=connectionFields(saved);
+ expect(fields.env.KEY).toBe('••••••••');
+ const updated=validateConnection({...local,env:{...fields.env,OTHER:'new'}},saved);
+ expect(JSON.parse(updated.apiKey).env).toEqual({KEY:'private',OTHER:'new'});
+ expect(()=>validateConnection({...local,command:'other',env:fields.env},saved)).toThrow();
+ const basic=validateConnection({name:'Basic',type:'rest',url:'https://example.com',headers:{Authorization:'Basic '+btoa('alice:pass:word')}});
+ expect(connectionFields(basic).username).toBe('alice');
+ const edited=validateConnection({...publicConnection(basic),basicUsername:'bob'},basic);
+ expect(JSON.parse(edited.apiKey).headers.Authorization).toBe('Basic '+btoa('bob:pass:word'));
+});
 test('connection API hides secrets, persists settings and rejects cross-origin writes',async()=>{
  const directory=mkdtempSync(join(tmpdir(),'odwyn-connection-api-')),provider=new Provider(),origin='http://localhost:4317';
  const app=createApp({directory,user:'owner',password:'test-password-long-enough',origin,codex:provider});
@@ -98,7 +110,7 @@ test('connection API hides secrets, persists settings and rejects cross-origin w
   expect(saved.status).toBe(201);const connection=await saved.json();expect(connection.apiKey).toBeUndefined();
   const state=await(await request('/api/state')).text();expect(state).not.toContain('secret-example-token');
   const edit=await request('/api/connections/'+connection.id+'/headers');expect(edit.status).toBe(200);
-  expect(await edit.json()).toEqual({Authorization:'Bearer secret-example-token'});
+  expect(await edit.json()).toEqual({Authorization:'••••••••'});
   expect(edit.headers.get('cache-control')).toBe('no-store');
   expect(await(await request('/api/connections/'+connection.id)).text()).not.toContain('secret-example-token');
   expect((await app.fetch(new Request(origin+'/api/connections/'+connection.id+'/headers'))).status).toBe(401);

@@ -19,7 +19,7 @@ import { fetchImage } from './proxy.js';
 import { imageMime } from './files.js';
 import { createDesktopControl, desktopClient } from './desktop-control.js';
 import {createConversationReports,reportHtml} from './conversation-reports.js';
-import {validateConnection,publicConnection,connectionSecrets,executeConnection,mcpOAuthProvider} from './connections.js';
+import {connectionFields,validateConnection,publicConnection,connectionSecrets,executeConnection,mcpOAuthProvider} from './connections.js';
 import {auth as mcpAuth} from '@modelcontextprotocol/sdk/client/auth.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {SSEClientTransport} from '@modelcontextprotocol/sdk/client/sse.js';
@@ -508,9 +508,9 @@ export function createApp(options = {}) {
           if(id&&!existing)return response({error:'Connection not found.'},404);
           if(req.method==='GET'&&id&&action==='headers'){
             if(req.headers.get('sec-fetch-site')==='cross-site'||req.headers.has('origin')&&!allowedOrigin(req.headers.get('origin'),origin))return response({error:'Request origin rejected.'},403);
-            return response(connectionSecrets(existing).headers||{});
+            return response(connectionFields(existing).headers);
           }
-          if(req.method==='GET'&&!action)return response(id?{...publicConnection(existing),oauthRedirectUrl:connectionRedirect(existing)}:store.state.connections.map(publicConnection));
+          if(req.method==='GET'&&!action)return response(id?{...publicConnection(existing),...connectionFields(existing),oauthRedirectUrl:existing.oauth?connectionRedirect(existing):undefined}:store.state.connections.map(publicConnection));
           if(req.method==='POST'&&id&&action==='authorize'){
             if(existing.type!=='mcp'||!existing.oauth||!existing.enabled)throw Error('Enable OAuth on a remote MCP connection first.');
             if(runtime.activeJobs().length)throw Error('Stop the active task before opening MCP sign-in.');

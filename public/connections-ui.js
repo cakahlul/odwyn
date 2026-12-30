@@ -43,8 +43,11 @@ export function setupConnections(getState,refresh){
  dialog.addEventListener('close',()=>form.reset());
  function open(connection){
   editing=connection?.id?connection:null;form.reset();$('#connection-import-warning').hidden=true;$('#connection-import-warning').textContent='';$('#connection-error').textContent='';$('#connection-heading').textContent=editing?'Edit connection':'New connection';
-  form.querySelector('details[data-connection-auth="oauth"]').open=false;
-  const defaults={...connection,headers:connection?.headers?JSON.stringify(connection.headers,null,2):'',httpMethod:connection?.type==='rest'?connection.method:'GET',rpcMethod:connection?.type==='grpc'?connection.method:'',body:connection?.body===undefined?'':typeof connection.body==='string'?connection.body:JSON.stringify(connection.body,null,2),variables:JSON.stringify(connection?.variables||{},null,2),args:JSON.stringify(connection?.args||[],null,2),auth:connection?.oauth?'oauth':'headers'};
+  form.querySelector('details[data-connection-auth="oauth"]').open=!!connection?.oauthClientId;
+  for(const [name,saved] of Object.entries({token:editing?.auth==='bearer',password:editing?.auth==='basic',oauthClientSecret:editing?.oauthClientId})){
+   form.elements[name].placeholder=saved?'•••••••• (saved)':'';
+  }
+  const defaults={...connection,headers:connection?.headers?JSON.stringify(connection.headers,null,2):'',httpMethod:connection?.type==='rest'?connection.method:'GET',rpcMethod:connection?.type==='grpc'?connection.method:'',body:connection?.body===undefined?'':typeof connection.body==='string'?connection.body:JSON.stringify(connection.body,null,2),variables:JSON.stringify(connection?.variables||{},null,2),args:JSON.stringify(connection?.args||[],null,2),env:connection?.env?JSON.stringify(connection.env,null,2):'',auth:connection?.oauth?'oauth':connection?.auth||'headers'};
   for(const [name,item]of Object.entries(defaults)){const node=form.elements[name];if(node&&item!==undefined){if(node.type==='checkbox')node.checked=item;else node.value=item;}}
   visibility();dialog.showModal();form.elements.name.focus();
  }
@@ -56,13 +59,14 @@ export function setupConnections(getState,refresh){
    // Omit unchanged headers so destination changes still clear saved credentials.
    if(value('headers').trim()&&(!editing||value('headers')!==JSON.stringify(editing.headers,null,2)))input.headers=json(value('headers'),{});
    if(value('auth')==='bearer'&&value('token'))input.token=value('token');
-   if(value('auth')==='basic'&&value('password'))input.headers={...(input.headers||{}),Authorization:'Basic '+btoa(String.fromCharCode(...new TextEncoder().encode(value('username')+':'+value('password'))))};
+   if(value('auth')==='basic'&&editing?.auth==='basic'&&!value('password')&&value('username')!==editing.username)input.basicUsername=value('username');
+   if(value('auth')==='basic'&&value('password'))input.headers={...(input.headers??editing?.headers??{}),Authorization:'Basic '+btoa(String.fromCharCode(...new TextEncoder().encode(value('username')+':'+value('password'))))};
    if(type==='rest'){input.method=value('httpMethod');input.bodyType=value('bodyType');if(value('body').trim()||input.bodyType==='text'&&value('body').length)input.body=input.bodyType==='text'?value('body'):json(value('body'),{});}
    if(type==='graphql')Object.assign(input,{query:value('query'),variables:json(value('variables'),{}),operationName:value('operationName')});
    if(type==='grpc')Object.assign(input,{proto:value('proto'),service:value('service'),method:value('rpcMethod'),body:json(value('body'),{}),tls:form.elements.tls.checked});
-   if(type==='mcp'){Object.assign(input,{transport:value('transport'),oauth:value('auth')==='oauth'});if(input.transport==='stdio'){input.url='';input.command=value('command');input.args=json(value('args'),[]);if(value('env').trim())input.env=json(value('env'),{});}}
+   if(type==='mcp'){Object.assign(input,{transport:value('transport'),oauth:value('auth')==='oauth'});if(input.transport==='stdio'){input.url='';input.command=value('command');input.args=json(value('args'),[]);if(value('env').trim()&&value('env')!==JSON.stringify(editing?.env,null,2))input.env=json(value('env'),{});}}
    if(input.oauth)input.oauthCallback=value('oauthCallback');
-   if(input.oauth&&['oauthClientId','oauthClientSecret','oauthScopes'].some(name=>value(name).trim()))input.oauthClient={id:value('oauthClientId'),secret:value('oauthClientSecret'),scope:value('oauthScopes').trim().split(/\s+/).join(' ')};
+   if(input.oauth&&['oauthClientId','oauthClientSecret','oauthScopes'].some(name=>value(name).trim()!==(editing?.[name]||'')))input.oauthClient={id:value('oauthClientId'),secret:value('oauthClientSecret')||undefined,scope:value('oauthScopes').trim().split(/\s+/).join(' ')};
    await api('/api/connections'+(editing?'/'+editing.id:''),input,editing?'PUT':'POST');form.reset();dialog.close();await refresh();toast('Connection saved.');
   }catch(error){$('#connection-error').textContent=error.message;}finally{busy=false;button.disabled=false;}
  };
@@ -82,7 +86,7 @@ export function setupConnections(getState,refresh){
   const connection=getState()?.connections?.find(row=>row.id===id);if(!connection)return;
   if(button.dataset.connectionEdit){
    busy=true;button.disabled=true;
-   try{open({...await api('/api/connections/'+id,undefined,'GET'),headers:await api('/api/connections/'+id+'/headers',undefined,'GET')});}
+   try{open(await api('/api/connections/'+id,undefined,'GET'));}
    catch(error){handleError(error);}finally{busy=false;button.disabled=false;}
    return;
   }
