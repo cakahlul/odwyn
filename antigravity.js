@@ -10,6 +10,22 @@ import {Server} from '@modelcontextprotocol/sdk/server/index.js';
 import {WebStandardStreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import {ListToolsRequestSchema,CallToolRequestSchema} from '@modelcontextprotocol/sdk/types.js';
 
+const antigravityLimits=data=>{
+  const groups=data?.command?.data?.groups;
+  if(!Array.isArray(groups))return [];
+  const minutes=window=>window==='weekly'?10080:window==='5h'?300:(/^(\d+)h$/.test(window||'')?Number(window.slice(0,-1))*60:/^(\d+)d$/.test(window||'')?Number(window.slice(0,-1))*1440:null);
+  return groups.flatMap(group=>Array.isArray(group?.buckets)?group.buckets.map(bucket=>{
+    const remaining=bucket?.remaining_fraction,reset=bucket?.reset_time?Date.parse(bucket.reset_time):NaN;
+    return {
+      id:String(bucket.id||`${group.name||'antigravity'}-${bucket.window||'limit'}`),
+      name:String(group.name||bucket.name||'Antigravity'),
+      windowMinutes:minutes(bucket.window),
+      usedPercent:Number.isFinite(remaining)?Math.max(0,Math.min(100,(1-remaining)*100)):null,
+      resetsAt:Number.isFinite(reset)?Math.floor(reset/1000):null,
+    };
+  }):[]);
+};
+
 export class AntigravityHeadless {
   constructor({command=process.env.ODWYN_ANTIGRAVITY_COMMAND || 'agy',configDirectory=join(homedir(),'.gemini')}={}) {
     this.command=command;this.configDirectory=configDirectory;
@@ -32,11 +48,36 @@ export class AntigravityHeadless {
     try{if(existsSync(file)){const model=JSON.parse(readFileSync(file,'utf8')).model;if(typeof model==='string'&&model.trim())return model;}}catch{}
     try{const {stdout}=await promisify(execFile)(this.command,['-p','/settings','--output-format','json','--print-timeout','10s'],{env:this.env,signal,timeout:20000,maxBuffer:100000});const data=JSON.parse(stdout);const model=data.command?.data?.config?.model;return data.status==='SUCCESS'&&typeof model==='string'?model:null;}catch{return null;}
   }
-  async account(){
+  async readUsageData(){
     this.subscriptionSettings();
     let data;try{const {stdout}=await promisify(execFile)(this.command,['-p','/usage','--output-format','json','--print-timeout','10s'],{env:this.env,timeout:20000,maxBuffer:100000});data=JSON.parse(stdout);}catch{throw Error('Sign in with your personal Google subscription using agy on this server, then Refresh.');}
     if(data.status!=='SUCCESS'||data.command?.name!=='usage')throw Error('Antigravity account lookup failed. Run agy to sign in, then Refresh.');
+    this.cachedUsage={at:Date.now(),limits:antigravityLimits(data)};
+    return data;
+  }
+  async account(){
+    await this.readUsageData();
     return {account:{type:'antigravity',planType:'Antigravity subscription'}};
+  }
+  async usageLimits(){
+    if(this.cachedUsage&&Date.now()-this.cachedUsage.at<5000)return this.cachedUsage.limits;
+    await this.readUsageData();
+    return this.cachedUsage.limits;
+  }
+  async listModels(){
+    const base=[{id:'default',name:'Antigravity CLI default'}];
+    try{
+      this.subscriptionSettings();
+      const {stdout}=await promisify(execFile)(this.command,['models'],{env:this.env,timeout:15000,maxBuffer:200000});
+      const seen=new Set(['default']),models=[...base];
+      for(const line of stdout.split(/\r?\n/)){
+        if(!line.trim()||!line.includes('\t'))continue;
+        const [rawId,...rest]=line.split('\t'),id=rawId.trim(),name=rest.join('\t').trim()||id;
+        if(!id||seen.has(id))continue;
+        seen.add(id);models.push({id,name});
+      }
+      return models;
+    }catch{return base;}
   }
   async run(provider,run,params) {
     this.subscriptionSettings();
@@ -108,8 +149,13 @@ export class AntigravityHeadless {
         }
         if(event.event==='step_update'&&event.step_update?.step_type==='tool'&&event.step_update.tool_name)provider.notify(run,'odwyn/activity',{label:event.step_update.state==='DONE'?'Antigravity tool finished':'Antigravity tool',detail:event.step_update.tool_name});
         if(event.event==='result'){
-          provider.taskUsage(run,event.result?.usage?usage(event.result.usage,'antigravity'):null);
-          if(event.result?.status!=='SUCCESS')throw Error('Antigravity failed. Check subscription quota, sign-in and model access; then retry.');
+          const report=event.result?.usage?usage(event.result.usage,'antigravity'):null;
+          provider.taskUsage(run,report);
+          if(report&&Number.isFinite(report.inputTokens)&&Number.isFinite(report.outputTokens))provider.updateUsage?.({lastRun:{inputTokens:report.inputTokens,outputTokens:report.outputTokens}});
+          if(event.result?.status!=='SUCCESS'){
+            const detail=typeof event.result?.error==='string'?event.result.error.split(/\r?\n/).map(line=>line.trim()).find(Boolean):'';
+            throw Error(detail?`Antigravity failed: ${detail.slice(0,240)}`:'Antigravity failed. Check subscription quota, sign-in and model access; then retry.');
+          }
           if(!text&&typeof event.result.response==='string')text=event.result.response;
           completed=true;
         }

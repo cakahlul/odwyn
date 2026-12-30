@@ -73,6 +73,9 @@ export class AIProvider extends EventEmitter {
     if (this.config.type === 'codex') {
       const token=this.token, data=await this.codex.request('account/rateLimits/read',{});
       if (token === this.token) this.updateUsage({limits:codexLimits(data)});
+    } else if (this.config.type === 'antigravity') {
+      const token=this.token, limits=await this.antigravity.usageLimits();
+      if (token === this.token) this.updateUsage({limits});
     }
     return this.usage || null;
   }
@@ -87,7 +90,7 @@ export class AIProvider extends EventEmitter {
       } while (cursor);
       return models;
     }
-    if (config.type === 'antigravity') return [{id:'default',name:'Antigravity CLI default'}];
+    if (config.type === 'antigravity') return this.antigravity.listModels();
     if (config.type === 'claude') {
       const { query } = await import('@anthropic-ai/claude-agent-sdk');
       const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 15_000);

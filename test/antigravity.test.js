@@ -20,6 +20,14 @@ function fixture(model){
 test('Antigravity routes tools and owner approvals, records usage and cleans private agent files',async()=>{
  const f=fixture('tools');try{
   await f.runtime.refreshAccount();expect(f.runtime.account.type).toBe('antigravity');
+  const limits=f.runtime.accounts.get(f.runtime.state.agents[0].id).usage.limits;
+  expect(limits).toHaveLength(2);
+  expect(limits[0]).toMatchObject({id:'gemini-weekly',name:'Gemini Models',windowMinutes:10080});
+  expect(limits[0].usedPercent).toBeCloseTo(20,5);
+  expect(limits[1]).toMatchObject({id:'gemini-5h',name:'Gemini Models',windowMinutes:300});
+  expect(limits[1].usedPercent).toBeCloseTo(25,5);
+  const models=await f.provider.listModels();
+  expect(models).toEqual([{id:'default',name:'Antigravity CLI default'},{id:'gemini-4-neon-medium',name:'Gemini Neon (Medium)'},{id:'claude-sonnet-5-5-medium',name:'Claude Sonnet 5.5 (Medium)'}]);
   const job=f.runtime.submit({prompt:'Research hotels',interactionMode:'allow'});await wait(()=>job.status==='waiting');
   f.runtime.answer(job.id,{requestId:job.pending.id,answer:'Two million'});await wait(()=>['completed','failed'].includes(job.status));
   expect(job.error).toBeFalsy();expect(job.usage).toMatchObject({totalTokens:24,cachedInputTokens:5,reasoningTokens:2,costUSD:null});
@@ -39,8 +47,8 @@ test('Antigravity carries automatic skills, knowledge and saved chat context',as
   const next=f.runtime.submit({conversationId:first.conversationId,prompt:'Continue'});await wait(()=>next.status==='completed');expect(f.capture().system).toContain(agentModeInstructions);expect(f.capture().input).toContain('Antigravity done.');
  }finally{await f.close();}
 },10000);
-for(const model of ['failure','malformed','empty'])test(`Antigravity ${model} fails without leaking stderr`,async()=>{
- const f=fixture(model);try{await f.runtime.refreshAccount();const job=f.runtime.submit({prompt:'Check failure'});await wait(()=>job.status==='failed');expect(job.error).not.toContain('private-secret-token');if(model==='failure')expect(job.usage.totalTokens).toBe(14);await wait(()=>!existsSync(f.capture().cwd));}finally{await f.close();}
+for(const model of ['failure','invalid-model','malformed','empty'])test(`Antigravity ${model} fails without leaking stderr`,async()=>{
+ const f=fixture(model);try{await f.runtime.refreshAccount();const job=f.runtime.submit({prompt:'Check failure'});await wait(()=>job.status==='failed');expect(job.error).not.toContain('private-secret-token');if(model==='failure')expect(job.usage.totalTokens).toBe(14);if(model==='invalid-model')expect(job.error).toContain('invalid model selection');await wait(()=>!existsSync(f.capture().cwd));}finally{await f.close();}
 });
 test('Antigravity cancellation kills its process and releases the bridge',async()=>{
  const f=fixture('hanging');try{await f.runtime.refreshAccount();const job=f.runtime.submit({prompt:'Wait'});await wait(()=>existsSync(join(f.config,'capture.json')));const capture=f.capture();await f.runtime.cancel(job.id);await wait(()=>!existsSync(capture.cwd));expect(job.status).toBe('cancelled');expect(()=>process.kill(capture.pid,0)).toThrow();}finally{await f.close();}
@@ -54,6 +62,7 @@ test('Antigravity rejects credit overages, API mode and missing CLI',async()=>{
   writeFileSync(path,JSON.stringify({modelProvider:'gemini'}));await expect(bridge.account()).rejects.toThrow('personal-account');
   writeFileSync(path,'invalid');await expect(bridge.account()).rejects.toThrow('unreadable');
   const missing=new AntigravityHeadless({command:join(f.directory,'missing')});await expect(missing.account()).rejects.toThrow('Install');
+  expect(await missing.listModels()).toEqual([{id:'default',name:'Antigravity CLI default'}]);
  }finally{await f.close();}
 });
 

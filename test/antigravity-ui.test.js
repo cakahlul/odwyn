@@ -21,6 +21,7 @@ test('one agent selects Antigravity CLI, saves its model override, reloads and r
     await page.goto(server.url.href+'#chat');await page.locator('#prompt').waitFor();await open();
     await page.locator('#provider-source').selectOption('custom');await page.locator('#provider-type').selectOption('antigravity');
     await page.locator('#provider-model-list option[value=default]').waitFor({state:'attached'});
+    await page.locator('#provider-model-list option[value=gemini-4-neon-medium]').waitFor({state:'attached'});
     expect(await page.locator('#provider-model-list').inputValue()).toBe('default');
     expect(await page.locator('#provider-api-fields').isVisible()).toBe(false);
     expect(await page.locator('#provider-effort option').count()).toBe(1);
