@@ -37,6 +37,8 @@ function fixture() {
 test('new chat prepares one session before any message and reuses it for consecutive sends',async()=>{
   const f=fixture();const {store,provider,runtime,agentId,sessions,complete}=f;
   try {
+    store.state.skills.push({id:'guide',name:'Guide',command:'guide',instructions:'Read notes.',files:[{path:'notes.md',content:'YQ=='}]});
+    store.state.customization={...defaults,skillIds:['guide']};
     await runtime.refreshAccount();await runtime.prepareConversation(null,agentId);
     expect(sessions()[0].params.developerInstructions.endsWith(agentModeInstructions)).toBe(true);
     expect(sessions()).toHaveLength(1);expect(store.state.conversations).toHaveLength(0);expect(store.state.jobs).toHaveLength(0);

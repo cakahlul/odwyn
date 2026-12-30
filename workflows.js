@@ -26,8 +26,10 @@ export function validateSkillFiles(files = []) {
     return {path,content};
   });
 }
-export function skillInstructions(skill, workspace) {
+export function skillInstructions(skill, workspace, folders) {
   if (!skill.files?.length) return skill.instructions;
+  const cached=folders?.get(skill);
+  if(cached && cached.instructions===skill.instructions && cached.files===skill.files)return cached.prompt;
   const files = validateSkillFiles(skill.files);
   mkdirSync(workspace,{recursive:true});
   const directory = mkdtempSync(join(workspace,'.skill-'));
@@ -37,7 +39,9 @@ export function skillInstructions(skill, workspace) {
     mkdirSync(dirname(path),{recursive:true});
     writeFileSync(path,Buffer.from(file.content,'base64'));
   }
-  return `${skill.instructions}\n\nSkill folder: ${directory}\nResolve skill-relative paths from this folder. Bundled files:\n${files.map(file=>file.path).join('\n')}`;
+  const prompt = `${skill.instructions}\n\nSkill folder: ${directory}\nResolve skill-relative paths from this folder. Bundled files:\n${files.map(file=>file.path).join('\n')}`;
+  folders?.set(skill,{instructions:skill.instructions,files:skill.files,prompt});
+  return prompt;
 }
 export function validateSkill(input) {
   const files = validateSkillFiles(input.files);

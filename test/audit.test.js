@@ -85,3 +85,27 @@ for(const secret of ['new-protected-secret','summary','events'])test(`audit batc
     }
   }finally{store.close();rmSync(directory,{recursive:true,force:true});}
 });
+
+test('reading historical events keeps unrelated saves out of audit sync',()=>{
+  const directory=mkdtempSync(join(tmpdir(),'odwyn-audit-history-'));
+  let store=openStore(directory);
+  try{
+    for(let i=0;i<10;i++)createJob(store.state,{prompt:'History '+i});
+    store.save();
+    store.close();
+    store=openStore(directory);
+    for(const job of store.state.jobs)expect(job.events).toHaveLength(0);
+    const sync=store.audit.sync;
+    let ids;
+    store.audit.sync=jobs=>{ids=jobs.map(job=>job.id);sync(jobs);};
+    store.save();
+    expect(ids).toEqual([]);
+    const job=store.state.jobs[0];
+    job.events.push({id:crypto.randomUUID(),at:new Date().toISOString(),label:'Progress'});
+    store.save();
+    expect(ids).toEqual([job.id]);
+    expect(store.audit.detail(job.id,new URLSearchParams()).total).toBe(1);
+    store.save();
+    expect(ids).toEqual([]);
+  }finally{store.close();rmSync(directory,{recursive:true,force:true});}
+});

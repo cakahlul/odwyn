@@ -48,6 +48,7 @@ export function openRecords(db,credentials){
     Object.defineProperty(conversation,'sessions',{enumerable:true,configurable:true,get(){if(sessions===undefined){const rows=db.query('SELECT agentId,data FROM provider_sessions WHERE conversationId=?').all(id);if(rows.length||sessionPresence.has(conversation))sessions=Object.fromEntries(rows.map(row=>[row.agentId,JSON.parse(row.data)]));}return sessions;},set(value){sessions=value;if(value!==undefined)sessionPresence.add(conversation);}});
     return conversation;
   }
+  let savedEvents=new WeakMap();
   function load(){
     const state=Object.fromEntries(db.query('SELECT * FROM settings').all().map(row=>{settingsCache.set(row.key,row.value);return [row.key,JSON.parse(row.value)];}));
     for(const [key,table] of Object.entries(collections)){
@@ -57,7 +58,12 @@ export function openRecords(db,credentials){
         const item=decode(row);
         if(key==='conversations'){const parts=item._storedParts||[];delete item._storedParts;rooms.attach(item,parts);attachConversation(item);}
         if(key==='jobs'){
-          Object.defineProperty(item,'events',{enumerable:true,configurable:true,get(){if(!loadedEvents.has(item.id))loadedEvents.set(item.id,db.query('SELECT payload FROM audit_events WHERE jobId=? ORDER BY at DESC,rowid DESC LIMIT 240').all(item.id).reverse().map(row=>JSON.parse(row.payload)));return loadedEvents.get(item.id);},set(value){loadedEvents.set(item.id,value);}});
+          Object.defineProperty(item,'events',{enumerable:true,configurable:true,get(){if(!loadedEvents.has(item.id)){
+              const events=db.query('SELECT payload FROM audit_events WHERE jobId=? ORDER BY at DESC,rowid DESC LIMIT 240').all(item.id).reverse().map(row=>JSON.parse(row.payload));
+              loadedEvents.set(item.id,events);
+              savedEvents.set(item,events.at(-1)?.id);
+            }
+            return loadedEvents.get(item.id);},set(value){loadedEvents.set(item.id,value);}});
         }
         return item;
       });
@@ -119,7 +125,11 @@ export function openRecords(db,credentials){
         const row={id:item.id,...Object.fromEntries(columns.map(name=>[name,item[name]??null])),position,data:encode(omit(value,['id',...columns.filter(name=>value[name]!=null)]))};
         const fingerprint=encode(row);
         if(previous.get(item.id)!==fingerprint){put.run(row.id,...columns.map(name=>row[name]),position,row.data);previous.set(item.id,fingerprint);if(key==='jobs')dirtyJobs.push(item);}
-        if(key==='jobs'&&(Object.getOwnPropertyDescriptor(item,'events')?.value||loadedEvents.has(item.id)))dirtyJobs.push(item);
+        if(key==='jobs'){
+          // Events append by ID even when the 240-entry window rolls over.
+          const events=Object.getOwnPropertyDescriptor(item,'events')?.value ?? loadedEvents.get(item.id);
+          if(events?.length && events.at(-1).id!==savedEvents.get(item))dirtyJobs.push(item);
+        }
         if(key==='conversations'){
           rooms.save(item);
           const descriptor=Object.getOwnPropertyDescriptor(item,'sessions');
@@ -143,10 +153,15 @@ export function openRecords(db,credentials){
       const jobs=state.jobs.filter(row=>row.command?.requestId===job.command.requestId).sort((a,b)=>(a.command.ordinal||0)-(b.command.ordinal||0));
       db.query('INSERT OR IGNORE INTO command_receipts VALUES(?,?,?,?,?)').run(job.command.requestId,job.command.path,job.command.hash,JSON.stringify(jobs.map(row=>row.id)),job.createdAt);
     }
-    saveMessages(state);audit?.sync([...new Set(dirtyJobs)]);
+    saveMessages(state);
+    if(audit){
+      const jobs=[...new Set(dirtyJobs)];
+      audit.sync(jobs);
+      for(const job of jobs)savedEvents.set(job,job.events?.at(-1)?.id);
+    }
   }
   return {load,save,saveMessages,readMessages,
-    invalidate(){for(const [key,table]of Object.entries(collections))cache.set(key,new Map(db.query(`SELECT * FROM ${table}`).all().map(row=>[row.id,encode(row)])));settingsCache.clear();for(const row of db.query('SELECT * FROM settings').all())settingsCache.set(row.key,row.value);sessionCache.clear();for(const [id,entry]of loaded){const rows=db.query('SELECT * FROM messages WHERE conversationId=?').all(id);entry.original=new Map(rows.map(row=>[row.id,row]));}},
+    invalidate(){savedEvents=new WeakMap();for(const [key,table]of Object.entries(collections))cache.set(key,new Map(db.query(`SELECT * FROM ${table}`).all().map(row=>[row.id,encode(row)])));settingsCache.clear();for(const row of db.query('SELECT * FROM settings').all())settingsCache.set(row.key,row.value);sessionCache.clear();for(const [id,entry]of loaded){const rows=db.query('SELECT * FROM messages WHERE conversationId=?').all(id);entry.original=new Map(rows.map(row=>[row.id,row]));}},
     release(id){loaded.delete(id);},
     message(id,conversationId){const row=db.query('SELECT * FROM messages WHERE id=? AND conversationId=?').get(id,conversationId);return row?message(row):null;},
     allMessages(id){return db.query('SELECT * FROM messages WHERE conversationId=? ORDER BY position,id').all(id).map(message);},
