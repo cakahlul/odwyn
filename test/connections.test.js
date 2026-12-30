@@ -436,6 +436,9 @@ test('Google Chat resends the bound reply once only after owner approval',async(
   let result;
   if(method==='initialize')result={protocolVersion:params.protocolVersion,serverInfo:{name:'Chat',version:'1'},capabilities:{tools:{}}};
   else if(method==='tools/call'){
+   expect(init.headers.get('MCP-Protocol-Version')).toBe(params._meta['io.modelcontextprotocol/protocolVersion']);
+   expect(init.headers.get('MCP-Method')).toBe(method);
+   expect(init.headers.get('MCP-Name')).toBe(params.name);
    calls.push(params);
    if(params.requestState){
     sends++;

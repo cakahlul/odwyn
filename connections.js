@@ -223,7 +223,17 @@ export async function withMcp(connection,options,run){
  const signal=options.signal?AbortSignal.any([options.signal,AbortSignal.timeout(connection.timeoutMs)]):AbortSignal.timeout(connection.timeoutMs);
  const boundedFetch=(url,init={})=>{
   const headers=new Headers(init.headers);
-  if(new URL(url).origin!==new URL(connection.url).origin)for(const [name,value] of Object.entries(secret.headers||{}))if(headers.get(name)===value)headers.delete(name);
+  if(new URL(url).origin!==new URL(connection.url).origin){
+   for(const [name,value] of Object.entries(secret.headers||{}))if(headers.get(name)===value)headers.delete(name);
+  }else if(googleChat(connection)&&typeof init.body==='string'){
+   const {method,params}=JSON.parse(init.body);
+   // Google checks the per-call metadata against the SDK's negotiated headers.
+   if(method==='tools/call'){
+    headers.set('MCP-Protocol-Version',params._meta['io.modelcontextprotocol/protocolVersion']);
+    headers.set('MCP-Method',method);
+    headers.set('MCP-Name',params.name);
+   }
+  }
   return fetch(url,{...init,headers,signal:init.signal?AbortSignal.any([signal,init.signal]):signal});
  };
  const transport=connection.transport==='stdio'?new StdioClientTransport({command:connection.command,args:connection.args,env:{PATH:process.env.PATH,...secret.env},stderr:'ignore'}):new (connection.transport==='sse'?SSEClientTransport:StreamableHTTPClientTransport)(new URL(connection.url),{fetch:boundedFetch,requestInit:{headers:secret.headers||{}},...(options.authProvider?{authProvider:options.authProvider}:{})});
