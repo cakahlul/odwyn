@@ -9,6 +9,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright';
 import {createApp} from '../server.js';
+import {validateConnection} from '../connections.js';
+import {validateWorkflow} from '../workflows.js';
 import {defaults} from '../public/profile.js';
 
 class Provider extends EventEmitter{child={};async request(method,params){return method==='account/read'?{account:{type:'chatgpt'}}:method.startsWith('thread/')?{thread:{id:params.threadId||randomUUID()}}:{turn:{id:randomUUID()}};}stop(){}respond(){}reject(){}}
@@ -20,10 +22,25 @@ test('assign responsibility from home',async()=>{
   app=createApp({directory,user:'owner',password,origin:server.url.origin,codex:new Provider(),browser:{close:async()=>{}}});
   const runtime=app.runtime,state=runtime.state,first=state.agents[0];state.customization=first.customization={...defaults,name:'Lead'};first.provider.configured=true;state.globalProvider.configured=true;
   const peer={...structuredClone(first),id:randomUUID(),customization:{...defaults,name:'Engineer'}};state.agents.push(peer);runtime.addProvider(peer.id,new Provider());
+  const conn=validateConnection({name:'Support',type:'rest',url:'https://support.example.org/open'});
+  state.connections.push(conn);
+  const wf=validateWorkflow({name:'Check stock',command:'stock',steps:[{id:'stock',type:'agent',prompt:'Check stock levels.'}]},state);
+  state.workflows.push(wf);
   browser=await chromium.launch();const context=await browser.newContext({httpCredentials:{username:'owner',password}}),page=await newPageWithoutTutorials(context),errors=[];page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(7000);
   await page.goto(server.url.href+'#home');
   await page.click('#team-briefing [data-responsibility]');
+  expect(await page.inputValue('#responsibility-mode')).toBe('task');
+  expect(await page.inputValue('#responsibility-task')).toBe('');
+  expect(await page.isVisible('#responsibility-apps')).toBe(false);
+  await page.fill('#responsibility-task','Check pending support requests and draft replies.');
+  await page.click('#assignment-sources > summary');
+  await page.check('#assignment-connections input');
+  await page.selectOption('#responsibility-workflow',wf.id);
+  await page.fill('#assignment-sites','https://support.example.org/open');
+  await page.selectOption('#responsibility-mode','approve');
   await page.fill('#responsibility-apps','https://support.example.org/tickets/');
+  await page.click('#assignment-notifications > summary');
+  await page.click('#assignment-team > summary');
   await page.selectOption('#responsibility-notify','all');
   await page.check('#responsibility-team input:visible');
   await page.click('#schedule-form button[type=submit]');
@@ -31,7 +48,15 @@ test('assign responsibility from home',async()=>{
   expect(state.schedules[0].collaboratorIds).toEqual([peer.id]);
   const schedule=state.schedules[0];
   expect(schedule.replyApps).toEqual(['https://support.example.org/tickets/']);
+  expect(schedule.sites).toEqual(['https://support.example.org/open']);
   expect(schedule.notify).toBe('all');
+  expect(schedule.connectionIds).toEqual([conn.id]);
+  await page.click('[data-schedule-edit="'+schedule.id+'"]');
+  expect(await page.inputValue('#responsibility-workflow')).toBe(wf.id);
+  expect(await page.isChecked('#assignment-connections input')).toBe(true);
+  expect(await page.inputValue('#assignment-sites')).toBe('https://support.example.org/open');
+  expect(await page.inputValue('#responsibility-mode')).toBe('approve');
+  await page.keyboard.press('Escape');
   const job=runtime.submitRoutine({...schedule,scheduleId:schedule.id});
   const conversation=runtime.conversation(job);
   function complete(source,text){
@@ -40,6 +65,7 @@ test('assign responsibility from home',async()=>{
     runtime.advanceWorkflow(source,'completed');
   }
   complete(job,'Checked');
+  complete(state.jobs[0],'{"workflowInputs":null}');
   const owner=state.jobs[0],item={title:'Status',threadUrl:'https://support.example.org/tickets/abc',recipient:'alex@example.org',latestMessage:'Ready?',draft:'Yes! 🙂',commitment:'Share results',source:'Alex thread',dueAt:new Date(Date.now()+60000).toISOString()};
   runtime.recordReviewRead(owner,item.threadUrl,item.latestMessage);
   complete(owner,JSON.stringify({items:[item,{...item,threadUrl:'https://mail.google.com.example.org/#inbox/abc'}]}));

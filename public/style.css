@@ -1410,3 +1410,12 @@ button.attachment-preview:hover { background:var(--paper); }
   .answer-report .answer-facts>div { padding:10px; }
   .answer-report .answer-facts dd { font-size:16px; }
 }
+
+#schedule-form details { border-top:1px solid var(--line); padding:12px 0; }
+#schedule-form summary { cursor:pointer; font-weight:600; }
+#schedule-form details[open] summary { margin-bottom:12px; }
+#assignment-options { margin-top:14px; }
+
+#schedule-form .form-columns:has(#schedule-approval:disabled)>div:first-child { grid-column:1/-1; }
+#schedule-form #assignment-options:has(summary[hidden]) { border:0; padding:0; }
+#schedule-form details label { overflow-wrap:anywhere; }

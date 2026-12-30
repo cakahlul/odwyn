@@ -949,9 +949,16 @@ function refresh() {
 
 async function perform(fn) { try { await fn(); await refresh(); } catch (error) { handleError(error); } }
 document.addEventListener('schedule-workflow',event=>openSchedule(null,event.detail));
-const googleApps=['https://mail.google.com/mail/','https://mail.google.com/chat/','https://chat.google.com/'];
 const replyApps=()=>$('#responsibility-apps').value.split('\n').map(line=>line.trim()).filter(Boolean);
-$('#responsibility-google').onclick=()=>{$('#responsibility-apps').value=[...new Set([...replyApps(),...googleApps])].join('\n');};
+function updateReplyRoute(){
+  const enabled=$('#responsibility-mode').value==='approve';
+  $('#assignment-replies').hidden=!enabled;
+  $('#assignment-replies').open=enabled;
+  $('#delivery-guide').textContent=$('#responsibility-delivery').value
+    ? 'After approval this endpoint checks the destination, sends the reply and verifies delivery. It must support the Odwyn reply protocol.'
+    : 'After approval the agent types directly in the signed-in browser thread. No API endpoint needed. For API delivery, add a compatible POST endpoint in Tools → Connections.';
+}
+$('#responsibility-mode').onchange=$('#responsibility-delivery').onchange=updateReplyRoute;
 function openSchedule(id = null, preset) {
   const schedule=workspace.schedules.find(s=>s.id===id);
   $('#schedule-goal').value=schedule?.goal||'';
@@ -959,31 +966,47 @@ function openSchedule(id = null, preset) {
   $('#schedule-form').dataset.scheduleId=schedule?.id || '';
   const team=schedule?.collaboratorIds ?? preset?.collaboratorIds;
   const review=!!team;
-  $('#responsibility-fields').hidden=!review;
+  for(const section of $('#schedule-form').querySelectorAll('details'))section.open=false;
+  $('#responsibility-fields').hidden=$('#assignment-instructions').hidden=!review;
   $('#routine-fields').hidden=review;
+  $('#assignment-options').open=!review;
+  $('#assignment-options summary').hidden=!review;
+  $('#assignment-sites').value=(schedule?.sites||[]).join('\n');
+  const connections=workspace.connections.filter(c=>c.enabled&&!workspace.schedules.some(r=>r.deliveryId===c.id));
+  $('#assignment-connections').innerHTML=connections.map(c=>`<label><input type="checkbox" value="${esc(c.id)}" ${schedule?.connectionIds?.includes(c.id)?'checked':''}> ${esc(c.name)}</label>`).join('')||'<p class="field-hint">Add a connection in Tools → Connections.</p>';
+  for(const id of schedule?.connectionIds||[])if(!connections.some(c=>c.id===id))
+    $('#assignment-connections').insertAdjacentHTML('beforeend',`<label><input type="checkbox" checked value="${esc(id)}"> Unavailable connection · uncheck to remove</label>`);
+  const followup=$('#responsibility-workflow');
+  followup.innerHTML='<option value="">None</option>'+workspace.workflows.filter(w=>!w.steps.some(s=>s.type==='room')).map(w=>`<option value="${esc(w.id)}">${esc(w.name)}</option>`).join('');
+  if(schedule?.followupId&&![...followup.options].some(o=>o.value===schedule.followupId))followup.add(new Option('Unavailable · choose another workflow',schedule.followupId));
+  followup.value=schedule?.followupId||'';
+  $('#assignment-team').open=!!team?.length;
+  $('#assignment-sources').open=!!(schedule?.followupId||schedule?.sites?.length||schedule?.connectionIds?.length||schedule?.readIds?.length||schedule?.requiredSources?.length);
+  $('#assignment-sources details').open=!!(schedule?.readIds?.length||schedule?.requiredSources?.length);
   const reads=workspace.connections.filter(c=>c.enabled && c.type==='rest' && c.method==='GET' && !c.inputs.length && /^https:\/\/|^http:\/\/127\.0\.0\.1:/.test(c.url));
   $('#responsibility-reads').innerHTML=reads.map(c=>`<label><input type="checkbox" value="${esc(c.id)}" ${schedule?.readIds?.includes(c.id)?'checked':''}> ${esc(c.name)} · ${esc(c.url)}</label>`).join('')||'<p class="field-hint">Add a fixed HTTPS GET in Connections to enable unattended reads.</p>';
   $('#responsibility-sources').value=(schedule?.requiredSources||[]).join('\n');
-  $('#responsibility-apps').value=(schedule?.replyApps??(schedule&&review?googleApps:[])).join('\n');
+  $('#responsibility-apps').value=(schedule?.replyApps||[]).join('\n');
   $('#responsibility-selective').checked=!!schedule?.selective;
-  $('#responsibility-mode').value=schedule?.autonomy||'approve';
+  $('#responsibility-mode').value=schedule?.autonomy||(schedule?'approve':'task');
   $('#quiet-start').value=schedule?.quietStart||'';
   $('#quiet-end').value=schedule?.quietEnd||'';
   $('#follow-days').disabled=!review;
   $('#follow-days').value=schedule?.followDays||3;
   const delivery=$('#responsibility-delivery');
-  delivery.innerHTML='<option value="">Web browser</option>'+workspace.connections.filter(c=>c.enabled&&c.type==='rest'&&c.method==='POST'&&c.inputs.includes('request')).map(c=>`<option value="${esc(c.id)}">${esc(c.name)} · ${esc(c.url)}</option>`).join('');
+  delivery.innerHTML='<option value="">Browser · type in the original thread</option>'+workspace.connections.filter(c=>c.enabled&&c.type==='rest'&&c.method==='POST'&&c.bodyType==='json'&&c.body==='"{{inputs.request}}"'&&!c.url.includes('{{')&&/^https:\/\/|^http:\/\/127\.0\.0\.1:/.test(c.url)).map(c=>`<option value="${esc(c.id)}">API · ${esc(c.name)} · ${esc(c.url)}</option>`).join('');
   if(schedule?.deliveryId&&!Array.from(delivery.options).some(o=>o.value===schedule.deliveryId))delivery.add(new Option('Unavailable — choose delivery',schedule.deliveryId));
   delivery.value=schedule?.deliveryId||'';
   $('#responsibility-notify').value=schedule?.notify??'urgent';
+  updateReplyRoute();
+  $('#responsibility-task').value=review ? schedule?.prompt ?? preset?.prompt ?? '' : '';
   $('#responsibility-task').required=review;
-  $('#responsibility-task').value=review ? schedule?.prompt ?? preset?.prompt : '';
-  $('#schedule-approval').disabled=review;
+  $('#schedule-approval').parentElement.hidden=$('#schedule-approval').disabled=review;
   $('#schedule-approval-hint').hidden=review;
   $('#schedule-interval option[value="0"]').disabled=review;
   $('label[for="schedule-agent"]').textContent=review?'Owner':'Delegate to';
   $('label[for="schedule-title"]').textContent=review?'Responsibility title (optional)':'Routine title (optional)';
-  $('#schedule-heading').textContent=(schedule?'Edit ':'New ')+(review?'responsibility':'routine');
+  $('#schedule-heading').textContent=review?(schedule?'Edit responsibility':'Assign responsibility'):(schedule?'Edit routine':'New routine');
   $('#schedule-form button[type=submit]').innerHTML=(schedule ? 'Save' : review?'Assign responsibility':'Set routine')+icon('arrow-up-right');
   $('#schedule-title').value=schedule?.title || preset?.title?.slice(0,70) || '';
   $('#schedule-approval').value=schedule?.interactionMode || 'confirm';
@@ -1012,7 +1035,8 @@ function openSchedule(id = null, preset) {
   const soon = schedule && new Date(schedule.nextAt) > new Date() ? new Date(schedule.nextAt) : new Date(Date.now() + 60 * 60_000);
   const local = new Date(soon.valueOf() - soon.getTimezoneOffset() * 60_000);
   $('#schedule-at').value = local.toISOString().slice(0,16); $('#schedule-status').textContent = '';
-  $('#schedule-dialog').showModal(); $('#schedule-title').focus();
+  $('#schedule-dialog').showModal(); $(review?'#responsibility-task':'#schedule-agent').focus();
+  $('#schedule-form .modal-fields').scrollTop=0;
 }
 
 function updateScheduleActions() {
@@ -1671,7 +1695,9 @@ $('#schedule-form').onsubmit = async event => {
   try {
     await api(editingId ? `/api/schedules/${editingId}` : '/api/schedules',{
       agentId:selectedAgent, transfer:$('#schedule-transfer').checked, title:$('#schedule-title').value.trim(), goal:$('#schedule-goal').value.trim(),savedMinutes:Number($('#schedule-minutes').value), interactionMode:$('#schedule-approval').value,
-      ...(review?{readIds:[...$('#responsibility-reads').querySelectorAll('input:checked')].map(box=>box.value),requiredSources:$('#responsibility-sources').value.split('\n').map(line=>line.trim()).filter(Boolean),replyApps:replyApps(),autonomy:$('#responsibility-mode').value,deliveryId:$('#responsibility-delivery').value,
+      ...(review?{sites:$('#assignment-sites').value.split('\n').map(s=>s.trim()).filter(Boolean),
+        connectionIds:[...$('#assignment-connections').querySelectorAll('input:checked')].map(box=>box.value),
+        followupId:$('#responsibility-workflow').value,readIds:[...$('#responsibility-reads').querySelectorAll('input:checked')].map(box=>box.value),requiredSources:$('#responsibility-sources').value.split('\n').map(line=>line.trim()).filter(Boolean),replyApps:$('#assignment-replies').hidden?[]:replyApps(),autonomy:$('#responsibility-mode').value,deliveryId:$('#assignment-replies').hidden?'':$('#responsibility-delivery').value,
         quietStart:$('#quiet-start').value,quietEnd:$('#quiet-end').value,followDays:Number($('#follow-days').value),selective:$('#responsibility-selective').checked,notify:$('#responsibility-notify').value,collaboratorIds:[...$('#responsibility-team').querySelectorAll('input:checked')].map(box=>box.value)}:{}),
       actions, at:new Date($('#schedule-at').value).toISOString(), intervalMinutes
     },editingId ? 'PATCH' : 'POST');
@@ -1861,7 +1887,7 @@ document.addEventListener('click', event => {
     });
     return;
   }
-  if (target.hasAttribute('data-responsibility')) openSchedule(null,{agentId:target.dataset.agentId||agentId,collaboratorIds:[],title:'Communications briefing',prompt:(target.hasAttribute('data-chat-task')&&$('#prompt').value.trim())||'Review new messages across the specified apps since the last complete briefing. Connect related requests and suggest what to check before replying. Flag urgent requests, unanswered questions and commitments. Draft replies in my tone. On the first run, review the past day.'});
+  if (target.hasAttribute('data-responsibility')) openSchedule(null,{agentId:target.dataset.agentId||agentId,collaboratorIds:[],prompt:target.hasAttribute('data-chat-task')?$('#prompt').value.trim():''});
   if (target.hasAttribute('data-schedule-open')) openSchedule();
   if (target.hasAttribute('data-upload')) $('#file-input').click();
   if (target.dataset.filter) { filter = target.dataset.filter; signature = ''; render(); }

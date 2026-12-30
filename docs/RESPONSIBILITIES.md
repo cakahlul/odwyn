@@ -2,16 +2,26 @@
 
 [Workspace guide](USAGE.md)
 
-## Assign a review
+## Assign a responsibility
 
 Choose **Assign responsibility** on Home, in an agent’s menu or saved profile, or from chat with a draft instruction. Oddy can also propose a schedule in conversation. Review the assignment before saving.
 
-> Every hour, check the support queue and team chat. Flag unresolved customer requests, connect them to incidents and suggest a check before promising a fix. Draft replies in my usual tone. Ask the release specialist for help only when needed.
+> Every morning check incoming orders. If stock looks low, run the inventory check for that product. Report shortages and suggest what to reorder.
 
-1. Choose an owner and eligible collaborators. Selective delegation lets the owner inspect the sources and choose a subset on each run. Otherwise each collaborator reviews in order. Participants see the task and earlier findings. The owner consolidates the result.
-2. Name the accounts and sources in the instructions. Provide signed-in browser access or configured connections. List **Required sources** to check for a successful read at each specified HTTPS prefix before a clean run can stay quiet. This verifies access to a page or endpoint. It cannot establish that the model understood all messages.
-3. Pick report only, suggested drafts, investigation with drafts, or investigation with approved replies. Tool approvals stay on except for the specific scheduled reads and standing reply rule you approve. For sending, list trusted conversation URL prefixes such as `https://support.example.org/tickets/`. Use one HTTPS prefix per line ending in a slash. Prefer a narrow path. Links with queries, credentials or nonstandard ports are unsupported. The Google button adds example prefixes. Leave reply links blank to disable sending.
-4. Set a schedule of at least 15 minutes, follow-up days, quiet hours in workspace time, and alerts for urgent reviews, all actionable reviews or Inbox only. Edit on **Home → Responsibilities & experience** or pause in **Routines**. The service must be running and the assigned providers available.
+1. Choose the agent, describe the outcome and set the first run and repeat interval. The default is **Complete the task and report the result**. Leave optional sections closed for a simple assignment. Odwyn must be running with an available AI provider.
+2. Under **Websites, connections and workflows**, add starting addresses or let the agent find relevant pages. These addresses guide browsing. They do not restrict which sites it can visit. Use browser takeover for sign-in.
+3. Select connections to restrict direct calls. An empty selection allows the agent to request any enabled workspace connection subject to approvals. Set up new ones in **Tools → Connections**. Automatic reads have separate permissions.
+4. Optionally select one individual workflow. Describe when it should run. Each time, the owner agent checks whether it is needed and can supply inputs or skip it. The workflow uses its own agents and tools with confirmation mode. Its final output goes back to the owner for the same report. Review and save the responsibility again after changing the workflow. Only select workflows you trust to run with agent-supplied inputs.
+5. **Bring in other agents** lets you choose eligible collaborators. Enable selective delegation for the owner to choose among them on each run. Otherwise they review in order and share findings. **Notifications and follow-ups** controls alerts, quiet hours and deadlines.
+
+Edit on Home or pause in Routines. Recurring intervals start at 15 minutes.
+
+### Optional replies
+
+Choose a draft or approval option under **What should the agent deliver?** For approved replies, add trusted HTTPS conversation prefixes ending in a slash, such as `https://support.example.org/tickets/`. Leave these blank to disable sending.
+
+- **Browser** uses the signed-in thread directly after approval. No write endpoint is required.
+- **API** needs a [compatible reply endpoint](#verified-reply-delivery) in Connections. A read connection alone cannot send a reply. One delivery route applies to the assignment.
 
 ## Run without a prompt
 

@@ -8,7 +8,7 @@ Choose **Tools → Teach Me** to start a demonstration or revisit **My lessons**
 
 Customize agents with their name, focus, appearance, AI provider, skills and knowledge. Tools → Knowledge lets you create or import text/Markdown documents, search the library and browse pages; select them under Customize agent → Knowledge. Updated versions load on future tasks.
 
-Choose **Home → Assign responsibility** for recurring reviews, or ask Oddy to propose one. Choose an owner, optional collaborators, sources, review interval and notification preference. See [Responsibilities and acceptance checks](RESPONSIBILITIES.md) for example setups, reply approvals and current limitations.
+Choose **Home → Assign responsibility** for recurring tasks and reviews, or ask Oddy to propose one. Choose an owner, optional collaborators, sources, review interval and notification preference. See [Responsibilities and acceptance checks](RESPONSIBILITIES.md) for example setups, reply approvals and current limitations.
 
 Send a goal with its constraints and optional attachments. Search past conversations, resume unfinished work, or minimize agents into floating bubbles. The ? button explains the current screen; automatic tutorials can be hidden or reset in Settings.
 

@@ -38,7 +38,7 @@ export function messageKey(item){
 
 export function reviewSettings(input,existing,state){
   const {autonomy='approve',quietStart='',quietEnd='',followDays=3,deliveryId=''}={...existing,...input};
-  if(!['review','draft','investigate','approve'].includes(autonomy))throw Error('Choose an autonomy level.');
+  if(!['task','review','draft','investigate','approve'].includes(autonomy))throw Error('Choose an autonomy level.');
   if(typeof quietStart!=='string'||typeof quietEnd!=='string'||(quietStart||quietEnd)&&(![quietStart,quietEnd].every(t=>/^([01]\d|2[0-3]):[0-5]\d$/.test(t))||quietStart===quietEnd))
     throw Error('Set two different quiet hours or leave both blank.');
   if(!Number.isInteger(followDays)||followDays<1||followDays>365)throw Error('Choose 1 to 365 follow-up days.');

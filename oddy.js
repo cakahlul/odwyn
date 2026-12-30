@@ -70,7 +70,7 @@ export const oddyTool = {
     ...Object.fromEntries(['operation','command','description','start','prompt','at','agentId','conversationId','title','type'].map(key=>[key,{type:'string'}])),
     ...Object.fromEntries(['knowledgeIds','skillIds','memberIds','collaboratorIds','replyApps','requiredSources'].map(key=>[key,{type:'array',items:{type:'string'}}])),
     ...Object.fromEntries(['overrideWorkspace','autoAdvance','enabled','selective'].map(key=>[key,{type:'boolean'}])),
-    quietStart:{type:'string'},quietEnd:{type:'string'},followDays:{type:'integer'},autonomy:{type:'string',enum:['review','draft','investigate','approve']},notify:{type:'string',enum:['urgent','all','off']},maxSteps:{type:'integer'},intervalMinutes:{type:'integer'},instructions:{type:'string',description:'Skill instructions only. For an agent use specialization.'},
+    quietStart:{type:'string'},quietEnd:{type:'string'},followDays:{type:'integer'},autonomy:{type:'string',enum:['task','review','draft','investigate','approve']},notify:{type:'string',enum:['urgent','all','off']},maxSteps:{type:'integer'},intervalMinutes:{type:'integer'},instructions:{type:'string',description:'Skill instructions only. For an agent use specialization.'},
     steps:{type:'array',items:{type:'object',additionalProperties:true}},inputs:{description:'Workflow input definitions (array) or values when running (object).',anyOf:[{type:'array',items:{type:'object',additionalProperties:true}},{type:'object',additionalProperties:true}]},
     arguments:{type:'object',additionalProperties:true},
     governance:{type:'object',additionalProperties:true},metadata:{type:'object',additionalProperties:true},

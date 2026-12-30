@@ -89,8 +89,9 @@ export function* inboxRows(state){
     const job=state.jobs.find(j=>j.id===item.sources.at(-1));
     if(job)yield {job,item,kind:'improvements'};
   }
-  const runs=new Map(state.workflowRuns.map(r=>[r.id,r.status]));
-  const seen=new Set(state.jobs.filter(j=>j.pending).map(j=>j.workflowRunId||j.conversationId));
+  const runs=new Map(state.workflowRuns.map(r=>[r.id,r]));
+  const group=job=>runs.get(job.workflowRunId)?.parentReview||job.workflowRunId||job.conversationId;
+  const seen=new Set(state.jobs.filter(j=>j.pending).map(group));
   for(const job of state.jobs){
     if(job.pending){
       if(!job.pending.inboxDeleted)yield {job,item:job.pending,kind:'attention'};
@@ -98,11 +99,11 @@ export function* inboxRows(state){
     }
     if(!job.scheduleId && !job.inboxMessage)continue;
     if(job.scheduleId){
-      const key=job.workflowRunId||job.conversationId;
+      const key=group(job);
       if(seen.has(key))continue;
       seen.add(key);
     }
-    const status=runs.get(job.workflowRunId)||job.status;
+    const status=runs.get(group(job))?.status||job.status;
     if(status==='completed' && (job.quietBriefing || job.snoozeUntil>Date.now()))continue;
     if(job.inboxDeleted || !['completed','failed','interrupted'].includes(status))continue;
     yield {job,item:job,kind:job.urgent||status!=='completed'?'attention':job.scheduleId?'reports':'messages'};
@@ -236,6 +237,7 @@ export function briefing(state,now=Date.now()){
   const lessons=(state.lessons||[]).filter(l=>l.status!=='dismissed'&&agents.has(l.agentId)&&current(state,l))
     .map(({sources,repair,...lesson})=>({...lesson,count:sources.length,repair:!!repair,
       stale:!!repair && !state.workflows.some(w=>w.id===repair.workflowId && w.updatedAt===repair.version)}));
+  const workflows=new Map(state.workflowRuns.map(r=>[r.id,r]));
   const runs=new Map(),results=[],repeats=new Map();
   let suggestion;
   let minutes=0,completed=0,waiting=0,failed=0;
@@ -255,15 +257,14 @@ export function briefing(state,now=Date.now()){
         suggestion={id:group[0].id,agentId:job.agentId,prompt:group[0].prompt};
     }
     if(!job.scheduleId)continue;
-    const id=job.workflowRunId || job.conversationId;
+    const id=workflows.get(job.workflowRunId)?.parentReview || job.workflowRunId || job.conversationId;
     if(!runs.has(id))runs.set(id,[]);
     runs.get(id).push(job);
   }
   const schedules=new Map(state.schedules.map(s=>[s.id,{id:s.id,completed:0}]));
-  const workflows=new Map(state.workflowRuns.map(r=>[r.id,r]));
-  for(const group of runs.values()){
+  for(const [id,group] of runs){
     const job=group[0],schedule=schedules.get(job.scheduleId);
-    const run=workflows.get(job.workflowRunId);
+    const run=workflows.get(id);
     const status=run?.status || (group.some(j=>j.status==='failed')?'failed':group.every(j=>j.status==='completed')?'completed':null);
     if(!['completed','failed','interrupted'].includes(status))continue;
     const endedAt=run?.endedAt || job.endedAt;

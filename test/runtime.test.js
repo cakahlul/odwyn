@@ -1165,3 +1165,55 @@ test('24 simulated hourly reviews use pinned GET access, surface expired session
     expect([...inboxRows(state)].filter(r=>r.kind==='attention')).toHaveLength(2);
   }finally{service.stop(true);await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
 });
+
+test('responsibility may run only its selected workflow and resume the same briefing',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'odwyn-assign-')),store=openStore(dir),codex=new FakeCodex();
+  const runtime=new Runtime({store,codex,browser:{},workspace:dir});
+  try{
+    await runtime.refreshAccount();
+    const {validateWorkflow}=await import('../workflows.js');
+    const workflow=validateWorkflow({name:'Stock check',command:'stock',inputs:[{name:'sku',required:true}],steps:[{id:'check',type:'agent',name:'Count',prompt:'Check {{inputs.sku}}'}]},store.state);
+    store.state.workflows.push(workflow);
+    store.state.connections.push(...['inventory','private'].map(id=>({id,name:id,enabled:true,type:'rest',url:'https://example.org/'+id,method:'GET'})));
+    const config={connectionIds:['inventory'],autonomy:'task',at:new Date(Date.now()+60000).toISOString(),intervalMinutes:60,prompt:'Check orders. Run stock check for missing items.',collaboratorIds:[],sites:['https://example.org/orders'],followupId:workflow.id};
+    expect(()=>runtime.schedule({...config,sites:['javascript:alert(1)']})).toThrow();
+    expect(()=>runtime.schedule({...config,connectionIds:['missing']})).toThrow();
+    const schedule=runtime.schedule(config);
+    const start=async()=>{
+      const job=runtime.submitRoutine({...schedule,scheduleId:schedule.id});
+      await runtime.drain();
+      expect(job.prompt).toContain('https://example.org/orders');
+      runtime.recordReviewRead(job,config.sites[0],'Order missing SKU 42');
+      return job;
+    };
+    const finish=async text=>{
+      const job=runtime.active;
+      runtime.conversation(job).messages.push({role:'assistant',id:randomUUID(),jobId:job.id,text});
+      runtime.finish(job,'completed');
+      expect(job.error).toBeFalsy();
+      await runtime.drain();
+    };
+    const plan=await start();
+    const call=async args=>{
+      await runtime.handleRequest({id:randomUUID(),method:'item/tool/call',params:{threadId:plan.threadId,turnId:plan.turnId,tool:'odwyn_connection',arguments:args}});
+      return codex.replies.at(-1).result;
+    };
+    expect(JSON.parse((await call({action:'list'})).contentItems[0].text).map(c=>c.id)).toEqual(['inventory']);
+    expect((await call({action:'inspect',id:'private'})).success).toBe(false);
+    await finish('{"workflowInputs":{"sku":"42"}}');
+    expect(runtime.active.prompt).toContain('Check 42');
+    await finish('Only two available');
+    expect(runtime.active.workflowRunId).toBe(plan.workflowRunId);
+    expect(runtime.active.prompt).toContain('Only two available');
+    await finish('{"items":[],"checkedAllSources":true}');
+    expect([...inboxRows(store.state)].filter(row=>row.kind==='reports')).toHaveLength(0);
+    expect(briefing(store.state).results).toHaveLength(0);
+    const skip=await start();
+    await finish('{"workflowInputs":null}');
+    expect(runtime.active.workflowRunId).toBe(skip.workflowRunId);
+    expect(runtime.active.workflowStep.briefing).toBe(true);
+    await finish('{"items":[],"checkedAllSources":true}');
+    workflow.name='Changed';
+    expect(()=>runtime.submitRoutine({...schedule,scheduleId:schedule.id})).toThrow('workflow changed');
+  }finally{await runtime.close();store.close();rmSync(dir,{recursive:true,force:true});}
+});
