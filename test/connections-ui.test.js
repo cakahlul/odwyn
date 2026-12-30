@@ -89,6 +89,22 @@ test('Connections creates, edits and tests requests through the browser at deskt
   expect(await form.locator('[name=oauthClientSecret]').inputValue()).toBe('');
   await form.locator('.primary-button').click();await page.locator('#connection-editor').waitFor({state:'hidden'});
   expect(JSON.parse(app.runtime.state.connections.find(row=>row.id===gmail.id).apiKey).oauth.configuredClient.client_secret).toBe('ui-google-private');
+  await page.locator('#connection-new').click();
+  await form.locator('[name=type]').selectOption('mcp');
+  await form.locator('[name=name]').fill('Google Chat');
+  await form.locator('[name=url]').fill('https://chatmcp.googleapis.com/mcp/v1');
+  await form.locator('[name=auth]').selectOption('oauth');
+  const approval=form.locator('[name=chatApproval]');
+  expect(await approval.inputValue()).toBe('ask');
+  await approval.selectOption('always');
+  await form.locator('.primary-button').click();
+  await page.locator('#connection-editor').waitFor({state:'hidden'});
+  const chat=app.runtime.state.connections.find(row=>row.name==='Google Chat');
+  await page.locator(`[data-connection-edit="${chat.id}"]`).click();
+  await page.locator('#connection-editor').waitFor({state:'visible'});
+  expect(await approval.inputValue()).toBe('always');
+  await form.locator('[name=url]').fill('https://chatmcp.googleapis.com/mcp/v1self');
+  expect(await approval.inputValue()).toBe('ask');
   expect(errors).toEqual([]);
  }finally{await browser.close();await app.close();server.stop(true);fixture.stop(true);rmSync(directory,{recursive:true,force:true});}
 },30000);

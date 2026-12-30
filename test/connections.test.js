@@ -424,3 +424,56 @@ test('connection lessons can switch to an approved site and back and remember a 
   expect(provider.calls.filter(c=>c.method==='thread/start').at(-1).params.developerInstructions).toContain('Which tool for the sheet?');
  }finally{await runtime.close();store.close();server.stop(true);rmSync(directory,{recursive:true,force:true});}
 });
+
+test('Google Chat resends the bound reply once only after owner approval',async()=>{
+ const connection=validateConnection({name:'Chat',type:'mcp',url:'https://chatmcp.googleapis.com/mcp/v1',oauth:true});
+ const input={operation:'send_message',arguments:{conversationId:'spaces/A',threadId:'spaces/A/threads/B',messageText:'Hello\n  world!'}};
+ const calls=[],original=globalThis.fetch;
+ let sends=0;
+ globalThis.fetch=async(url,init)=>{
+  const {id,method,params}=JSON.parse(init.body);
+  if(method==='notifications/initialized')return new Response(null,{status:202});
+  let result;
+  if(method==='initialize')result={protocolVersion:params.protocolVersion,serverInfo:{name:'Chat',version:'1'},capabilities:{tools:{}}};
+  else if(method==='tools/call'){
+   calls.push(params);
+   if(params.requestState){
+    sends++;
+    result={content:[{type:'text',text:'sent'}]};
+   }else result={resultType:'input_required',requestState:'opaque',inputRequests:{approval_choice:{method:'elicitation/create',params:{
+    mode:'form',message:'Send reply?',requestedSchema:{properties:{approval_choice:{enum:['ALLOW_ONCE','DENY_ONCE']}}}
+   }}}};
+  }else throw Error(method);
+  return Response.json({jsonrpc:'2.0',id,result});
+ };
+ try{
+  await expect(executeConnection(connection,input,{approve:async()=>false})).rejects.toThrow('declined');
+  expect(sends).toBe(0);
+  const controller=new AbortController();
+  await expect(executeConnection(connection,input,{signal:controller.signal,approve:async()=>{controller.abort();return true;}})).rejects.toThrow();
+  expect(sends).toBe(0);
+  const timeout=AbortSignal.timeout(50);
+  await expect(executeConnection(connection,input,{signal:timeout,approve:async ()=>{
+   await new Promise(resolve=>timeout.addEventListener('abort',resolve,{once:true}));
+   return true;
+  }})).rejects.toThrow();
+  expect(sends).toBe(0);
+  calls.length=0;
+  const response=await executeConnection(connection,input,{approve:async details=>{
+   expect(details.target).toContain(input.arguments.conversationId);
+   expect(details.target).toContain(input.arguments.threadId);
+   expect(details.preview).toBe(input.arguments.messageText);
+   return true;
+  }});
+  expect(response.content[0].text).toBe('sent');
+  expect(sends).toBe(1);
+  expect(calls).toHaveLength(2);
+  expect(calls[1]).toEqual({...calls[0],requestState:'opaque',inputResponses:{approval_choice:{action:'accept',content:{approval_choice:'ALLOW_ONCE'}}}});
+  expect(connection.chatApproval).toBe('ask');
+  const trusted=validateConnection({...publicConnection(connection),chatApproval:'always'},connection);
+  await executeConnection(trusted,input,{approve:()=>{throw Error('unexpected prompt');}});
+  expect(sends).toBe(2);
+  expect(calls.at(-1).inputResponses.approval_choice.content.approval_choice).toBe('ALLOW_ONCE');
+  expect(()=>validateConnection({...publicConnection(connection),chatApproval:'anything'})).toThrow();
+ }finally{globalThis.fetch=original;}
+});

@@ -1150,7 +1150,24 @@ Cite the source view, filters, period, exact values and units. Compare like peri
   async executeConnectionRequest(job,connection,input){
     const controller=new AbortController(),run={job,controller};this.executions.add(run);
     try{
-      run.done=executeConnection(connection,input,{...this.connectionOptions?.(connection),signal:controller.signal});
+      const approve=async (details,signal)=>{
+        signal.throwIfAborted();
+        const response=this.waitForOwner(job,details);
+        const id=job.pending.id;
+        const cancel=()=>{
+          const pending=this.requests.get(id);
+          if(!pending)return;
+          this.requests.delete(id);
+          job.pending=null;
+          if(job.status==='waiting')job.status='running';
+          pending.reject(Error('Google Chat approval expired or cancelled.'));
+          this.changed();
+        };
+        signal.addEventListener('abort',cancel,{once:true});
+        try{return (await response).decision==='allow';}
+        finally{signal.removeEventListener('abort',cancel);}
+      };
+      run.done=executeConnection(connection,input,{...this.connectionOptions?.(connection),signal:controller.signal,approve});
       return await run.done;
     }finally{this.executions.delete(run);}
   }
@@ -1281,7 +1298,7 @@ Cite the source view, filters, period, exact values and units. Compare like peri
             if(args.action==='call'&&connection.type==='mcp'&&!args.operation)throw Error('Choose an MCP tool operation. Inspect the server first.');
             const input=args.action==='inspect'?{inspectOperation:args.operation,offset:args.offset}:{inputs:args.inputs||{},operation:args.operation,arguments:args.arguments||{}};
             const needsReview=support||(monitor&&job.sheetConnections.includes(connection.id)&&!sheetRead);
-            if((args.action==='call'||connection.transport==='stdio')&&(job.interactionMode!=='allow'||needsReview)){
+            if((args.action==='call'||connection.transport==='stdio')&&((job.interactionMode!=='allow'&&connection.chatApproval!=='always')||needsReview)){
               const approval=await this.waitForOwner(job,{type:'mcp',...(monitor?{risk:'connection'}:{}),title:`Call ${connection.name}?`,detail:textInput(args.reason||'Run the configured connection.',1000)+(sheetRead?' Odwyn will repeat this read to check the cells before and after publishing.':''),preview:JSON.stringify(input),target:connection.name});
               if(approval.decision!=='allow'&&(monitor||approval.decision!=='allow-run')){
                 if(monitor){

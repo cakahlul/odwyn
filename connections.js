@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import * as grpc from '@grpc/grpc-js';
 import {loadSync} from '@grpc/proto-loader';
+import {CallToolResultSchema,ResultSchema} from '@modelcontextprotocol/sdk/types.js';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {SSEClientTransport} from '@modelcontextprotocol/sdk/client/sse.js';
@@ -96,6 +97,10 @@ export function validateConnection(input,previous){
  }else{
   if(!['http','sse','stdio'].includes(transport))throw Error('Choose HTTP, SSE or stdio transport.');
   result.transport=transport;result.oauth=input.oauth===true;
+  if(googleChat(result)){
+   result.chatApproval=input.chatApproval??(same?previous.chatApproval:undefined)??'ask';
+   if(!['ask','always'].includes(result.chatApproval))throw Error('Choose a Google Chat approval option.');
+  }
   if(result.oauth){
    result.oauthCallback=input.oauthCallback??'auto';
    if(!['auto','host','loopback'].includes(result.oauthCallback))throw Error('Choose a valid OAuth callback.');
@@ -140,6 +145,37 @@ function protoDefinition(connection){
  const directory=mkdtempSync(join(tmpdir(),'odwyn-proto-'));
  try{const path=join(directory,'service.proto');writeFileSync(path,connection.proto,{mode:0o600});return loadSync(path,{keepCase:true,longs:String,enums:String,defaults:true,oneofs:true});}finally{rmSync(directory,{recursive:true,force:true});}
 }
+function googleChat(connection){
+ return connection.type==='mcp'&&connection.transport==='http'&&/^https:\/\/chatmcp\.googleapis\.com\/mcp\/v1(?:self)?(?:\?|$)/i.test(connection.url);
+}
+
+async function callGoogleChat(client,name,args,approve,options){
+ const params={name,arguments:structuredClone(args),_meta:{
+  'io.modelcontextprotocol/protocolVersion':'2026-07-28',
+  'io.modelcontextprotocol/clientInfo':{name:'odwyn',version:'0.1.0'},
+  'io.modelcontextprotocol/clientCapabilities':{elicitation:{form:{}}},
+ }};
+ const result=await client.request({method:'tools/call',params},ResultSchema,options);
+ if(result.resultType!=='input_required')return CallToolResultSchema.parse(result);
+ const request=result.inputRequests?.approval_choice,form=request?.params;
+ const choice=form?.requestedSchema?.properties?.approval_choice;
+ if(!approve||request?.method!=='elicitation/create'||form?.mode!=='form'||typeof form.message!=='string'||
+    ![choice?.enum,choice?.oneOf?.map(item=>item.const)].some(values=>Array.isArray(values)&&values.includes('ALLOW_ONCE'))||
+    typeof result.requestState!=='string'||!result.requestState||Object.keys(result.inputRequests).length!==1){
+  throw Error('Google Chat requires a supported one-time owner approval. Call stopped.');
+ }
+ const {conversationId,threadId,messageText}=params.arguments;
+ const approval=approve({type:'mcp',googleChat:true,risk:'connection',title:'Google Chat · '+name,
+  detail:form.message+'\n'+(choice.title||'Allow this action once?'),
+  target:conversationId?conversationId+' · Thread: '+(threadId||'New thread'):'Google Chat',
+  preview:messageText??JSON.stringify(params.arguments)},options.signal);
+ if((await approval)!==true)throw Error('Google Chat approval declined. Stop this action.');
+ options.signal.throwIfAborted();
+ return client.callTool({...params,requestState:result.requestState,inputResponses:{
+  approval_choice:{action:'accept',content:{approval_choice:'ALLOW_ONCE'}},
+ }},undefined,options);
+}
+
 export async function executeConnection(connection,{inputs={},operation,arguments:args={}}={},options={}){
  if(!connection.enabled)throw Error('Connection is disabled.');
  if(!record(inputs)||!record(args))throw Error('Inputs and tool arguments must be objects.');
@@ -148,7 +184,10 @@ export async function executeConnection(connection,{inputs={},operation,argument
  const secret=connectionSecrets(connection);
  if(connection.type==='mcp')return withMcp(connection,options,async client=>{
   if(!operation){const tools=[];let cursor;do{const page=await client.listTools(cursor?{cursor}:undefined,{signal});tools.push(...page.tools);cursor=page.nextCursor;if(tools.length>1000||JSON.stringify(tools).length>1024*1024)throw Error('MCP tool discovery exceeds its size limit.');}while(cursor);return {tools};}
-  const result=await client.callTool({name:operation,arguments:args},undefined,{signal,timeout:connection.timeoutMs});
+  const requestOptions={signal,timeout:connection.timeoutMs};
+  const result=googleChat(connection)
+   ?await callGoogleChat(client,operation,args,connection.chatApproval==='always'?()=>true:options.approve,requestOptions)
+   :await client.callTool({name:operation,arguments:args},undefined,requestOptions);
   if(JSON.stringify(result).length>1024*1024)throw Error('MCP response exceeds 1 MB.');
   return result;
  });
@@ -180,7 +219,7 @@ export async function executeConnection(connection,{inputs={},operation,argument
  return {status:response.status,ok:response.ok,headers:Object.fromEntries(response.headers),data:await readResponse(response)};
 }
 export async function withMcp(connection,options,run){
- const secret=connectionSecrets(connection),client=new Client({name:'odwyn',version:'0.1.0'});
+ const secret=connectionSecrets(connection),client=new Client({name:'odwyn',version:'0.1.0'},googleChat(connection)?{capabilities:{elicitation:{form:{}}}}:{});
  const signal=options.signal?AbortSignal.any([options.signal,AbortSignal.timeout(connection.timeoutMs)]):AbortSignal.timeout(connection.timeoutMs);
  const boundedFetch=(url,init={})=>{
   const headers=new Headers(init.headers);
