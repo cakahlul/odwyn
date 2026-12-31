@@ -19,7 +19,13 @@ for(const engine of ['chromium',...(process.env.ODWYN_OBSCURA_EXECUTABLE?['obscu
       await browser.page.setContent('<button onclick="this.textContent=\'Done\'">Open</button>');
       const page=await browser.action({action:'read'});
       expect((await browser.action({action:'click',ref:page.elements[0].ref})).text).toContain('Done');
-      expect((await browser.frame()).image).toBeTruthy();
+      const frame=await browser.frame();
+      expect(frame.image).toBeTruthy();
+      expect([frame.width,frame.height]).toEqual(await browser.page.evaluate(()=>[innerWidth,innerHeight]));
+      await browser.page.setContent('<input style="position:fixed;top:50%;left:0">');
+      await browser.action({action:'click',x:20,y:frame.height/2+8});
+      await browser.action({action:'type',text:'Hello'});
+      expect(await browser.page.inputValue('input')).toBe('Hello');
     }finally{await browser.close();local.stop(true);rmSync(directory,{recursive:true,force:true});}
   },25000);
 }

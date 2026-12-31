@@ -1,6 +1,6 @@
 import {storageKey, workspaceUrl, $, esc, icon, api, handleError } from './ui.js';
 
-let frame = null; let frameBusy = false; let getState; let emptyMarkup;
+let frame = null; let frameBusy = false; let refreshPending=false; let getState; let emptyMarkup;
 const minimizedPreviews = new Set();
 let locationLoaded=false;
 const desktop = /^OdwynDesktop\//.test(navigator.userAgent);
@@ -50,7 +50,8 @@ function updateConversationFrame() {
 }
 
 export async function refreshFrame() {
-  if (desktop || frameBusy || document.hidden || (document.body.classList.contains('browser-closed') && !$('#conversation-browser')?.open && !$('#browser-takeover-dialog').open && !$('#teach-demo').open)) return;
+  if(frameBusy){refreshPending=true;return;}
+  if (desktop || document.hidden || (document.body.classList.contains('browser-closed') && !$('#conversation-browser')?.open && !$('#browser-takeover-dialog').open && !$('#teach-demo').open)) return;
   frameBusy = true;
   try {
     const response = await fetch(workspaceUrl('/api/browser/frame'), { signal: AbortSignal.timeout(50_000) });
@@ -95,7 +96,10 @@ export async function refreshFrame() {
     $('#browser-preview-status').textContent='Preview unavailable. Retrying…';
     const status = $('#conversation-browser-status');
     if (status) { status.hidden = false; status.textContent = 'Preview unavailable. Retrying…'; }
-  } finally { frameBusy = false; }
+  } finally {
+    frameBusy=false;
+    if(refreshPending){refreshPending=false;void refreshFrame();}
+  }
 }
 
 function positionPreviewButton() {
@@ -257,7 +261,7 @@ async function action(input,recorded) {
       if(select)void action({action:'select',ref:select.ref,text:picker.querySelector('select').value});
     };
     if(input.action==='navigate')$('#teach-demo').classList.remove('change-address');
-    await refreshFrame();
+    void refreshFrame();
     if(step && steps===lesson){
       const entry=recorded||step;
       if(step.warning)entry.warning=step.warning;
@@ -582,9 +586,17 @@ export function setupBrowser(stateGetter) {
     if(frame?.error){handleError(new Error('Wait for a fresh browser preview before clicking.'));return;}
     if (event.target.id !== 'browser-image' || !frame?.width) return;
     const bounds = event.target.getBoundingClientRect();
+    $('#page-scroll').focus({preventScroll:true});
     void action({ action:'click', x:(event.clientX - bounds.left) / bounds.width * frame.width, y:(event.clientY - bounds.top) / bounds.height * frame.height });
   };
   $('#browser-content').onchange = event => { if (event.target.id === 'browser-tabs' && getState()?.runtime.takeover) void action({ action:'tab', index:Number(event.target.value) }); };
+  $('#browser-viewport').addEventListener('keydown',event=>{
+    if(event.target.id!=='page-scroll'||!getState()?.runtime.takeover||lesson||event.isComposing||event.ctrlKey||event.metaKey||event.altKey)return;
+    const printable=event.key.length===1;
+    if(!printable&&!['Backspace','Delete','Enter','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+    event.preventDefault();
+    void action({action:printable?'type':'press',text:event.key});
+  });
   setInterval(refreshFrame, 1600);
   addEventListener('resize',positionPreviewButton);
   const narrow = matchMedia('(max-width: 1100px)');

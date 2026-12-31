@@ -376,7 +376,7 @@ export class Browser {
       if (result.loading) result.text = 'Popup is waiting for its website to open. Read again after navigation; if it stays blank, ask the owner to take browser control.';
       // Reading a background popup's title can block on its navigation or dialog.
       result.tabs = this.context.pages().map((p, index) => ({ index, url: p.url(), title: p === page ? result.title : this.last?.tabs?.find(tab => tab.url === p.url())?.title || '', active: p === page }));
-      result.viewport = { width: 1280, height: 800 };
+      result.viewport = page.viewportSize?.() || await page.evaluate(()=>({width:innerWidth,height:innerHeight}));
       this.issue=result.verification?'Verification required. Take browser control to continue.':result.blocked||null;
       this.last = result;
       const empty=!result.text.trim()&&!result.elements.length;
@@ -540,12 +540,12 @@ export class Browser {
         const [image,scroll]=await Promise.race([
           Promise.all([page.screenshot({type:'jpeg',quality:65,timeout:2500}),page.evaluate?.(()=>{
             const root=document.scrollingElement;
-            return root&&{left:scrollX,top:scrollY,width:root.scrollWidth-root.clientWidth,height:root.scrollHeight-root.clientHeight};
+            return root&&{viewport:{width:innerWidth,height:innerHeight},left:scrollX,top:scrollY,width:root.scrollWidth-root.clientWidth,height:root.scrollHeight-root.clientHeight};
           }).catch(()=>null)]),
           new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Preview capture timed out.')),3000);}),
         ]);
         if(!current())return null;
-        const frame={...metadata(),scroll,image:image.toString('base64')};this.preview={page,context,owner,frame};return frame;
+        const frame={...metadata(),...scroll?.viewport,scroll,image:image.toString('base64')};this.preview={page,context,owner,frame};return frame;
       }catch{
         if(!current())return null;
         if(this.dialog)return dialog();
