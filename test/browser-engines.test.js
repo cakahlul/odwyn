@@ -70,3 +70,26 @@ test('dropdown choices stay out of recordings and blocked pages explain recovery
     expect((await browser.frame()).issue).toContain('Rate limited');
   }finally{await browser.close();rmSync(directory,{recursive:true,force:true});}
 },20000);
+
+test.if(!!(process.env.ODWYN_OBSCURA_EXECUTABLE || Bun.which('obscura')))('Obscura keeps cookies per workspace and tabs between login fields',async()=>{
+  const root=mkdtempSync(join(tmpdir(),'odwyn-login-'));
+  try{
+    for(const [index,workspace] of ['first','other','first'].entries()){
+      const browser=new Browser({directory:join(root,workspace)});
+      try{
+        await browser.start();
+        expect(browser.activeEngine).toBe('obscura');
+        const url='https://example.org';
+        expect((await browser.context.cookies(url)).map(c=>c.name)).toEqual(index===2?['session']:[]);
+        if(index)continue;
+        await browser.context.addCookies([{url,name:'session',value:'test',expires:Math.floor(Date.now()/1000)+3600}]);
+        await browser.page.setContent('<input type=email><input type=hidden><input type=password>');
+        await browser.page.focus('input');
+        await browser.action({action:'type',text:'test@example.org'});
+        await browser.action({action:'press',text:'Tab'});
+        expect(await browser.page.inputValue('input[type=email]')).toBe('test@example.org');
+        expect(await browser.page.evaluate(()=>document.activeElement.type)).toBe('password');
+      }finally{await browser.close();}
+    }
+  }finally{rmSync(root,{recursive:true,force:true});}
+},20000);

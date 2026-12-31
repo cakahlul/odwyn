@@ -6,9 +6,11 @@ import { randomUUID } from 'node:crypto';
 import { startProxy } from './proxy.js';
 import { browserActionRisk, validateAction, validateLocation, resolvePublic } from './security.js';
 
-async function launchObscura(proxy) {
+async function launchObscura(proxy,directory) {
+  const profile=join(directory,'browser-obscura');
+  mkdirSync(profile,{recursive:true,mode:0o700});
   const child=spawn(process.env.ODWYN_OBSCURA_EXECUTABLE || 'obscura',
-    ['serve','-v','--port','0','--proxy',proxy],{stdio:['ignore','pipe','pipe'],env:{PATH:process.env.PATH,HOME:process.env.HOME}});
+    ['serve','-v','--port','0','--proxy',proxy,'--storage-dir',profile],{stdio:['ignore','pipe','pipe'],env:{PATH:process.env.PATH,HOME:process.env.HOME}});
   try {
     const endpoint=await new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>reject(Error('Obscura startup timed out')),5000);
@@ -234,7 +236,7 @@ export class Browser {
         });
       };
       this.activeEngine=this.engine;
-      const launching=this.engine==='obscura'?launchObscura(proxy.url).catch(error=>{
+      const launching=this.engine==='obscura'?launchObscura(proxy.url,this.directory).catch(error=>{
         if(generation!==this.generation)throw error;
         this.activeEngine=this.communityPath?'ungoogled':'chromium';
         return launchChromium(this.activeEngine);
@@ -476,7 +478,21 @@ export class Browser {
         case 'select':
           if(!(await element.selectOption(command.text)).length)throw Error('The selected option is unavailable.');
           break;
-        case 'press': if (element) await element.press(command.text); else await page.keyboard.press(command.text); break;
+        case 'press':
+          // Obscura 0.3 inserts the literal word Tab into focused fields.
+          if(this.activeEngine==='obscura' && ['Tab','Shift+Tab'].includes(command.text)){
+            if(element)await element.focus();
+            await page.evaluate(reverse=>{
+              const fields=[...document.querySelectorAll('input,textarea,select,button,a[href],[tabindex],[contenteditable=true]')]
+                .filter(el=>el.tabIndex>=0 && !el.matches(':disabled') && !el.closest('[inert]') && el.getClientRects().length && getComputedStyle(el).visibility==='visible')
+                .sort((a,b)=>(a.tabIndex||Infinity)-(b.tabIndex||Infinity));
+              if(reverse)fields.reverse();
+              const next=fields.indexOf(document.activeElement)+1;
+              (fields[next]||fields[0])?.focus();
+            },command.text==='Shift+Tab');
+          }else if(element)await element.press(command.text);
+          else await page.keyboard.press(command.text);
+          break;
         case 'scroll':
           if(command.left!==undefined)await page.evaluate(({left,top})=>window.scrollTo({left,top,behavior:'instant'}),{left:command.left,top:command.top});
           else {

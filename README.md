@@ -131,7 +131,7 @@ Choose the mode under **Message options** before sending. Detection can miss the
 <details>
 <summary><strong>Browser engines, web search and Mac control</strong></summary>
 
-- **Settings → Preferences → Workspace browser** offers Obscura, Chromium and [Ungoogled Chromium](docs/SETUP.md#community-browser). Finish active work and hand back control before switching. Each engine has separate sign-ins.
+- **Settings → Preferences → Workspace browser** offers Obscura (default, saves cookies per workspace), Chromium and [Ungoogled Chromium](docs/SETUP.md#community-browser). Finish active work and hand back control before switching. Each engine has separate sign-ins.
 - For web search, set `ODWYN_SEARXNG_URL` and restart. The [bundled Docker Compose service](docs/SETUP.md#local-web-search) runs SearXNG only. Its upstream engines receive your queries.
 - [Odwyn Desktop for macOS](desktop/README.md) connects to the same server. Under **Computer → This Mac**, check Computer Control before using local folders, the shell, apps or your default browser. Approve each action in the native dialog. Window capture needs macOS 14 or later. Approved screenshots and command output pass through your server to the provider.
 

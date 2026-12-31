@@ -136,6 +136,14 @@ test('takeover scrolls both axes, closes all tabs and can reopen',async()=>{
     expect(app.browser.context).toBeNull();
     await page.click('#takeover-button');
     await page.waitForSelector('#browser-takeover-dialog[open] #browser-image');
+    await app.browser.page.setContent('<input type="email">');
+    await app.browser.page.focus('input');
+    await page.locator('#page-scroll').evaluate(el=>{
+      const clipboardData=new DataTransfer();
+      clipboardData.setData('text/plain','user@example.org');
+      el.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true}));
+    });
+    await app.browser.page.waitForFunction(()=>document.querySelector('input').value==='user@example.org',null,{timeout:5000});
     page.once('dialog',d=>d.accept());
     await page.click('#browser-end');
     await page.waitForSelector('#browser-takeover-dialog',{state:'hidden'});

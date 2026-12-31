@@ -73,6 +73,8 @@ export async function refreshFrame() {
         $('#page-scroll').onscroll=scrollPage;
       }
       const area=$('#page-scroll');
+      // A preview can arrive before the local scroll event fires.
+      if(area.synced)scrollPage.call(area);
       if(!pendingScroll&&!scrolling && frame.scroll && getState()?.runtime.takeover){
         const {left,top,width,height}=frame.scroll;
         area.style.setProperty('--extra-x',Math.max(0,width)+'px');
@@ -590,6 +592,13 @@ export function setupBrowser(stateGetter) {
     void action({ action:'click', x:(event.clientX - bounds.left) / bounds.width * frame.width, y:(event.clientY - bounds.top) / bounds.height * frame.height });
   };
   $('#browser-content').onchange = event => { if (event.target.id === 'browser-tabs' && getState()?.runtime.takeover) void action({ action:'tab', index:Number(event.target.value) }); };
+  $('#browser-viewport').addEventListener('paste',event=>{
+    if(event.target.id!=='page-scroll'||!getState()?.runtime.takeover||lesson)return;
+    const text=event.clipboardData?.getData('text/plain');
+    if(!text)return;
+    event.preventDefault();
+    void action({action:'type',text});
+  });
   $('#browser-viewport').addEventListener('keydown',event=>{
     if(event.target.id!=='page-scroll'||!getState()?.runtime.takeover||lesson||event.isComposing||event.ctrlKey||event.metaKey||event.altKey)return;
     const printable=event.key.length===1;

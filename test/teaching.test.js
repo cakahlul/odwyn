@@ -146,6 +146,7 @@ test('workspace switches engines, restores a paused recording and schedules the 
     await page.goto(server.url.href);
     await chatAction(page,'#settings-open');
     await page.click('[data-settings-section=preferences]');
+    expect(await page.inputValue('#browser-engine')).toBe('obscura');
     await page.selectOption('#browser-engine','chromium');
     await page.click('#preferences-form > .form-footer button.primary-button');
     await page.waitForSelector('#settings-dialog',{state:'hidden'});
