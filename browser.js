@@ -1,9 +1,41 @@
-import { chromium, firefox } from 'playwright';
+import { spawn } from "node:child_process";
+import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { startProxy } from './proxy.js';
 import { browserActionRisk, validateAction, validateLocation, resolvePublic } from './security.js';
+
+async function launchObscura(proxy) {
+  const child=spawn(process.env.ODWYN_OBSCURA_EXECUTABLE || 'obscura',
+    ['serve','-v','--port','0','--proxy',proxy],{stdio:['ignore','pipe','pipe'],env:{PATH:process.env.PATH,HOME:process.env.HOME}});
+  try {
+    const endpoint=await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(Error('Obscura startup timed out')),5000);
+      child.once('error',reject);
+      child.once('exit',()=>reject(Error('Obscura exited during startup')));
+      let log='';
+      const ready=data=>{
+        log=(log+data).slice(-4096);
+        const match=log.match(/DevTools endpoint: (ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser)/);
+        if(match){
+          clearTimeout(timer);
+          resolve(match[1]);
+        }
+      };
+      child.stdout.on('data',ready);
+      child.stderr.on('data',ready);
+      child.once('close',()=>clearTimeout(timer));
+    });
+    const browser=await chromium.connectOverCDP(endpoint,{timeout:5000});
+    const context=browser.contexts()[0];
+    context.once('close',()=>child.kill());
+    return context;
+  } catch(error) {
+    child.kill();
+    throw error;
+  }
+}
 
 export function browserIssue(reason){
   const message=String(reason);
@@ -139,8 +171,8 @@ export class Browser {
   constructor({ directory, engine, communityPath, onFile = () => {}, findFile = () => null, executablePath, headless = true, proxyOptions, contextOptions, onContext, getLocation = () => null }) {
     this.issue=null;
     this.communityPath=communityPath;
-    this.engines=communityPath?['ungoogled','firefox','chromium']:['chromium','firefox'];
-    this.engine=engine || this.engines[0];
+    this.engines=communityPath?['obscura','ungoogled','chromium']:['obscura','chromium'];
+    this.engine=this.engines.includes(engine)?engine:'obscura';
     this.getLocation=getLocation;
     this.proxyOptions=proxyOptions;this.contextOptions=contextOptions;this.onContext=onContext;
     this.directory = directory; this.onFile = onFile; this.findFile = findFile;
@@ -184,26 +216,29 @@ export class Browser {
     }
     this.issue=null;
     if(!this.engines.includes(this.engine))throw Error('Selected browser is unavailable. Check browser settings.');
-    const gecko=this.engine==='firefox';
-    const profile=join(this.directory,this.engine==='chromium'?'browser':'browser-'+this.engine);
-    mkdirSync(profile, { recursive: true, mode: 0o700 });
     mkdirSync(join(this.directory, 'files'), { recursive: true, mode: 0o700 });
     const generation = this.generation, proxy = await startProxy({...this.proxyOptions,onOAuthCallback:url=>this.onOAuthCallback?.(url)});
     if (generation !== this.generation) { proxy.close(); throw new Error('Browser operation interrupted.'); }
     this.proxy = proxy;
     try {
-      const executablePath=this.engine==='ungoogled'?this.communityPath:this.executablePath;
-      const launching = (gecko?firefox:chromium).launchPersistentContext(profile, {
-        headless:this.headless, viewport: { width: 1280, height: 800 },
-        acceptDownloads: true, serviceWorkers: 'block', proxy: { server: proxy.url },
-        ...(gecko ? {firefoxUserPrefs:{
-          'network.proxy.allow_hijacking_localhost':true,'network.proxy.no_proxies_on':'',
-          'network.http.http3.enable':false,'media.peerconnection.enabled':false,'dom.serviceWorkers.enabled':false
-        }} : {executablePath,channel:this.headless&&!executablePath?'chromium':undefined,
-          args:['--proxy-bypass-list=<-loopback>', '--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp']}),
-
-        ...this.contextOptions,
-      });
+      const launchChromium=engine=>{
+        const profile=join(this.directory,engine==='chromium'?'browser':'browser-ungoogled');
+        mkdirSync(profile,{recursive:true,mode:0o700});
+        const executablePath=engine==='ungoogled'?this.communityPath:this.executablePath;
+        return chromium.launchPersistentContext(profile,{
+          headless:this.headless,viewport:{width:1280,height:800},
+          acceptDownloads:true,serviceWorkers:'block',proxy:{server:proxy.url},
+          executablePath,channel:this.headless&&!executablePath?'chromium':undefined,
+          args:['--proxy-bypass-list=<-loopback>', '--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],
+          ...this.contextOptions,
+        });
+      };
+      this.activeEngine=this.engine;
+      const launching=this.engine==='obscura'?launchObscura(proxy.url).catch(error=>{
+        if(generation!==this.generation)throw error;
+        this.activeEngine=this.communityPath?'ungoogled':'chromium';
+        return launchChromium(this.activeEngine);
+      }):launchChromium(this.engine);
       this.launching = launching;
       const context = await launching;
       if (generation !== this.generation) { await context.close(); throw new Error('Browser operation interrupted.'); }
@@ -495,7 +530,7 @@ export class Browser {
     if(!context||!page||page.isClosed()||this.crashed.has(page))return Promise.resolve(this.issue?{engine:this.engine,error:this.issue,url:'',tabs:[]}:null);
     const url=page.url(),viewport=page.viewportSize?.()||{width:1280,height:800};
     const current=()=>this.context===context&&this.page===page&&this.owner===owner&&this.generation===generation&&!page.isClosed()&&page.url()===url;
-    const metadata=()=>({jobId:owner,url,engine:this.engine,issue:this.issue,httpStatus:this.last?.url===url?this.last.httpStatus:undefined,loading:this.openers.has(page)&&url==='about:blank',title:this.last?.url===url?this.last.title||'':'',...viewport,tabs:context.pages().map((tab,index)=>({index,url:tab.url(),active:tab===page}))});
+    const metadata=()=>({jobId:owner,url,engine:this.activeEngine,issue:this.issue,httpStatus:this.last?.url===url?this.last.httpStatus:undefined,loading:this.openers.has(page)&&url==='about:blank',title:this.last?.url===url?this.last.title||'':'',...viewport,tabs:context.pages().map((tab,index)=>({index,url:tab.url(),active:tab===page}))});
     const dialog=()=>({...metadata(),dialog:this.dialog.message()});
     const capture=async()=>{
       if(this.dialog)return dialog();

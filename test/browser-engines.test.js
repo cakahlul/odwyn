@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {Browser,browserIssue,replayTarget} from '../browser.js';
 
 const communityPath=process.env.ODWYN_UNGOOGLED_EXECUTABLE;
-for(const engine of ['firefox',...(communityPath?['ungoogled']:[])]){
+for(const engine of ['chromium',...(process.env.ODWYN_OBSCURA_EXECUTABLE?['obscura']:[]),...(communityPath?['ungoogled']:[])]){
   test(engine+' supports controls, preview and private network isolation',async()=>{
     const directory=mkdtempSync(join(tmpdir(),'odwyn-engine-'));
     let hits=0;
@@ -13,6 +13,7 @@ for(const engine of ['firefox',...(communityPath?['ungoogled']:[])]){
     const browser=new Browser({directory,engine,communityPath});
     try{
       await browser.start();
+      expect(browser.activeEngine).toBe(engine);
       await browser.page.goto(local.url.href).catch(()=>{});
       expect(hits).toBe(0);
       await browser.page.setContent('<button onclick="this.textContent=\'Done\'">Open</button>');

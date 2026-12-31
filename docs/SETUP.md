@@ -4,7 +4,7 @@
 
 ## Run locally
 
-Install Bun 1.4.2 or newer (tested on stable 1.4.5) and the CLI for your chosen provider, or use an OpenAI-compatible API. Older Bun releases can close Chromium's control pipes during garbage collection; run `bun upgrade` before setup. The browser install command installs the Playwright builds of Chromium and Firefox.
+Install Bun 1.4.2 or newer (tested on stable 1.4.5) and the CLI for your chosen provider, or use an OpenAI-compatible API. Older Bun releases can close Chromium's control pipes during garbage collection; run `bun upgrade` before setup. The browser install command installs the Playwright builds of Chromium.
 
 From the project directory:
 
@@ -89,7 +89,8 @@ See [.env.example](../.env.example) for the initial configuration. Settings save
 | `ODWYN_CLAUDE_COMMAND` | Claude executable; defaults to `claude`. |
 | `ODWYN_API_BASE_URL`, `ODWYN_API_KEY` | Initial API connection. |
 | `ODWYN_SEARXNG_URL` | Optional server-wide [SearXNG](#local-web-search) base URL for browser-enabled agents. Restart after changing. |
-| `ODWYN_UNGOOGLED_EXECUTABLE` | Local [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium) executable. When configured, this is the default for workspaces without a saved selection. |
+| `ODWYN_OBSCURA_EXECUTABLE` | Path to the standard render build of [Obscura](https://github.com/h4ckf0r0day/obscura/releases). Defaults to `obscura` on PATH. Sessions are temporary. |
+| `ODWYN_UNGOOGLED_EXECUTABLE` | Local [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium) executable. Automatic fallback if Obscura fails to start. |
 | `ODWYN_BROWSER_EXECUTABLE`, `ODWYN_HEADLESS` | Chromium executable and display settings. |
 | `BUN_PATH` | Optional Bun interpreter path for PM2. |
 
@@ -127,7 +128,7 @@ To rebuild vector memory, reinstall the matching model and run `bun run memory:i
 
 On Linux x86-64, run `bun run browser:community` to install a pinned [portable ungoogled-chromium build](https://github.com/ungoogled-software/ungoogled-chromium-portablelinux/releases/tag/159.0.8154.112-1). The installer checks the archive against its pinned SHA-256 digest before extracting it. Add the printed `ODWYN_UNGOOGLED_EXECUTABLE` line to `.env` and restart Odwyn. On other platforms, point that variable to a compatible local build. The pinned browser does not update itself. Keep the executable current.
 
-Use **Settings → Preferences → Workspace browser** to choose Ungoogled Chromium, Firefox or Chromium. Finish running tasks and hand back control first. Switching closes the idle session. Each engine has a separate persistent profile, so sign in again on the new engine. The native Mac desktop browser is unchanged.
+Use **Settings → Preferences → Workspace browser** to choose Obscura, Ungoogled Chromium or Chromium. Finish running tasks and hand back control first. Switching closes the idle session. Chromium builds have separate persistent profiles, so sign in again on the new engine. The native Mac desktop browser is unchanged.
 
 The preview reports engine, HTTP status and recovery guidance. When a site asks for verification, use takeover to complete it manually. Website policies and network conditions still apply. The browser proxy protects private network destinations. Service workers remain disabled. HTTPS OAuth callback routing can disable the HTTP cache for that context.
 

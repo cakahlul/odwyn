@@ -18,7 +18,7 @@
     "check:settings": "bun scripts/check-settings.js",
     "check:antigravity": "bun scripts/check-antigravity.js",
     "check:codex": "bun scripts/check-codex.js",
-    "browser:install": "playwright install chromium firefox",
+    "browser:install": "playwright install chromium",
     "browser:community": "sh scripts/install-community-browser.sh",
     "setup:memory": "node scripts/setup-memory.js",
     "migrate:storage": "bun scripts/migrate-storage.js",

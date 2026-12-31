@@ -146,18 +146,17 @@ test('workspace switches engines, restores a paused recording and schedules the 
     await page.goto(server.url.href);
     await chatAction(page,'#settings-open');
     await page.click('[data-settings-section=preferences]');
-    await page.selectOption('#browser-engine','firefox');
+    await page.selectOption('#browser-engine','chromium');
     await page.click('#preferences-form > .form-footer button.primary-button');
     await page.waitForSelector('#settings-dialog',{state:'hidden'});
-    expect(app.runtime.state.browserEngine).toBe('firefox');
+    expect(app.runtime.state.browserEngine).toBe('chromium');
     await app.runtime.setTakeover(true);
-    // Firefox resolves through the managed proxy before browser route interception.
     app.browser.proxyOptions={resolve:async raw=>{
       if(raw!=='http://93.184.216.34/calendar')throw Error('No fixture for this request');
       return {url:new URL('/calendar',server.url),address:'127.0.0.1',family:4};
     }};
     await app.browser.start();
-    expect(app.browser.context.browser().browserType().name()).toBe('firefox');
+    expect(app.browser.context.browser().browserType().name()).toBe('chromium');
     await page.click('#teach-start');
     await page.fill('#navigate-url','http://93.184.216.34/calendar');
     await page.press('#navigate-url','Enter');

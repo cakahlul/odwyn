@@ -1220,7 +1220,7 @@ async function openSettings(onboarding = false,{restoring=false,section}={}) {
   $('#preferred-currency').value = workspace.currency || 'source';
   const engines=state.runtime.browserEngines || [];
   $('#browser-engine-settings').hidden=!engines.length || /^OdwynDesktop\//.test(navigator.userAgent);
-  $('#browser-engine').replaceChildren(...engines.map(id=>new Option(({ungoogled:'Ungoogled Chromium',firefox:'Firefox',chromium:'Chromium'})[id],id)));
+  $('#browser-engine').replaceChildren(...engines.map(id=>new Option(({ungoogled:'Ungoogled Chromium',obscura:'Obscura',chromium:'Chromium'})[id],id)));
   $('#browser-engine').value=state.runtime.browserEngine;
   $('#preferences').value = workspace.preferences || ''; $('#settings-status').textContent = '';
   if(!onboarding&&section)$('#settings-dialog').dispatchEvent(new CustomEvent('settings-section',{detail:section}));
